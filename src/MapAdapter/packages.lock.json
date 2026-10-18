@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "KeyValues2": {
+        "type": "Direct",
+        "requested": "[1.0.0, 1.0.0]",
+        "resolved": "1.0.0",
+        "contentHash": "mh8wv4c98WP+9ztVtYtHdypAUlcj3Q0BUNWcDYyUu+GTN1xHCejgKZY0LTbw254ZsdN0nncrFQ3PD1wVYXul6g==",
+        "dependencies": {
+          "KeyValues2.ElementFactoryGenerator": "0.2.1"
+        }
+      },
+      "KeyValues2.ElementFactoryGenerator": {
+        "type": "Transitive",
+        "resolved": "0.2.1",
+        "contentHash": "rq5bRcq5WnCZO+HxjJyP04lKbuRYVqUkGjR3umo3O6EdpgBriPHzt405FDSIyacejW2330GuRJRaV/Ahk6e6zg=="
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+# Adapted from github/gitignore (CC0-1.0):
+# https://github.com/github/gitignore/blob/main/Node.gitignore
+# https://github.com/github/gitignore/blob/main/VisualStudio.gitignore
+
+# Node.js / TypeScript
+node_modules/
+dist/
+*.tsbuildinfo
+.npm/
+.pnpm-store/
+.cache/
+.eslintcache
+
+# .NET build output and local IDE state
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.rsuser
+
+# Logs and test output
+*.log
+logs/
+coverage/
+.nyc_output/
+[Tt]est[Rr]esults/
+
+# Local credentials; keep shareable templates
+.env
+.env.*
+!.env.example
+!.env.*.example
+/config/*.local.json
+
+# Project-local map copies, backups, compiled resources and temporary files
+/.local/
+*.tmp
+*.swp
+*~
+
+# OS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Keep dependency lockfiles, shared editor settings and source map fixtures.

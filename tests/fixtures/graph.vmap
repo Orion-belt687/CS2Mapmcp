@@ -1,0 +1,26 @@
+<!-- dmx encoding keyvalues2 4 format vmap 40 -->
+"$prefix_element$"
+{
+    "id" "elementid" "10000000-0000-0000-0000-000000000001"
+    "map_asset_references" "string_array" [ "models/example.vmdl" ]
+    "unknown_prefix" "string" "keep me"
+}
+"CMapRootElement"
+{
+    "id" "elementid" "20000000-0000-0000-0000-000000000001"
+    "name" "string" "fixture-root"
+    "unknown_tag" "string" "中文 roundtrip"
+    "signed_zero" "float" "-0"
+    "ordered" "int_array" [ "3", "1", "2" ]
+    "children" "element_array"
+    [
+        "CMapEntity"
+        {
+            "id" "elementid" "30000000-0000-0000-0000-000000000001"
+            "name" "string" "fixture-child"
+            "origin" "vector3" "1 2 3"
+            "back_reference" "element" "20000000-0000-0000-0000-000000000001"
+        }
+        "element" "30000000-0000-0000-0000-000000000001"
+    ]
+}
