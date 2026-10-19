@@ -1,0 +1,8 @@
+{
+  "configVersion": 1,
+  "projects": [{
+    "projectId": "mcp_lab",
+    "rootPath": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\content\\csgo_addons\\mcp_lab",
+    "maps": [{ "mapId": "mcp_lab", "path": "maps/mcp_lab.vmap" }]
+  }]
+}

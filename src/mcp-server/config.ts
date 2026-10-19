@@ -1,0 +1,39 @@
+import { readFile, realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import { AppError, id } from './schemas.js';
+
+export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
+const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
+  rootPath: absolute, maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
+export type Config = z.infer<typeof schema>;
+export async function loadConfig(): Promise<Config> {
+  const config = schema.parse(JSON.parse(await readFile(process.env.CS2_MCP_CONFIG ?? path.join(workspace, 'config/projects.local.json'), 'utf8')));
+  if (new Set(config.projects.map(p => p.projectId)).size !== config.projects.length || config.projects.some(p => new Set(p.maps.map(m => m.mapId)).size !== p.maps.length))
+    throw new AppError('CONFIG_INVALID', '项目或地图 ID 重复。');
+  return config;
+}
+export function project(config: Config, projectId: string) {
+  const result = config.projects.find(p => p.projectId === projectId);
+  if (!result) throw new AppError('PROJECT_NOT_FOUND', '项目未配置。');
+  return result;
+}
+export async function mapPath(config: Config, projectId: string, mapId: string) {
+  const p = project(config, projectId);
+  const m = p.maps.find(m => m.mapId === mapId);
+  if (!m) throw new AppError('MAP_NOT_FOUND', '地图未配置。');
+  try {
+    const root = await realpath(p.rootPath);
+    const resolved = await realpath(path.resolve(root, m.path));
+    const relative = path.relative(root, resolved);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || path.extname(resolved).toLowerCase() !== '.vmap')
+      throw new AppError('PATH_NOT_ALLOWED', '地图必须位于项目根目录内且扩展名为 .vmap。');
+    if (!(await stat(resolved)).isFile()) throw new AppError('PATH_NOT_ALLOWED', '地图必须为普通文件。');
+    return resolved;
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    throw new AppError('MAP_READ_FAILED', '配置的地图路径无法读取。');
+  }
+}

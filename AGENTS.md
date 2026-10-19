@@ -35,9 +35,11 @@
 
 目标：本地 CS2 地图编辑 MCP，支持实体查询、受控修改、可恢复副本，后续加入脚本检查与编译验证。
 
-Git 仓库已建立。P0 .NET CLI 工程位于 `src/MapAdapter`，使用 .NET SDK 10.0.300、KeyValues2 1.0.0（锁文件固定）；输出及依赖缓存均在 `.local/`。2026-10-18 实测 VMAP 40：761 个元素、69 个实体、6 项前缀属性，往返比较 16,013 项记录零差异，源文件 SHA-256 不变。原图编译和游戏运行已通过，候选副本待 Hammer 打开、保存验收。
+Git 仓库已建立。P0 .NET CLI 工程位于 `src/MapAdapter`，使用 .NET SDK 10.0.300、KeyValues2 1.0.0（锁文件固定）；输出及依赖缓存均在 `.local/`。2026-10-18 实测 VMAP 40：761 个元素、69 个实体、6 项前缀属性，往返比较 16,013 项记录零差异，源文件 SHA-256 不变。2026-10-19 用户确认候选副本可在 Hammer 打开和保存，P0 最小验收完成；副本未重复编译或运行游戏。
 
-下一步：Hammer 验收候选副本，再进入 MCP 接入。当前仅实现地图 CLI，TypeScript + stdio MCP 仍为后续方案。KeyValues2 1.0.0 会丢掉元素数组中的 null 项，程序保存前拒绝此类输入；仅允许 binary 9 / vmap 40 候选往返。实体坐标为局部坐标。实验产物与步骤见 `docs/development/P0实现与实验记录.md`。
+P1 程序已实现：CLI 新增 summary/find/get，`src/mcp-server` 提供四个只读 stdio MCP 工具。2026-10-19 构建及真实 SDK 客户端 smoke 通过，26 次业务调用，当前地图 761 个元素、69 个实体、16 个 CT 出生点，源地图哈希不变；目标 AI 客户端的自然语言验收尚未完成。运行 `npm.cmd run build`、`npm.cmd test`；客户端直接启动 `.local/dist/src/mcp-server/server.js`，配置使用 `config/projects.local.json`。SDK 1.32.1、Zod 4.6.7、TypeScript 7.0.2、@types/node 24.19.2，npm 锁文件固定（本次 registry 超时，使用 npmmirror 下载）。记录见 `docs/development/P1实现与验证记录.md`，学习入口见 `docs/learning/从P1代码理解只读MCP.md`。
+
+KeyValues2 1.0.0 会丢掉元素数组中的 null 项，程序保存前拒绝此类输入；仅允许 binary 9 / vmap 40 候选往返。实体坐标为局部坐标。P0 实测记录见 `docs/development/P0实现与实验记录.md`。
 
 命令（项目根目录）：`dotnet restore src/MapAdapter/MapAdapter.csproj --locked-mode` 首次还原；`./scripts/p0.ps1 inspect` 只读摘要；`./scripts/p0.ps1 roundtrip` 生成新副本并比较；`./scripts/p0.ps1 self-test` 单个图结构回归样例。脚本使用 `.local/dotnet-home`，普通命令不自动联网还原。实际命令与配置说明见 `README.md`。
 
