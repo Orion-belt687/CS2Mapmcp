@@ -40,7 +40,7 @@ try {
   await client.connect(transport);
   // Consume stderr so diagnostics cannot fill the pipe during error tests.
   transport.stderr?.on('data', () => {});
-  assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ['map_find_entities', 'map_get_entity', 'map_summary', 'project_inspect']);
+  assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ['map_apply_patch', 'map_commit_candidate', 'map_find_entities', 'map_get_entity', 'map_plan_patch', 'map_restore_backup', 'map_summary', 'project_inspect', 'script_api_lookup', 'script_check']);
   const input = { projectId: 'mcp_lab', mapId: 'mcp_lab' };
   assert.equal((await call('project_inspect', { projectId: 'mcp_lab' }) as { adapterAvailable: boolean }).adapterAvailable, true);
   const summary = summaryOutput.parse(await call('map_summary', input));

@@ -22,3 +22,21 @@ const attribute = z.object({ type: z.string(), value: z.unknown(), overrideType:
 export const getOutput = base.extend({ entity, attributes: z.record(z.string(), attribute), properties: z.record(z.string(), attribute), limitations: z.array(z.string()) });
 export const errorOutput = z.object({ status: z.literal('error'), code: z.string(), message: z.string() });
 
+export const patchVector = z.tuple([z.number(), z.number(), z.number()]).refine(v => v.every(n => Number.isFinite(Math.fround(n))), '位置超出 float32 范围');
+export const planInput = getInput.extend({ coordinateSpace: z.literal('local'), newOrigin: patchVector });
+export const applyInput = mapInput.extend({ planId: z.string().uuid() });
+export const previewOutput = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, entityId: guid,
+  className: z.literal('info_player_counterterrorist'), coordinateSpace: z.literal('local'), parentIds: z.array(guid), oldOrigin: patchVector, newOrigin: patchVector });
+export const candidateOutput = z.object({ schemaVersion: z.literal(1), status: z.literal('candidate_ready'),
+  sourceSnapshotId: snapshot, candidateSnapshotId: snapshot, entityId: guid, origin: patchVector, sourceUnchanged: z.literal(true),
+  changes: z.array(z.object({ path: z.string(), before: z.string().nullable(), after: z.string().nullable() })).length(1),
+  hammer: z.literal('not_run'), compile: z.literal('not_run'), gameplay: z.literal('not_run') });
+
+export const restoreInput = applyInput.extend({ expectedSourceSnapshotId: snapshot,
+  editorClosed: z.literal(true).describe('确认编辑器已关闭，不会有未保存编辑覆盖本次操作。') });
+export const commitInput = restoreInput.extend({ candidateSnapshotId: snapshot.describe('待提交候选的当前哈希，必须与生成记录一致。') });
+export const sourceWriteOutput = z.object({ schemaVersion: z.literal(1), status: z.enum(['committed', 'restored']),
+  planId: guid, sourcePath: z.string(), beforeSnapshotId: snapshot, afterSnapshotId: snapshot,
+  backupPath: z.string(), backupSnapshotId: snapshot, editorCheck: z.literal('no_cs2_or_hammer_process'),
+  completedAtUtc: z.string() });
+

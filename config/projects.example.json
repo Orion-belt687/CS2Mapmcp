@@ -1,8 +1,34 @@
 {
   "configVersion": 1,
-  "projects": [{
-    "projectId": "mcp_lab",
-    "rootPath": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\content\\csgo_addons\\mcp_lab",
-    "maps": [{ "mapId": "mcp_lab", "path": "maps/mcp_lab.vmap" }]
-  }]
+  "projects": [
+    {
+      "projectId": "mcp_lab",
+      "sourceWritesEnabled": false,
+      "rootPath": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\content\\csgo_addons\\mcp_lab",
+      "maps": [
+        {
+          "mapId": "mcp_lab",
+          "path": "maps/mcp_lab.vmap"
+        }
+      ],
+      "scripts": {
+        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
+        "files": []
+      }
+    },
+    {
+      "projectId": "cs_script_demo",
+      "rootPath": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
+      "maps": [],
+      "scripts": {
+        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
+        "files": [
+          {
+            "scriptId": "hello",
+            "path": "hello.js"
+          }
+        ]
+      }
+    }
+  ]
 }

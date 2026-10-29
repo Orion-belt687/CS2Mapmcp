@@ -6,13 +6,18 @@ import { AppError, id } from './schemas.js';
 
 export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
+const scripts = z.object({ apiDirectory: absolute,
+  files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()) }).strict();
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
-  rootPath: absolute, maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
+  rootPath: absolute, sourceWritesEnabled: z.boolean().default(false), scripts: scripts.optional(),
+  maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
 export type Config = z.infer<typeof schema>;
 export async function loadConfig(): Promise<Config> {
   const config = schema.parse(JSON.parse(await readFile(process.env.CS2_MCP_CONFIG ?? path.join(workspace, 'config/projects.local.json'), 'utf8')));
   if (new Set(config.projects.map(p => p.projectId)).size !== config.projects.length || config.projects.some(p => new Set(p.maps.map(m => m.mapId)).size !== p.maps.length))
     throw new AppError('CONFIG_INVALID', '项目或地图 ID 重复。');
+  if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))
+    throw new AppError('CONFIG_INVALID', '脚本 ID 重复。');
   return config;
 }
 export function project(config: Config, projectId: string) {

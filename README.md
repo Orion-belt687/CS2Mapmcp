@@ -1,6 +1,8 @@
 # CS2Mapmcp
 
-本地 CS2 地图编辑 MCP 项目。P0 已完成读取、无修改副本、完整 DMX 比较及 Hammer 打开保存验收。P1 新增 TypeScript stdio MCP 服务，提供项目检查、地图概况、实体筛选和详情查询；自然语言客户端验收尚待完成。
+本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划 v0.2](docs/development/CS2地图编辑MCP总体规划.md)。
+
+已实现：P0 完整 DMX 往返及 Hammer 打开保存，P1 查询，P2-A 单实体位置候选，P2-B 源图提交和恢复，P3-A 本机脚本 API 查询与单文件静态检查。当前共十个 MCP 工具，源图写入默认关闭；资源关联、工程级脚本检查、日志与构建仍属待实现范围。
 
 2026-10-18 实测 `mcp_lab.vmap`：761 个 DMX 元素、69 个实体、6 项前缀属性；往返比较 16,013 项记录，差异 0，源文件未变。2026-10-19 用户确认副本在 Hammer 打开和保存成功。
 
@@ -58,9 +60,9 @@ npm.cmd test
 ```json
 {
   "command": "node",
-  "args": ["C:/A Programming lang/CS2Mapmcp/.local/dist/src/mcp-server/server.js"],
+  "args": ["C:/AProgramminglang/CS2Mapmcp/.local/dist/src/mcp-server/server.js"],
   "env": {
-    "CS2_MCP_CONFIG": "C:/A Programming lang/CS2Mapmcp/config/projects.local.json"
+    "CS2_MCP_CONFIG": "C:/AProgramminglang/CS2Mapmcp/config/projects.local.json"
   }
 }
 ```
@@ -76,7 +78,56 @@ npm.cmd test
 
 本机默认项目和地图 ID 都为 `mcp_lab`。CT 类别为 `info_player_counterterrorist`。详情必须使用查询结果的快照；翻页须保持筛选条件和 `limit`。地图变化返回 `MAP_CHANGED`，重新查询后再读取。属性中的 float 是 IEEE754 十六进制位模式，常用坐标和朝向另有数值数组。
 
-MCP 不提供写入工具，每次查询启动已构建的 .NET adapter；单次超时 15 秒，stdout/stderr 合计限制 4 MiB。验证记录见 [P1 实现与验证记录](docs/development/P1实现与验证记录.md)。
+每次 adapter 调用启动已构建的 .NET 程序；单次超时 15 秒，stdout/stderr 合计限制 4 MiB。历史查询验证见 [P1 实现与验证记录](docs/development/P1实现与验证记录.md)。
+
+## P2-A 修改候选
+
+更新后执行 `npm.cmd run build`，重新启动 MCP 服务即可发现新增工具。最小验证命令为 `npm.cmd run test:p2`：生成一个真实候选，并在 `.local/` 副本上检查旧快照冲突；不运行完整 P1 测试。
+
+| 工具 | 参数 | 行为 |
+| --- | --- | --- |
+| `map_plan_patch` | 项目/地图、`entityId`、`snapshotId`、`coordinateSpace: "local"`、`newOrigin: [x,y,z]` | 返回 `planId` 和新旧位置，保存基准与计划 |
+| `map_apply_patch` | 项目/地图、`planId` | 生成并验证独立候选，返回候选路径、快照及实际差异 |
+
+先用查询工具取得当前实体 ID 和快照，再生成计划；申请的坐标会转换为 float32，预览返回实际存储值。仅允许 `root.world` 的直接 CT 子实体，嵌套组、prefab、其他类别与朝向修改暂不支持。应用时只接受已有 `planId`，不接受新的位置或任意路径。
+
+每次操作保存到 `.local/p2/<planId>/`：`plan.json`、`baseline.vmap`、`candidate.vmap`、`semantic-diff.json`、`report.json`。成功计划重试会检查候选哈希后返回原记录；未完成操作保留 `failure.json` 或锁文件时应生成新计划，不自动覆盖已有文件。完成记录中的 `sourceUnchanged` 表示生成候选时的检查结果。
+
+程序验证已通过，**本次 P2 候选仍待 Hammer 打开和位置核对，目标 AI 客户端自然语言验收也尚未完成**。未执行地图编译或游戏加载。实际结果见 [P2-A 实现与验证记录](docs/development/P2-A实现与验证记录.md)。
+
+## P2-B 提交与恢复
+
+运行 `npm.cmd run build` 后重启 MCP 服务。最小测试为 `npm.cmd run test:p2b`，仅将真实地图复制到 `.local/p2/`，再对副本做提交、备份和恢复；真实地图不进入该测试服务的配置。
+
+需要实际提交时，在 `config/projects.local.json` 对应项目中设置 `"sourceWritesEnabled": true`，然后重启服务。省略此字段等价于 `false`。本次实现没有打开真实项目的写入开关；`project_inspect` 会返回该开关的当前状态。
+
+| 工具 | 参数 | 结果 |
+| --- | --- | --- |
+| `map_commit_candidate` | 项目/地图、`planId`、`expectedSourceSnapshotId`、`candidateSnapshotId`、`editorClosed: true` | 核对原图与候选，保存 `commit-backup.vmap`，替换源图，返回 `committed` |
+| `map_restore_backup` | 项目/地图、`planId`、`expectedSourceSnapshotId`、`editorClosed: true` | 仅撤销对应提交；先保存 `restore-backup.vmap`，恢复原始字节，返回 `restored` |
+
+提交使用 P2-A 生成结果中的候选哈希和源快照；恢复使用提交结果的 `afterSnapshotId`。`editorClosed` 是调用方对编辑器状态的声明，不能由模型无依据填入。程序还会检查是否有 `cs2` 或 `hammer` 进程；即便只是游戏在运行也会拒绝，不自动关闭程序。
+
+如果源图有后续编辑，恢复返回 `MAP_CHANGED`，即使传入新的当前哈希也不会强行恢复。不要删除后续编辑来绕过冲突，应另行决定保留或合并方式。成功重试只在源图仍处于该操作结果版本时返回历史记录。
+
+备份、操作意图与结果均存于 `.local/p2/<planId>/`。为满足同卷替换要求，源图旁会短暂创建 `.mcp-<planId>-commit.tmp` 或 `-restore.tmp`；正常结束后不保留。程序中断后若出现 `RECOVERY_REQUIRED` 或遗留锁，先核对源图、意图和备份，不自动删记录或继续覆盖。实现与测试边界见 [P2-B 实现与验证记录](docs/development/P2-B实现与验证记录.md)。
+
+## P3-A 脚本 API 查询与检查
+
+执行 `npm.cmd run build:ts` 后重启 MCP 服务；`npm.cmd run test:p3` 运行本阶段验证。本机配置和共享模板已加入 `scripts`：`apiDirectory` 指向包含 `point_script.d.ts`、`tsconfig.json` 的本机目录；`files` 使用 `{ "scriptId": "hello", "path": "hello.js" }` 登记脚本，路径相对于该项目的 `rootPath`，不能越界。
+
+| 工具 | 参数 | 返回 |
+| --- | --- | --- |
+| `script_api_lookup` | `projectId`、`query`、可选 `limit`（默认 20，最多 50） | 声明签名、注释、原始文件行列、API 基线 |
+| `script_check` | `projectId`、`scriptId`、可选 `expectedBaselineId` | `passed` / `failed`、诊断代码和文件行列、脚本哈希、API 基线 |
+
+可以查询 `projectId: "mcp_lab"`、`query: "Instance.OnActivate"`；示例检查使用 `projectId: "cs_script_demo"`、`scriptId: "hello"`。`mcp_lab` 当前登记的脚本为空，添加实际脚本时更新其 `scripts.files`。未配置 `scripts` 的旧项目仍能使用地图工具；`project_inspect` 返回脚本配置状态与已登记 ID。
+
+查询按名称忽略大小写匹配，优先完整名称，再做子串匹配；支持 `Instance.OnActivate` 这样的导出变量别名，不展开继承成员。基线包含声明和配套配置的路径、SHA-256、采集时间和 TypeScript 版本；`baselineId` 由两份输入文件哈希组合计算。将查询基线传给检查工具后，基线变化返回 `API_BASELINE_CHANGED`。本阶段每次读取当前基线，不保存历史声明快照或比较版本差异。
+
+检查使用锁定的 TypeScript 7.0.2，本机配置限已验证的 `strict: true`、`target: "es2022"`、`checkJs: true`、`noEmit: true`；配套 JSON 配置出现其他选项时拒绝并要求核对。检查器只提供目标文件、本机声明和编译器标准库，默认 `types: []`、`lib: ["es2022"]`，不自动引入 Node.js / DOM 类型；项目其他文件及包导入不加载。单文件限制 1 MiB，检查等待上限 15 秒，诊断最多返回 100 项并标注截断。
+
+`passed` 仅表示该输入快照的静态检查无错误；不执行脚本，不证明挂载、资源编译或游戏行为正确，类型抑制指令和 `any` 仍遵循 TypeScript 语义。实际结果见 [P3-A 实现与验证记录](docs/development/P3-A实现与验证记录.md)。
 
 ## 文件与范围
 
@@ -87,10 +138,17 @@ MCP 不提供写入工具，每次查询启动已构建的 .NET adapter；单次
 | `.local/p0/<运行编号>/` | 基准字节副本、候选地图、语义快照、差异与报告 |
 | `.local/bin/`、`.local/obj/`、`.local/packages/` | 构建产物、中间文件、依赖缓存，均 Git 忽略 |
 
-写入只生成 `.local/` 中的新文件，不覆盖源地图。候选往返限 `binary 9 / vmap 40`；包含 `null` 元素数组的输入拒绝保存，因为 KeyValues2 1.0.0 的二进制写入会丢失这类空项。实体坐标目前为局部坐标。
+P0/P2-A 只生成 `.local/` 文件；P2-B 在项目明确开启写入后才替换源图，并保存备份。候选往返限 `binary 9 / vmap 40`；包含 `null` 元素数组的输入拒绝保存，因为 KeyValues2 1.0.0 的二进制写入会丢失这类空项。实体坐标目前为局部坐标。
 
 ## 文档
 
+- [P3 剩余能力与实施计划](docs/development/P3剩余能力与实施计划.md)：P3-B 工程检查、P3-C API 快照差异、P3-D 实体/资源关联检查，以及各批次验收。
+- [MG_HACHIMI 地图实践资料](docs/development/MG_HACHIMI/README.md)：原图解析、GitHub fork 比较、音游故障分析、MCP 完善方案和 Workshop Tools 导入指南。
+- [P3-A 实现与验证记录](docs/development/P3-A实现与验证记录.md)：本机 API 基线、查询、单文件检查与验证边界。
+- [P2-B 实现与验证记录](docs/development/P2-B实现与验证记录.md)：源图提交、备份恢复、冲突及中断处理边界。
+- [MCP 源图提交与恢复](docs/learning/MCP源图提交与恢复.md)：源图锁、文件替换、版本约束与恢复语义。
+- [P2 单实体修改与候选副本计划](docs/development/P2单实体修改与候选副本计划.md)：P2 历史设计、批次拆分和最小验收。
+- [MCP 从查询到受控修改](docs/learning/MCP从查询到受控修改.md)：快照、计划 ID、完整图修改、工具副作用与重试。
 - [P1 接入与文件调整计划](docs/development/P1接入与文件调整计划.md)：只读工具范围、需要调整的代码及验收方式。
 - [从 P1 代码理解只读 MCP](docs/learning/从P1代码理解只读MCP.md)：代码阅读顺序、参数校验、子进程、快照分页及练习。
 - [P0 实现与实验记录](docs/development/P0实现与实验记录.md)：结果、依赖限制、产物与 Hammer 验收步骤。

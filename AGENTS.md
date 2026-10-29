@@ -21,7 +21,7 @@
 - 硬件：R9-7940HX；16 GB RAM；RTX 4070 Laptop，8 GB 显存。
 - 系统：Windows 64 位，PowerShell。
 - 工具：Node.js 24.16.0；npm 11.13.0（`npm.cmd`）；.NET SDK 9.0.200 / 10.0.300；Git 2.50.1.windows.1；VS Code（`code.cmd`）。
-- 项目：`C:\A Programming lang\CS2Mapmcp`。
+- 项目：`C:\AProgramminglang\CS2Mapmcp`（2026-10-22 当前工作目录）。
 - CS2：`C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive`。下表路径均相对此目录。
 
 | 对象 | 路径 |
@@ -33,13 +33,21 @@
 
 ## 项目状态与资料
 
-目标：本地 CS2 地图编辑 MCP，支持实体查询、受控修改、可恢复副本，后续加入脚本检查与编译验证。
+目标：本地 CS2 addon 诊断与受控修改 MCP，关联地图实体、脚本、资源和验证证据，支持有依据的小修改及恢复。现有已实现范围以下方阶段记录为准。
 
 Git 仓库已建立。P0 .NET CLI 工程位于 `src/MapAdapter`，使用 .NET SDK 10.0.300、KeyValues2 1.0.0（锁文件固定）；输出及依赖缓存均在 `.local/`。2026-10-18 实测 VMAP 40：761 个元素、69 个实体、6 项前缀属性，往返比较 16,013 项记录零差异，源文件 SHA-256 不变。2026-10-19 用户确认候选副本可在 Hammer 打开和保存，P0 最小验收完成；副本未重复编译或运行游戏。
 
 P1 程序已实现：CLI 新增 summary/find/get，`src/mcp-server` 提供四个只读 stdio MCP 工具。2026-10-19 构建及真实 SDK 客户端 smoke 通过，26 次业务调用，当前地图 761 个元素、69 个实体、16 个 CT 出生点，源地图哈希不变；目标 AI 客户端的自然语言验收尚未完成。运行 `npm.cmd run build`、`npm.cmd test`；客户端直接启动 `.local/dist/src/mcp-server/server.js`，配置使用 `config/projects.local.json`。SDK 1.32.1、Zod 4.6.7、TypeScript 7.0.2、@types/node 24.19.2，npm 锁文件固定（本次 registry 超时，使用 npmmirror 下载）。记录见 `docs/development/P1实现与验证记录.md`，学习入口见 `docs/learning/从P1代码理解只读MCP.md`。
 
 KeyValues2 1.0.0 会丢掉元素数组中的 null 项，程序保存前拒绝此类输入；仅允许 binary 9 / vmap 40 候选往返。实体坐标为局部坐标。P0 实测记录见 `docs/development/P0实现与实验记录.md`。
+
+P2-A 已于 2026-10-23 实现：`map_plan_patch`、`map_apply_patch` 只修改 root.world 直接 CT 子实体的局部 origin，生成 `.local/p2/<planId>/` 独立候选，不覆盖源图。`npm.cmd run test:p2` 最小流程通过：Z 16→32，仅 1 项预期语义差异，源图哈希不变，重试及旧快照拒绝通过。候选待 Hammer 打开核对；源图替换和恢复由 P2-B 的独立工具负责。记录见 `docs/development/P2-A实现与验证记录.md`，学习入口为 `docs/learning/MCP从查询到受控修改.md`。日常检查按用户要求保持最小范围，只确认实际输出，遇到具体错误再定向排查。
+
+P2-B 已于 2026-10-25 实现：`map_commit_candidate` / `map_restore_backup`，项目 `sourceWritesEnabled` 缺省 false，本次未开启真实项目写入。`npm.cmd run test:p2b` 在 `.local/` 副本上通过 10 次 MCP 调用：提交与恢复、两类冲突拒绝、备份与成功重试；真实源图未变。使用源路径锁、CS2/Hammer 进程检查、替换前备份和同卷临时文件替换；持久备份和日志仍在 `.local/p2/`。中断记录须人工核对，不自动恢复；真实地图与 Hammer 验收仍待完成。详见 `docs/development/P2-B实现与验证记录.md`、`docs/learning/MCP源图提交与恢复.md`。
+
+P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本机声明并检查单个已登记 JS 文件，返回来源行列、API 基线与静态诊断。`npm.cmd run build:ts`、`npm.cmd run test:p3` 通过，12 次真实 MCP 调用；正确样例和本机 `hello.js` 通过，不存在接口定位为 TS2339 第 2 行第 10 列，输入哈希未变。当前十个工具。本机配置新增可选 `scripts` 和 `cs_script_demo/hello` 示例；源图写入仍关闭。TypeScript 7.0.2 改为运行依赖，使用锁定版本的 `unstable/async`、`unstable/ast`，升级需核对接口。仅单文件静态检查，无历史 API 快照、版本差异或游戏执行验证。记录见 `docs/development/P3-A实现与验证记录.md`；P2 Hammer 验收仍待完成。
+
+2026-10-22 Luna 最小 MCP 输出复查：761 个元素、69 个实体、16 个 CT 出生点。发现 Windows 下 adapter 中文编码不匹配，已在 `Program.cs` 固定无 BOM UTF-8 输出并复查正常；Node 继续按 UTF-8 解码，不依赖终端代码页。
 
 命令（项目根目录）：`dotnet restore src/MapAdapter/MapAdapter.csproj --locked-mode` 首次还原；`./scripts/p0.ps1 inspect` 只读摘要；`./scripts/p0.ps1 roundtrip` 生成新副本并比较；`./scripts/p0.ps1 self-test` 单个图结构回归样例。脚本使用 `.local/dotnet-home`，普通命令不自动联网还原。实际命令与配置说明见 `README.md`。
 
@@ -48,6 +56,9 @@ KeyValues2 1.0.0 会丢掉元素数组中的 null 项，程序保存前拒绝此
 - `docs/learning/`：教程、概念解释、学习笔记；现有 `MCP技术详解与CS2项目实践.md`。
 - `docs/development/`：规划、设计、实现、实验与验收记录；现有 `CS2地图编辑MCP总体规划.md`、`P0前置检查与准备清单.md`。
 - 新文档按主要用途归类，跨类内容通过相对链接引用，不复制；移动文档时同步更新链接。
+- `docs/development/MG_HACHIMI/`：该音游地图的实践计划、原图解析、问题分析与 MCP 完善方案、Workshop Tools 手动导入指南。原仓库为 `C:\AProgramminglang\Sourse\MG_HACHIMI\mg_hachimi`；2026-10-29 本地 main 与 fork 默认分支同为 `e149702d1ccb99c4b6caac1b3de384eca807a87d`，Git 未报告本地改动。Steam 下同名 addon 的源目录内容不完整对应仓库，不能默认等同于实际游玩版本；当前仅完成只读调查，未修复。
+
+2026-10-29 规划融合：`docs/development/CS2地图编辑MCP总体规划.md` 更新为 v0.2，融合 MG_HACHIMI 需求；v0.1 保留为同目录 `CS2地图编辑MCP总体规划-v0.1历史.md`。下一批 P3-B 改为工程级 TS/JS 检查，原拟 P3-B 的 API 快照差异移至 P3-C，P3-D 为有限实体/资源关联检查，细节见 `docs/development/P3剩余能力与实施计划.md`。只读 I/O/资源查询、P2-C 文本候选、P4 日志与构建为相邻阶段补强，均未实现；地图故障根因仍需运行证据，不因规划更新视为已修复。
 
 ## 信息维护
 
