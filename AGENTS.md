@@ -45,7 +45,7 @@ P2-A 已于 2026-10-23 实现：`map_plan_patch`、`map_apply_patch` 只修改 r
 
 P2-B 已于 2026-10-25 实现：`map_commit_candidate` / `map_restore_backup`，项目 `sourceWritesEnabled` 缺省 false，本次未开启真实项目写入。`npm.cmd run test:p2b` 在 `.local/` 副本上通过 10 次 MCP 调用：提交与恢复、两类冲突拒绝、备份与成功重试；真实源图未变。使用源路径锁、CS2/Hammer 进程检查、替换前备份和同卷临时文件替换；持久备份和日志仍在 `.local/p2/`。中断记录须人工核对，不自动恢复；真实地图与 Hammer 验收仍待完成。详见 `docs/development/P2-B实现与验证记录.md`、`docs/learning/MCP源图提交与恢复.md`。
 
-P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本机声明并检查单个已登记 JS 文件，返回来源行列、API 基线与静态诊断。`npm.cmd run build:ts`、`npm.cmd run test:p3` 通过，12 次真实 MCP 调用；正确样例和本机 `hello.js` 通过，不存在接口定位为 TS2339 第 2 行第 10 列，输入哈希未变。当前十个工具。本机配置新增可选 `scripts` 和 `cs_script_demo/hello` 示例；源图写入仍关闭。TypeScript 7.0.2 改为运行依赖，使用锁定版本的 `unstable/async`、`unstable/ast`，升级需核对接口。仅单文件静态检查，无历史 API 快照、版本差异或游戏执行验证。记录见 `docs/development/P3-A实现与验证记录.md`；P2 Hammer 验收仍待完成。
+P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本机声明并检查单个已登记 JS 文件，返回来源行列、API 基线与静态诊断。`npm.cmd run build:ts`、`npm.cmd run test:p3` 通过，12 次真实 MCP 调用；正确样例和本机 `hello.js` 通过，不存在接口定位为 TS2339 第 2 行第 10 列，输入哈希未变。当时共十个工具。本机配置新增可选 `scripts` 和 `cs_script_demo/hello` 示例；源图写入仍关闭。TypeScript 7.0.2 改为运行依赖，使用锁定版本的 `unstable/async`、`unstable/ast`，升级需核对接口。仅单文件静态检查，无历史 API 快照、版本差异或游戏执行验证。记录见 `docs/development/P3-A实现与验证记录.md`；P2 Hammer 验收仍待完成。
 
 2026-10-22 Luna 最小 MCP 输出复查：761 个元素、69 个实体、16 个 CT 出生点。发现 Windows 下 adapter 中文编码不匹配，已在 `Program.cs` 固定无 BOM UTF-8 输出并复查正常；Node 继续按 UTF-8 解码，不依赖终端代码页。
 
@@ -58,16 +58,19 @@ P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本�
 - 新文档按主要用途归类，跨类内容通过相对链接引用，不复制；移动文档时同步更新链接。
 - `docs/development/MG_HACHIMI/`：该音游地图的实践计划、原图解析、问题分析与 MCP 完善方案、Workshop Tools 手动导入指南。原仓库为 `C:\AProgramminglang\Sourse\MG_HACHIMI\mg_hachimi`；2026-10-29 本地 main 与 fork 默认分支同为 `e149702d1ccb99c4b6caac1b3de384eca807a87d`，Git 未报告本地改动。Steam 下同名 addon 的源目录内容不完整对应仓库，不能默认等同于实际游玩版本；当前仅完成只读调查，未修复。
 
-2026-10-29 规划融合：`docs/development/CS2地图编辑MCP总体规划.md` 更新为 v0.2，融合 MG_HACHIMI 需求；v0.1 保留为同目录 `CS2地图编辑MCP总体规划-v0.1历史.md`。下一批 P3-B 改为工程级 TS/JS 检查，原拟 P3-B 的 API 快照差异移至 P3-C，P3-D 为有限实体/资源关联检查，细节见 `docs/development/P3剩余能力与实施计划.md`。只读 I/O/资源查询、P2-C 文本候选、P4 日志与构建为相邻阶段补强，均未实现；地图故障根因仍需运行证据，不因规划更新视为已修复。
+2026-10-29 规划融合：`docs/development/CS2地图编辑MCP总体规划.md` 更新为 v0.2，融合 MG_HACHIMI 需求；v0.1 保留为同目录 `CS2地图编辑MCP总体规划-v0.1历史.md`。P3-B 调整为工程级 TS/JS 检查，原拟 P3-B 的 API 快照差异移至 P3-C，P3-D 为有限实体/资源关联检查，细节见 `docs/development/P3剩余能力与实施计划.md`。只读 I/O/资源查询、P2-C 文本候选、P4 日志与构建为相邻阶段补强，均未实现；地图故障根因仍需运行证据，不因规划更新视为已修复。
 
 ## 信息维护
 
+- P3-B 已于 2026-10-29 实现：`script_check_project` 只读检查登记的 TS/JS 入口及依赖闭包，本机声明替换旧声明，报告诊断、覆盖、输入摘要与版本。P3-B 交付时共十一个工具。`npm.cmd run build:ts`、`npm.cmd run test:p3b` 通过，20 次真实 MCP 业务调用及自动超时子进程清理通过。MG_HACHIMI/main 已登记，首次实测覆盖 15 文件，因 `musics.ts:1:28` 缺少 `sha1-uint8array` 声明返回 incomplete，未安装依赖或修改目标工程。失败沿用 MCP isError；不执行脚本、不构建、不验证游戏行为。实现与实际边界见 `docs/development/P3-B实现与验证记录.md`；设计见 `docs/development/P3-B工程级脚本检查实现设计.md`。P3-C API 历史及 P3-D 关联检查仍待实现。
 - 已知信息直接复用；仅在更新、报错、缺失、冲突或需要实时值时定向核查，不重复扫描设备、Steam 库和软件。上述硬件配置替代旧文档中的“未确认”。
 - 新确认的路径、版本、有效命令、兼容性和故障解法及时回写，替换过时条目；日志与实验细节存到对应文档，不记录凭据。
 - 区分候选方案、实际实现和已验证结果。选用依赖及编译参数时核对对应官方资料或本机帮助，锁定版本；工程建立后补充实际启动、构建和测试命令。
 
 ## 开发与验证
 
+- 每轮新增、修改或删除代码后，完成必要验证，整理本轮提交范围、验证结果与拟用提交信息，并主动请求用户批准一次 Git 提交；获批后再提交，不能只报告完成而遗漏提交请求。用户已明确授权的提交直接执行，不重复询问。
+- 仅新增或修改文档时，无需主动请求提交批准；用户明确要求提交文档时直接执行。代码与文档混合改动按代码改动规则处理。提交前核对差异，不夹带无关改动，不提交本机配置、凭据或 `.local/` 产物。
 - 围绕当前阶段完成最小可验收结果，避免提前建设无关系统。保留用户修改；常规、可逆且已授权的操作直接完成，目标歧义或超出授权时再询问。
 - 实验副本、备份、日志和编译产物放 `.local/`（Git 忽略）；测试源样例放 `tests/`，锁文件及共享配置模板纳入版本管理，本机配置用 `config/*.local.json`。源地图作为基准；先生成副本和差异，替换原文件前备份、检查路径与哈希及 Hammer 编辑状态。
 - 保留完整 DMX 数据图、未知属性、引用、ID 和未修改结构；不从实体摘要重建地图，不用正则全局替换。识别编码及格式版本，未知版本只读或拒绝写入。
@@ -75,3 +78,11 @@ P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本�
 - 使用 PowerShell 语法并引用含空格路径，文件操作优先 `-LiteralPath`，程序调用优先参数数组。
 - 地图验证检查解析、数据保留、往返语义一致及 Hammer 打开保存；按改动需要执行编译、加载和玩法验证，分别记录结果。无新问题不重复编译或做全面性能测试。
 - 文档修改只检查内容、结构与链接。失败围绕日志和最小复现定位；交付报告改动、文件、实际验证和影响使用的剩余问题，未验证项只说明一次。
+
+## 2026-10-31：P3-C 轻量版已交付
+
+新增 `script_api_capture`、`script_api_list`、`script_api_read`，保存、列出和读取本机 API 历史快照；当前共十四个工具。构建及 5 次最小 MCP 调用通过。完整结构差异与工程影响分析仍待实现。快照位于 `.local/p3/api/`，清理实验产物时保留该目录。接口、存储与验收见 [P3-C 轻量版实现记录](docs/development/P3-C轻量版实现记录.md)。
+
+## 2026-10-31：P3-D 首版
+
+新增 `map_get_connections`、`script_check_bindings`、`asset_inspect_declarations`，当前十七个工具。MG_HACHIMI 实测 27 条保存 I/O、11 个脚本输入注册、4 处 Pulse 入口关联；材质组与动画参数声明查询通过。自动关联仅覆盖直接字面量调用，动态目标/对象句柄及完整动画链仍未解析；总体覆盖 partial。共 9 次定向 MCP 调用，未运行游戏或地图回归。配置与示例见 [P3-D 实现与能力示例](docs/development/P3-D实现与能力示例.md)。
