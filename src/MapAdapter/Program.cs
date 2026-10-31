@@ -16,12 +16,12 @@ try
     int exitCode;
     if (args is ["capabilities"])
     {
-        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get" }, patches = new[] { "patch-plan", "patch-apply" }, sourceWrites = new[] { "source-commit", "source-restore" } };
+        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections" }, patches = new[] { "patch-plan", "patch-apply" }, sourceWrites = new[] { "source-commit", "source-restore" } };
         exitCode = 0;
     }
-    else if (args is [var query, "--map", var mapPath, "--query", var queryJson] && query is "summary" or "find" or "get")
+    else if (args is [var query, "--map", var mapPath, "--query", var queryJson] && query is "summary" or "find" or "get" or "connections")
     {
-        result = MapQueries.Run(query, mapPath, queryJson);
+        result = query == "connections" ? MapConnections.Run(mapPath, queryJson) : MapQueries.Run(query, mapPath, queryJson);
         exitCode = 0;
     }
     else if (args is [var patchAction, "--map", var patchMap, "--directory", var directory, "--query", var patchJson] && patchAction is "patch-plan" or "patch-apply")

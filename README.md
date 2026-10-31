@@ -2,7 +2,7 @@
 
 本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划 v0.2](docs/development/CS2地图编辑MCP总体规划.md)。
 
-已实现：P0 完整 DMX 往返及 Hammer 打开保存，P1 查询，P2-A 单实体位置候选，P2-B 源图提交和恢复，P3-A 本机脚本 API 查询与单文件静态检查。当前共十个 MCP 工具，源图写入默认关闭；资源关联、工程级脚本检查、日志与构建仍属待实现范围。
+已实现：P0 完整 DMX 往返及 Hammer 打开保存，P1 查询，P2-A 单实体位置候选，P2-B 源图提交和恢复，P3-A 本机脚本 API 查询与单文件静态检查，P3-B 工程级 TS/JS 检查。当前共十七个 MCP 工具，源图写入默认关闭；API 历史差异、资源关联、日志与构建仍属待实现范围。
 
 2026-10-18 实测 `mcp_lab.vmap`：761 个 DMX 元素、69 个实体、6 项前缀属性；往返比较 16,013 项记录，差异 0，源文件未变。2026-10-19 用户确认副本在 Hammer 打开和保存成功。
 
@@ -129,6 +129,20 @@ npm.cmd test
 
 `passed` 仅表示该输入快照的静态检查无错误；不执行脚本，不证明挂载、资源编译或游戏行为正确，类型抑制指令和 `any` 仍遵循 TypeScript 语义。实际结果见 [P3-A 实现与验证记录](docs/development/P3-A实现与验证记录.md)。
 
+## P3-B 工程级脚本检查
+
+执行 `npm.cmd run build:ts` 后重启 MCP 服务；`npm.cmd run test:p3b` 运行本阶段最小验证。
+
+| 工具 | 参数 | 返回 |
+| --- | --- | --- |
+| `script_check_project` | `projectId`、`scriptProjectId`、可选 `expectedBaselineId` | `passed` / `errors_found` / `incomplete`、原文件诊断、覆盖范围、API 基线、输入摘要和版本 |
+
+本机已登记 `projectId: "mg_hachimi"`、`scriptProjectId: "main"`，入口 `scripts/src/main.ts`。配置位于 `scripts.projects`，字段与完整示例见 [共享模板](config/projects.example.json)；所有工程内路径相对于项目 rootPath。`replacedApiDeclarations` 登记被本机 API 取代的旧 .d.ts；`ambientDeclarations` 登记额外环境声明；`allowedPackages` 限定可读包及目录，不自动下载依赖。
+
+检查仅覆盖入口实际依赖闭包，支持 TS/JS、JSONC、相对 extends、源码内 paths、允许包声明；固定 strict/ES2022/noEmit，报告有效设置与原配置差异。配置越界、不支持的设置、输入超限或超时使用 MCP `isError` 和错误码；缺依赖返回正常的 `incomplete` 报告。单次上限 30 秒，同一服务只接受一个工程检查，展示最多 100 条诊断并保留总数。
+
+2026-10-29 的 MG_HACHIMI 实测覆盖 15 文件，因 `musics.ts:1:28` 缺少 `sha1-uint8array` 声明而返回 incomplete。未执行目标源码、安装依赖或修改地图。实现、验收及限制见 [P3-B 实现与验证记录](docs/development/P3-B实现与验证记录.md)。
+
 ## 文件与范围
 
 | 路径 | 用途 |
@@ -142,6 +156,8 @@ P0/P2-A 只生成 `.local/` 文件；P2-B 在项目明确开启写入后才替�
 
 ## 文档
 
+- [P3-B 实现与验证记录](docs/development/P3-B实现与验证记录.md)：工程检查实现、20 次 MCP 验收、MG_HACHIMI 结果及使用边界。
+- [P3-B 工程级脚本检查实现设计](docs/development/P3-B工程级脚本检查实现设计.md)：实施前设计；实际落地差异见实现记录。
 - [P3 剩余能力与实施计划](docs/development/P3剩余能力与实施计划.md)：P3-B 工程检查、P3-C API 快照差异、P3-D 实体/资源关联检查，以及各批次验收。
 - [MG_HACHIMI 地图实践资料](docs/development/MG_HACHIMI/README.md)：原图解析、GitHub fork 比较、音游故障分析、MCP 完善方案和 Workshop Tools 导入指南。
 - [P3-A 实现与验证记录](docs/development/P3-A实现与验证记录.md)：本机 API 基线、查询、单文件检查与验证边界。
@@ -158,3 +174,13 @@ P0/P2-A 只生成 `.local/` 文件；P2-B 在项目明确开启写入后才替�
 ## 第三方依赖
 
 DMX 读写基于 [Datamodel.NET / KeyValues2](https://github.com/ValveResourceFormat/Datamodel.NET)，MIT，Copyright © 2013 Tom Edwards and ValveResourceFormat contributors。[1.0.0 包](https://www.nuget.org/packages/KeyValues2/1.0.0)对应仓库提交 `08cf5c4af764824e29828dabfe8c2cc30fa71305`。发布包含其二进制的产品时须附带相应许可与版权声明。测试源样例为本项目自制，用户地图与本机依赖缓存不纳入仓库。
+
+## 2026-10-31：P3-C 轻量版已交付
+
+新增 `script_api_capture`、`script_api_list`、`script_api_read`，保存、列出和读取本机 API 历史快照；当前共十四个工具。构建及 5 次最小 MCP 调用通过。完整结构差异与工程影响分析仍待实现。快照位于 `.local/p3/api/`，清理实验产物时保留该目录。接口、存储与验收见 [P3-C 轻量版实现记录](docs/development/P3-C轻量版实现记录.md)。
+
+- [P3-D 关联检查现状与实施规划](docs/development/P3-D关联检查现状与实施规划.md)：待实现；分为 I/O 与注册、Pulse、材质组/动画参数三个批次。
+
+## 2026-10-31：P3-D 首版
+
+新增 `map_get_connections`、`script_check_bindings`、`asset_inspect_declarations`，当前十七个工具。MG_HACHIMI 实测 27 条保存 I/O、11 个脚本输入注册、4 处 Pulse 入口关联；材质组与动画参数声明查询通过。自动关联仅覆盖直接字面量调用，动态目标/对象句柄及完整动画链仍未解析；总体覆盖 partial。共 9 次定向 MCP 调用，未运行游戏或地图回归。配置与示例见 [P3-D 实现与能力示例](docs/development/P3-D实现与能力示例.md)。

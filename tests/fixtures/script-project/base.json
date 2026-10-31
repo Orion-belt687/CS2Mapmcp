@@ -1,0 +1,7 @@
+{
+  // JSONC and config-relative paths are intentional.
+  "compilerOptions": {
+    "target": "esnext", "module": "esnext", "moduleResolution": "bundler",
+    "strict": true, "paths": { "@local/*": ["./src/*"] },
+  },
+}

@@ -1,3 +1,6 @@
+import { connectionInput, bindingsInput, assetInput } from './binding-schemas.js';
+import { getConnections, checkBindings, inspectAsset } from './script-bindings.js';
+import { captureInput, listInput, readInput, captureApi, listApi, readApi } from './api-snapshots.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -8,6 +11,8 @@ import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planPatch, applyPatch } from './patches.js';
 import { writeSource } from './source-writes.js';
 import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scripts.js';
+import { checkScriptProject } from './script-projects.js';
+import { scriptProjectInput } from './script-project-schemas.js';
 
 const config = await loadConfig();
 const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' });
@@ -27,8 +32,9 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   let adapterAvailable = false;
   try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
   return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
-    scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
-    scriptSupport: p.scripts ? ['api_lookup', 'check'] : [] };
+    analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
+    scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read'] : [],
+    scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
 });
 register('map_summary', '读取当前地图快照和统计，不包含实体列表。', mapInput, async input => query('summary', await mapPath(config, input.projectId, input.mapId), {}, summaryOutput));
 register('map_find_entities', '按 classname/targetname 精确匹配；局部坐标；翻页须保留筛选条件与 limit。', findInput,
@@ -47,4 +53,12 @@ register('script_api_lookup', '查询配置的本机 point_script.d.ts；返回�
   input => lookupApi(config, input));
 register('script_check', '只读检查一个已配置的 JS 脚本；使用本机 API 声明，返回语法和类型诊断；不执行或编译游戏资源。', scriptCheckInput,
   input => checkScript(config, input));
+register('script_check_project', '只读检查已配置的 TS/JS 入口及依赖；以本机声明替换旧 API，返回原始源码诊断与覆盖范围。缺依赖不代表通过，不执行源码或构建。', scriptProjectInput,
+  input => checkScriptProject(config, input));
+register('script_api_capture', '保存配置的本机 API 声明和配套配置快照；写入本地历史记录，不覆盖已有基线。', captureInput, input => captureApi(config, input), false, true);
+register('script_api_list', '列出本项目保存的 API 基线，按 baselineId 排序分页，不读取当前游戏文件。', listInput, input => listApi(config, input));
+register('script_api_read', '校验并分页读取已保存的 API 声明或配套配置；不进行版本差异分析。', readInput, input => readApi(config, input));
+register('map_get_connections', '读取保存的地图 I/O，分页返回目标候选和原始连接证据；不推断运行时连接。', connectionInput, input => getConnections(config, input));
+register('script_check_bindings', '检查配置内地图与脚本静态关联；包含回调注册、字面量 Pulse/材质组调用，动态关系明确未解析。', bindingsInput, input => checkBindings(config, input));
+register('asset_inspect_declarations', '读取登记的文本 KV3 Pulse、模型或动画图声明，核对入口、材质组及参数名；不验证游戏行为。', assetInput, input => inspectAsset(config, input));
 await server.connect(new StdioServerTransport());

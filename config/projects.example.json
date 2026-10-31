@@ -29,6 +29,67 @@
           }
         ]
       }
+    },
+    {
+      "projectId": "mg_hachimi",
+      "rootPath": "C:/AProgramminglang/Sourse/MG_HACHIMI/mg_hachimi",
+      "sourceWritesEnabled": false,
+      "maps": [
+        {
+          "mapId": "main",
+          "path": "maps/mg_hachimi.vmap"
+        }
+      ],
+      "scripts": {
+        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
+        "files": [],
+        "projects": [
+          {
+            "scriptProjectId": "main",
+            "sourceRoot": "scripts/src",
+            "entry": "scripts/src/main.ts",
+            "tsconfigPath": "tsconfig.json",
+            "replacedApiDeclarations": [
+              "scripts/src/types/point_script.d.ts"
+            ],
+            "ambientDeclarations": [],
+            "allowedPackages": [
+              {
+                "name": "sha1-uint8array",
+                "root": "node_modules/sha1-uint8array"
+              }
+            ]
+          }
+        ]
+      },
+      "analysisProfiles": [
+        {
+          "profileId": "main",
+          "mapId": "main",
+          "scriptProjectId": "main",
+          "scriptEntityName": "scriptent",
+          "scriptAsset": "maps/scripts/main.vjs",
+          "resourceRoot": ".",
+          "resources": [
+            {
+              "resourceId": "pulse",
+              "path": "scripts/vscripts/maodie_animgraph_control.vpulse"
+            },
+            {
+              "resourceId": "monitor",
+              "path": "models/song_monitor_01.vmdl"
+            },
+            {
+              "resourceId": "song_panel",
+              "path": "models/song_selection_panel.vmdl"
+            },
+            {
+              "resourceId": "song_animation",
+              "path": "models/song_selection_panel.vanmgrph"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
