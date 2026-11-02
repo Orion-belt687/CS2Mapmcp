@@ -6,12 +6,12 @@
 
 | 文件 | 变更 |
 | --- | --- |
-| [scripts.ts](../../src/mcp-server/scripts.ts) | 有大小限制的输入读取、API 基线、声明 AST 索引、导出变量别名、虚拟文件系统和静态诊断 |
-| [config.ts](../../src/mcp-server/config.ts) | 可选 `scripts.apiDirectory` 与 `scripts.files`，拒绝重复脚本 ID |
-| [server.ts](../../src/mcp-server/server.ts) | 注册两个只读工具，项目查询增加脚本配置状态和 ID |
-| [projects.example.json](../../config/projects.example.json) | 地图项目 API 配置、可检查本机 hello.js 的示例项目 |
-| [p3-smoke.ts](../../tests/p3-smoke.ts)、[样例目录](../../tests/fixtures/scripts/) | 成功、语法/接口错误、环境类型与导入隔离、路径和基线检查 |
-| [package.json](../../package.json)、[锁文件](../../package-lock.json) | 增加 `test:p3`，TypeScript 7.0.2 从开发依赖移至运行依赖；无版本升级 |
+| [scripts.ts](../../../src/mcp-server/scripts.ts) | 有大小限制的输入读取、API 基线、声明 AST 索引、导出变量别名、虚拟文件系统和静态诊断 |
+| [config.ts](../../../src/mcp-server/config.ts) | 可选 `scripts.apiDirectory` 与 `scripts.files`，拒绝重复脚本 ID |
+| [server.ts](../../../src/mcp-server/server.ts) | 注册两个只读工具，项目查询增加脚本配置状态和 ID |
+| [projects.example.json](../../../config/projects.example.json) | 地图项目 API 配置、可检查本机 hello.js 的示例项目 |
+| [p3-smoke.ts](../../../tests/p3-smoke.ts)、[样例目录](../../../tests/fixtures/scripts) | 成功、语法/接口错误、环境类型与导入隔离、路径和基线检查 |
+| [package.json](../../../package.json)、[锁文件](../../../package-lock.json) | 增加 `test:p3`，TypeScript 7.0.2 从开发依赖移至运行依赖；无版本升级 |
 
 本机配置登记 `mcp_lab` 的 API 来源，以及 `cs_script_demo/hello` 只读示例。`mcp_lab` 的 `scripts.files` 保持空数组；源图写入开关未开启。
 

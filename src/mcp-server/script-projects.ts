@@ -49,25 +49,23 @@ export function supervisedCheck(worker: string, input: unknown, timeoutMs = 3000
 }
 
 let busy = false;
+export async function compilerWorker(input: unknown, timeoutMs = 30000, maxBytes = 1024 * 1024) {
+  if (busy) throw new AppError('SCRIPT_CHECK_BUSY', '已有工程检查正在执行。');
+  busy = true;
+  try { return await supervisedCheck(fileURLToPath(new URL('./script-project-worker.js', import.meta.url)), input, timeoutMs, maxBytes); }
+  finally { busy = false; }
+}
 export async function checkScriptProject(config: Config, input: z.infer<typeof scriptProjectInput>) {
   const p = project(config, input.projectId);
   if (!p.scripts) throw new AppError('SCRIPTS_NOT_CONFIGURED', '项目未配置 scripts。');
   if (!p.scripts.projects.some(s => s.scriptProjectId === input.scriptProjectId)) throw new AppError('SCRIPT_PROJECT_NOT_FOUND', '脚本工程未配置。');
-  if (busy) throw new AppError('SCRIPT_CHECK_BUSY', '已有工程检查正在执行。');
-  busy = true;
-  try {
-    return scriptProjectOutput.parse(await supervisedCheck(fileURLToPath(new URL('./script-project-worker.js', import.meta.url)), { config: { configVersion: 1, projects: [p] }, input }));
-  } finally { busy = false; }
+  return scriptProjectOutput.parse(await compilerWorker({ config: { configVersion: 1, projects: [p] }, input }));
 }
 
 
 export async function analyzeBindingSources(config: Config, projectId: string, scriptProjectId: string): Promise<{ report: z.infer<typeof scriptProjectOutput>; calls: any[] }> {
   const p = project(config, projectId);
   if (!p.scripts?.projects.some(s => s.scriptProjectId === scriptProjectId)) throw new AppError('SCRIPT_PROJECT_NOT_FOUND', '脚本工程未配置。');
-  if (busy) throw new AppError('SCRIPT_CHECK_BUSY', '已有工程检查正在执行。');
-  busy = true;
-  try {
-    const result = await supervisedCheck(fileURLToPath(new URL('./script-project-worker.js', import.meta.url)), { config: { configVersion: 1, projects: [p] }, input: { projectId, scriptProjectId }, bindingMode: true });
-    return z.object({ report: scriptProjectOutput, calls: z.array(z.any()).max(1000) }).parse(result);
-  } finally { busy = false; }
+  const result = await compilerWorker({ config: { configVersion: 1, projects: [p] }, input: { projectId, scriptProjectId }, bindingMode: true });
+  return z.object({ report: scriptProjectOutput, calls: z.array(z.any()).max(1000) }).parse(result);
 }

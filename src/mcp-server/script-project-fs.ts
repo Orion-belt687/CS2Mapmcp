@@ -42,6 +42,10 @@ export class ProjectFS {
   failure: AppError | undefined;
   private total = 0;
   private entries = 0;
+  private frozen = false;
+  private absent = new Set<string>();
+  private observations = new Map<string, any>();
+  freeze() { this.frozen = true; this.issues.length = 0; }
   constructor(root: string, readonly config: ScriptProjectConfig, readonly libraryRoot: string) {
     this.root = slash(fs.realpathSync(root));
     this.source = this.configured(config.sourceRoot);
@@ -88,6 +92,8 @@ export class ProjectFS {
     const physical = slash(file);
     const existing = this.captured.get(key(physical));
     if (existing) return existing.text;
+    if (this.absent.has(key(physical))) throw Object.assign(new Error('captured absent input'), { code: 'ENOENT' });
+    if (this.frozen) throw new AppError('INPUT_CHANGED', `第二份基线要求未捕获的输入，无法进行同输入比较：${physical}`);
     const real = slash(fs.realpathSync(physical));
     if (!within(root, real)) throw new AppError('PATH_NOT_ALLOWED', `真实文件路径越界：${physical}`);
     const handle = fs.openSync(real, 'r');
@@ -111,7 +117,7 @@ export class ProjectFS {
   }
   optional(file: string) {
     try { return this.capture(file); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw e; }
+    catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') { this.absent.add(key(file)); return undefined; } throw e; }
   }
   read(file: string): string | null | undefined {
     file = slash(file);
@@ -123,13 +129,13 @@ export class ProjectFS {
       const root = this.mounts.find(m => within(m.virtual, file))?.physical ?? (within(this.source, file) ? this.source : this.root);
       return this.capture(physical, root);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT' || (e as NodeJS.ErrnoException).code === 'ENOTDIR') return null;
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT' || (e as NodeJS.ErrnoException).code === 'ENOTDIR') { this.absent.add(key(this.physical(file))); return null; }
       this.failure ??= e instanceof AppError ? e : new AppError('SCRIPT_READ_FAILED', `无法读取 ${file}`);
       return null;
     }
   }
   callbacks(): FileSystem {
-    return {
+    const callbacks: FileSystem = {
       readFile: f => this.read(f),
       fileExists: f => this.isLibrary(f) ? undefined : this.virtual.has(key(f)) || (this.allowed(slash(f)) && fs.existsSync(this.physical(f))),
       directoryExists: d => this.allowedDirectory(slash(d)) && (fs.existsSync(this.physical(d)) || [...this.virtual.keys()].some(f => within(d, f)) || this.mounts.some(m => within(d, m.virtual) && fs.existsSync(m.physical))),
@@ -151,6 +157,19 @@ export class ProjectFS {
         return empty;
       }
     };
+    // Reuse existence/enumeration observations across the two baseline checks.
+    for (const name of ['fileExists', 'directoryExists', 'getAccessibleEntries'] as const) {
+      const original = callbacks[name]!;
+      (callbacks as any)[name] = (file: string) => {
+        const cacheKey = `${name}:${key(file)}`;
+        if (!this.observations.has(cacheKey)) {
+          if (this.frozen) throw new AppError('INPUT_CHANGED', `第二次检查需要新的文件系统观察：${file}`);
+          this.observations.set(cacheKey, original(file));
+        }
+        return this.observations.get(cacheKey);
+      };
+    }
+    return callbacks;
   }
   checkFailure() { if (this.failure) throw this.failure; }
 }

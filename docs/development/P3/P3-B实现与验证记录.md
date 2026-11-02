@@ -34,12 +34,12 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| [script-project-schemas.ts](../../src/mcp-server/script-project-schemas.ts) | 工程配置、参数及结果 schema |
-| [script-project-fs.ts](../../src/mcp-server/script-project-fs.ts) | 受控文件系统、缓存、预算、包路径映射 |
-| [script-project-worker.ts](../../src/mcp-server/script-project-worker.ts) | 配置解析、编译程序、诊断和覆盖汇总 |
-| [script-projects.ts](../../src/mcp-server/script-projects.ts) | 请求编排、并发控制、截止时间与输出限制 |
-| [script-compiler.ts](../../src/mcp-server/script-compiler.ts) | 工作进程内持有 native 编译器子进程句柄，响应清理请求 |
-| [tests/p3-project-smoke.ts](../../tests/p3-project-smoke.ts) | 真实 stdio MCP 验证和超时子进程验收 |
+| [script-project-schemas.ts](../../../src/mcp-server/script-project-schemas.ts) | 工程配置、参数及结果 schema |
+| [script-project-fs.ts](../../../src/mcp-server/script-project-fs.ts) | 受控文件系统、缓存、预算、包路径映射 |
+| [script-project-worker.ts](../../../src/mcp-server/script-project-worker.ts) | 配置解析、编译程序、诊断和覆盖汇总 |
+| [script-projects.ts](../../../src/mcp-server/script-projects.ts) | 请求编排、并发控制、截止时间与输出限制 |
+| [script-compiler.ts](../../../src/mcp-server/script-compiler.ts) | 工作进程内持有 native 编译器子进程句柄，响应清理请求 |
+| [tests/p3-project-smoke.ts](../../../tests/p3-project-smoke.ts) | 真实 stdio MCP 验证和超时子进程验收 |
 
 P3-A 的基线函数在原 `scripts.ts` 中导出复用，基线 ID 算法及旧工具接口未变；没有为小型共享函数另建模块。native API 使用锁定版本的 `unstable/async` 和 `unstable/ast`，升级时需重新核对接口与进程启动方式。
 

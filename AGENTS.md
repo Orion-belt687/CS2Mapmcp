@@ -37,15 +37,15 @@
 
 Git 仓库已建立。P0 .NET CLI 工程位于 `src/MapAdapter`，使用 .NET SDK 10.0.300、KeyValues2 1.0.0（锁文件固定）；输出及依赖缓存均在 `.local/`。2026-10-18 实测 VMAP 40：761 个元素、69 个实体、6 项前缀属性，往返比较 16,013 项记录零差异，源文件 SHA-256 不变。2026-10-19 用户确认候选副本可在 Hammer 打开和保存，P0 最小验收完成；副本未重复编译或运行游戏。
 
-P1 程序已实现：CLI 新增 summary/find/get，`src/mcp-server` 提供四个只读 stdio MCP 工具。2026-10-19 构建及真实 SDK 客户端 smoke 通过，26 次业务调用，当前地图 761 个元素、69 个实体、16 个 CT 出生点，源地图哈希不变；目标 AI 客户端的自然语言验收尚未完成。运行 `npm.cmd run build`、`npm.cmd test`；客户端直接启动 `.local/dist/src/mcp-server/server.js`，配置使用 `config/projects.local.json`。SDK 1.32.1、Zod 4.6.7、TypeScript 7.0.2、@types/node 24.19.2，npm 锁文件固定（本次 registry 超时，使用 npmmirror 下载）。记录见 `docs/development/P1实现与验证记录.md`，学习入口见 `docs/learning/从P1代码理解只读MCP.md`。
+P1 程序已实现：CLI 新增 summary/find/get，`src/mcp-server` 提供四个只读 stdio MCP 工具。2026-10-19 构建及真实 SDK 客户端 smoke 通过，26 次业务调用，当前地图 761 个元素、69 个实体、16 个 CT 出生点，源地图哈希不变；目标 AI 客户端的自然语言验收尚未完成。运行 `npm.cmd run build`、`npm.cmd test`；客户端直接启动 `.local/dist/src/mcp-server/server.js`，配置使用 `config/projects.local.json`。SDK 1.32.1、Zod 4.6.7、TypeScript 7.0.2、@types/node 24.19.2，npm 锁文件固定（本次 registry 超时，使用 npmmirror 下载）。记录见 `docs/development/P1/P1实现与验证记录.md`，学习入口见 `docs/learning/从P1代码理解只读MCP.md`。
 
-KeyValues2 1.0.0 会丢掉元素数组中的 null 项，程序保存前拒绝此类输入；仅允许 binary 9 / vmap 40 候选往返。实体坐标为局部坐标。P0 实测记录见 `docs/development/P0实现与实验记录.md`。
+KeyValues2 1.0.0 会丢掉元素数组中的 null 项，程序保存前拒绝此类输入；仅允许 binary 9 / vmap 40 候选往返。实体坐标为局部坐标。P0 实测记录见 `docs/development/P0/P0实现与实验记录.md`。
 
-P2-A 已于 2026-10-23 实现：`map_plan_patch`、`map_apply_patch` 只修改 root.world 直接 CT 子实体的局部 origin，生成 `.local/p2/<planId>/` 独立候选，不覆盖源图。`npm.cmd run test:p2` 最小流程通过：Z 16→32，仅 1 项预期语义差异，源图哈希不变，重试及旧快照拒绝通过。候选待 Hammer 打开核对；源图替换和恢复由 P2-B 的独立工具负责。记录见 `docs/development/P2-A实现与验证记录.md`，学习入口为 `docs/learning/MCP从查询到受控修改.md`。日常检查按用户要求保持最小范围，只确认实际输出，遇到具体错误再定向排查。
+P2-A 已于 2026-10-23 实现：`map_plan_patch`、`map_apply_patch` 只修改 root.world 直接 CT 子实体的局部 origin，生成 `.local/p2/<planId>/` 独立候选，不覆盖源图。`npm.cmd run test:p2` 最小流程通过：Z 16→32，仅 1 项预期语义差异，源图哈希不变，重试及旧快照拒绝通过。候选待 Hammer 打开核对；源图替换和恢复由 P2-B 的独立工具负责。记录见 `docs/development/P2/P2-A实现与验证记录.md`，学习入口为 `docs/learning/MCP从查询到受控修改.md`。日常检查按用户要求保持最小范围，只确认实际输出，遇到具体错误再定向排查。
 
-P2-B 已于 2026-10-25 实现：`map_commit_candidate` / `map_restore_backup`，项目 `sourceWritesEnabled` 缺省 false，本次未开启真实项目写入。`npm.cmd run test:p2b` 在 `.local/` 副本上通过 10 次 MCP 调用：提交与恢复、两类冲突拒绝、备份与成功重试；真实源图未变。使用源路径锁、CS2/Hammer 进程检查、替换前备份和同卷临时文件替换；持久备份和日志仍在 `.local/p2/`。中断记录须人工核对，不自动恢复；真实地图与 Hammer 验收仍待完成。详见 `docs/development/P2-B实现与验证记录.md`、`docs/learning/MCP源图提交与恢复.md`。
+P2-B 已于 2026-10-25 实现：`map_commit_candidate` / `map_restore_backup`，项目 `sourceWritesEnabled` 缺省 false，本次未开启真实项目写入。`npm.cmd run test:p2b` 在 `.local/` 副本上通过 10 次 MCP 调用：提交与恢复、两类冲突拒绝、备份与成功重试；真实源图未变。使用源路径锁、CS2/Hammer 进程检查、替换前备份和同卷临时文件替换；持久备份和日志仍在 `.local/p2/`。中断记录须人工核对，不自动恢复；真实地图与 Hammer 验收仍待完成。详见 `docs/development/P2/P2-B实现与验证记录.md`、`docs/learning/MCP源图提交与恢复.md`。
 
-P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本机声明并检查单个已登记 JS 文件，返回来源行列、API 基线与静态诊断。`npm.cmd run build:ts`、`npm.cmd run test:p3` 通过，12 次真实 MCP 调用；正确样例和本机 `hello.js` 通过，不存在接口定位为 TS2339 第 2 行第 10 列，输入哈希未变。当时共十个工具。本机配置新增可选 `scripts` 和 `cs_script_demo/hello` 示例；源图写入仍关闭。TypeScript 7.0.2 改为运行依赖，使用锁定版本的 `unstable/async`、`unstable/ast`，升级需核对接口。仅单文件静态检查，无历史 API 快照、版本差异或游戏执行验证。记录见 `docs/development/P3-A实现与验证记录.md`；P2 Hammer 验收仍待完成。
+P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本机声明并检查单个已登记 JS 文件，返回来源行列、API 基线与静态诊断。`npm.cmd run build:ts`、`npm.cmd run test:p3` 通过，12 次真实 MCP 调用；正确样例和本机 `hello.js` 通过，不存在接口定位为 TS2339 第 2 行第 10 列，输入哈希未变。当时共十个工具。本机配置新增可选 `scripts` 和 `cs_script_demo/hello` 示例；源图写入仍关闭。TypeScript 7.0.2 改为运行依赖，使用锁定版本的 `unstable/async`、`unstable/ast`，升级需核对接口。仅单文件静态检查，无历史 API 快照、版本差异或游戏执行验证。记录见 `docs/development/P3/P3-A实现与验证记录.md`；P2 Hammer 验收仍待完成。
 
 2026-10-22 Luna 最小 MCP 输出复查：761 个元素、69 个实体、16 个 CT 出生点。发现 Windows 下 adapter 中文编码不匹配，已在 `Program.cs` 固定无 BOM UTF-8 输出并复查正常；Node 继续按 UTF-8 解码，不依赖终端代码页。
 
@@ -58,11 +58,11 @@ P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本�
 - 新文档按主要用途归类，跨类内容通过相对链接引用，不复制；移动文档时同步更新链接。
 - `docs/development/MG_HACHIMI/`：该音游地图的实践计划、原图解析、问题分析与 MCP 完善方案、Workshop Tools 手动导入指南。原仓库为 `C:\AProgramminglang\Sourse\MG_HACHIMI\mg_hachimi`；2026-10-29 本地 main 与 fork 默认分支同为 `e149702d1ccb99c4b6caac1b3de384eca807a87d`，Git 未报告本地改动。Steam 下同名 addon 的源目录内容不完整对应仓库，不能默认等同于实际游玩版本；当前仅完成只读调查，未修复。
 
-2026-10-29 规划融合：`docs/development/CS2地图编辑MCP总体规划.md` 更新为 v0.2，融合 MG_HACHIMI 需求；v0.1 保留为同目录 `CS2地图编辑MCP总体规划-v0.1历史.md`。P3-B 调整为工程级 TS/JS 检查，原拟 P3-B 的 API 快照差异移至 P3-C，P3-D 为有限实体/资源关联检查，细节见 `docs/development/P3剩余能力与实施计划.md`。只读 I/O/资源查询、P2-C 文本候选、P4 日志与构建为相邻阶段补强，均未实现；地图故障根因仍需运行证据，不因规划更新视为已修复。
+2026-10-29 规划融合：`docs/development/planning/CS2地图编辑MCP总体规划.md` 更新为 v0.2，融合 MG_HACHIMI 需求；v0.1 保留于 archive 目录，路径为 `CS2地图编辑MCP总体规划-v0.1历史.md`。P3-B 调整为工程级 TS/JS 检查，原拟 P3-B 的 API 快照差异移至 P3-C，P3-D 为有限实体/资源关联检查，细节见 `docs/development/P3/P3剩余能力与实施计划.md`。只读 I/O/资源查询、P2-C 文本候选、P4 日志与构建为相邻阶段补强，当时均未实现，现阶段进展见下方 P3-D 记录；地图故障根因仍需运行证据，不因规划更新视为已修复。
 
 ## 信息维护
 
-- P3-B 已于 2026-10-29 实现：`script_check_project` 只读检查登记的 TS/JS 入口及依赖闭包，本机声明替换旧声明，报告诊断、覆盖、输入摘要与版本。P3-B 交付时共十一个工具。`npm.cmd run build:ts`、`npm.cmd run test:p3b` 通过，20 次真实 MCP 业务调用及自动超时子进程清理通过。MG_HACHIMI/main 已登记，首次实测覆盖 15 文件，因 `musics.ts:1:28` 缺少 `sha1-uint8array` 声明返回 incomplete，未安装依赖或修改目标工程。失败沿用 MCP isError；不执行脚本、不构建、不验证游戏行为。实现与实际边界见 `docs/development/P3-B实现与验证记录.md`；设计见 `docs/development/P3-B工程级脚本检查实现设计.md`。P3-C API 历史及 P3-D 关联检查仍待实现。
+- P3-B 已于 2026-10-29 实现：`script_check_project` 只读检查登记的 TS/JS 入口及依赖闭包，本机声明替换旧声明，报告诊断、覆盖、输入摘要与版本。P3-B 交付时共十一个工具。`npm.cmd run build:ts`、`npm.cmd run test:p3b` 通过，20 次真实 MCP 业务调用及自动超时子进程清理通过。MG_HACHIMI/main 已登记，首次实测覆盖 15 文件，因 `musics.ts:1:28` 缺少 `sha1-uint8array` 声明返回 incomplete，未安装依赖或修改目标工程。失败沿用 MCP isError；不执行脚本、不构建、不验证游戏行为。实现与实际边界见 `docs/development/P3/P3-B实现与验证记录.md`；设计见 `docs/development/P3/P3-B工程级脚本检查实现设计.md`。此为 P3-B 交付时状态；P3-C/D 当前实现与边界见下方 2026-11-02 记录。
 - 已知信息直接复用；仅在更新、报错、缺失、冲突或需要实时值时定向核查，不重复扫描设备、Steam 库和软件。上述硬件配置替代旧文档中的“未确认”。
 - 新确认的路径、版本、有效命令、兼容性和故障解法及时回写，替换过时条目；日志与实验细节存到对应文档，不记录凭据。
 - 区分候选方案、实际实现和已验证结果。选用依赖及编译参数时核对对应官方资料或本机帮助，锁定版本；工程建立后补充实际启动、构建和测试命令。
@@ -81,8 +81,29 @@ P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本�
 
 ## 2026-10-31：P3-C 轻量版已交付
 
-新增 `script_api_capture`、`script_api_list`、`script_api_read`，保存、列出和读取本机 API 历史快照；当前共十四个工具。构建及 5 次最小 MCP 调用通过。完整结构差异与工程影响分析仍待实现。快照位于 `.local/p3/api/`，清理实验产物时保留该目录。接口、存储与验收见 [P3-C 轻量版实现记录](docs/development/P3-C轻量版实现记录.md)。
+新增 `script_api_capture`、`script_api_list`、`script_api_read`，保存、列出和读取本机 API 历史快照；当前共十四个工具。构建及 5 次最小 MCP 调用通过。完整结构差异与工程影响分析仍待实现。快照位于 `.local/p3/api/`，清理实验产物时保留该目录。接口、存储与验收见 [P3-C 轻量版实现记录](docs/development/P3/P3-C轻量版实现记录.md)。
 
 ## 2026-10-31：P3-D 首版
 
-新增 `map_get_connections`、`script_check_bindings`、`asset_inspect_declarations`，当前十七个工具。MG_HACHIMI 实测 27 条保存 I/O、11 个脚本输入注册、4 处 Pulse 入口关联；材质组与动画参数声明查询通过。自动关联仅覆盖直接字面量调用，动态目标/对象句柄及完整动画链仍未解析；总体覆盖 partial。共 9 次定向 MCP 调用，未运行游戏或地图回归。配置与示例见 [P3-D 实现与能力示例](docs/development/P3-D实现与能力示例.md)。
+新增 `map_get_connections`、`script_check_bindings`、`asset_inspect_declarations`，当前十七个工具。MG_HACHIMI 实测 27 条保存 I/O、11 个脚本输入注册、4 处 Pulse 入口关联；材质组与动画参数声明查询通过。自动关联仅覆盖直接字面量调用，动态目标/对象句柄及完整动画链仍未解析；总体覆盖 partial。共 9 次定向 MCP 调用，未运行游戏或地图回归。配置与示例见 [P3-D 实现与能力示例](docs/development/P3/P3-D实现与能力示例.md)。
+
+## 2026-10-31：地图补充审阅与文档归档
+
+仅文档改动。两次只读 MCP 调用复核 MG_HACHIMI：工程检查 15 文件、缺 sha1-uint8array 声明仍 incomplete；关联 76 项（29 resolved、2 not_found_in_scope、45 unresolved）。新增时间偏移截断、连击存档字段、回合与声音生命周期、变速判定编号等源码审阅，未修图或运行游戏。报告见 [补充问题审阅](docs/development/MG_HACHIMI/补充问题审阅-2026-10-31.md)。原 cfg 和脚本使用 0–6 共七个轨道编号，后续不要直接按六轨修改。
+
+开发文档分入 planning、P0、P1、P2、P3、archive；地图专题保留 MG_HACHIMI，教程保留 learning。统一入口为 [文档导航](docs/README.md)，移动时更新相对链接；本轮保留全部 `.local/p3/api/` 快照。
+
+## 2026-11-01：debug addon 现场反馈
+
+用户确认运行 mg_hachimi_debug，Hammer 日志 46 compiled、0 failed，六类玩法/显示均失效。定向只读核查：content 有谱面 cfg 和 Pulse 源，game 有 main.vjs_c 和选曲模型，但未找到谱面 cfg 与对应 Pulse 编译文件；地图 VPK 50 条目录项也无 cfg/Pulse。其他挂载来源及运行日志未核实。源码确认空 charts 会在 HachimiGame 构造器的 updateText 读取 music.chart 时异常，导致新实例无法赋值；这是待运行日志确认的共同故障路径。优先恢复初始化与部署，再修偏移/成绩；未改地图或资源。详见 [补充问题审阅](docs/development/MG_HACHIMI/补充问题审阅-2026-10-31.md)。
+
+
+## 2026-11-01：P4-A 离线日志规划
+
+总体规划更新为 v0.3，§5.4 明确下一批 P4-A：用户结束 Workshop 调试后导入静态副本，拟新增 log_analyze，只接受登记日志 ID，有限诊断、默认脱敏、无实时 tail/注入/内存读写/控制台命令执行。输入约定 `.local/p4/logs/<sessionId>/`；尚未实现或修改本机配置。学习文档见 [CS2 日志与只读 MCP](docs/learning/CS2日志与只读MCP.md)。官方说明 -condebug 输出 console.log；本机候选日志路径当次未找到，Workshop 启动链实际落盘路径待一次采集确认。声明提供 Console.Log，Instance.Msg 仍在但 deprecated，不据此判定已删除。
+
+## 2026-11-02：P3-C/D 补全与设计同步
+
+新增 script_api_diff，当前 18 个工具；支持保存基线的有限结构差异、同捕获工程输入/同检查器的双基线诊断及变化符号引用位置。P3-D 增加 const 字符串/FindEntityByName 句柄和固定目标 Pulse → 模型 → 动画参数链，支持 modeldoc40。MG_HACHIMI 只读实测 90 项，进度条动画参数链 resolved；SongItem 可变状态仍 unresolved，15 文件工程仍缺 sha1-uint8array 声明。详情与验证见 [P3 补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)；不把有限阶段完成解释为全部动态分析或游戏验收完成。
+
+本轮前三项只改文档：同步当前状态；P2-C 拟优先复用 Git worktree/补丁，MCP 保留身份/快照/边界/验证保护；日志采集拟采用独立调试入口的一次性参数，Workshop 参数传递和落盘仍待实测。P2-C、启动器、log_analyze 与受控构建未实现，未改 Steam 配置、源地图或 MG_HACHIMI 工程。下一批回到 P4-A；见 [设计决策](docs/development/planning/P2-C与Git及日志采集设计决策.md)。

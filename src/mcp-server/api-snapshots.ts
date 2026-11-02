@@ -78,3 +78,8 @@ export async function readApi(config: Config, input: z.infer<typeof readInput>) 
     offset: input.offset, totalCharacters: text.length, text: text.slice(input.offset, input.offset + input.limit),
     nextOffset: input.offset + input.limit < text.length ? input.offset + input.limit : null, offsetUnit: 'utf16_code_units' };
 }
+
+// Internal complete read: callers cannot supply a filesystem path.
+export async function loadApiSnapshot(config: Config, projectId: string, baselineId: string) {
+  return load(await directory(config, projectId), baselineId, projectId);
+}

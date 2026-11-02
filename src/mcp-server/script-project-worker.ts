@@ -2,7 +2,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { API, DiagnosticCategory, type Diagnostic, type Project } from 'typescript/unstable/async';
 import * as ast from 'typescript/unstable/ast';
-import type { Config } from './config.js';
+import { project, type Config } from './config.js';
+import { readFileSync } from 'node:fs';
+import { compareStructures, diffInput } from './api-diff.js';
 import { baseline } from './scripts.js';
 import { AppError } from './schemas.js';
 import { ProjectFS, digest, key, parseJsonc, slash, within } from './script-project-fs.js';
@@ -66,12 +68,15 @@ async function allDiagnostics(p: Project) {
   return [...new Map(out.map(d => [`${d.fileName}:${d.pos}:${d.code}:${d.text}`, d])).values()];
 }
 
-async function run(config: Config, input: ReturnType<typeof scriptProjectInput.parse>, bindingMode = false): Promise<any> {
-  const base = await baseline(config, input.projectId);
+type CapturedBaseline = { metadata: Awaited<ReturnType<typeof baseline>>['metadata']; text: string };
+async function run(config: Config, input: ReturnType<typeof scriptProjectInput.parse>, bindingMode = false,
+  saved?: CapturedBaseline, shared?: { host?: ProjectFS }): Promise<any> {
+  const base = saved ? { ...saved, p: project(config, input.projectId) } : await baseline(config, input.projectId);
   if (input.expectedBaselineId && input.expectedBaselineId !== base.metadata.baselineId) throw new AppError('API_BASELINE_CHANGED', 'API 基线已变化。');
   const settings = base.p.scripts!.projects.find(s => s.scriptProjectId === input.scriptProjectId)!;
   if (!settings) throw new AppError('SCRIPT_PROJECT_NOT_FOUND', '脚本工程未配置。');
-  const host = new ProjectFS(base.p.rootPath, settings, libRoot);
+  const host = shared?.host ?? new ProjectFS(base.p.rootPath, settings, libRoot);
+  if (shared) shared.host = host;
   const configFile = host.configured(settings.tsconfigPath);
   const original = rawOptions(host, configFile);
   if (original.target && !/^(es3|es5|es6|es20(?:1[5-9]|2[0-5])|esnext)$/i.test(original.target)) throw new AppError('SCRIPT_CONFIG_INVALID', '未知 target。');
@@ -131,6 +136,7 @@ async function run(config: Config, input: ReturnType<typeof scriptProjectInput.p
       host.issue('AMBIENT_NOT_REGISTERED', f, '配置中存在未读入的声明，请登记 ambientDeclarations。');
     const suppressed: string[] = [];
     const bindingCalls: any[] = [];
+    const apiReferences: any[] = [];
     const sources = new Map<string, ast.SourceFile>();
     const evidenceFor = new Map<string, { file: string; line: number; symbol: string }[]>();
     for (const file of names) {
@@ -152,6 +158,7 @@ async function run(config: Config, input: ReturnType<typeof scriptProjectInput.p
       const imports: string[] = [];
       const propertyNodes: ast.PropertyAccessExpression[] = [];
       const bindingNodes: ast.CallExpression[] = [];
+      const referenceNodes: ast.Identifier[] = [];
       function visit(n: ast.Node): void {
         if (ast.isModuleDeclaration(n) && ast.isStringLiteral(n.name) && n.name.text === 'cs_script/point_script')
           throw new AppError('API_DECLARATION_CONFLICT', `本机基线之外存在 cs_script 声明：${originalPath}:${sf!.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`);
@@ -159,16 +166,43 @@ async function run(config: Config, input: ReturnType<typeof scriptProjectInput.p
           if (n.moduleSpecifier && ast.isStringLiteral(n.moduleSpecifier)) imports.push(n.moduleSpecifier.text);
         }
         if (ast.isCallExpression(n)) {
-          if (bindingMode && ast.isPropertyAccessExpression(n.expression) && ['OnScriptInput', 'EntFireAtName', 'SetMaterialGroup', 'SetAnimGraphParam'].includes(n.expression.name.text)) bindingNodes.push(n);
+          if (bindingMode && ast.isPropertyAccessExpression(n.expression) && ['OnScriptInput', 'EntFireAtName', 'EntFireAtTarget', 'SetMaterialGroup', 'SetAnimGraphParam'].includes(n.expression.name.text)) bindingNodes.push(n);
           if (n.expression.kind === ast.SyntaxKind.ImportKeyword) {
             if (n.arguments.length && ast.isStringLiteral(n.arguments[0])) imports.push(n.arguments[0].text);
             else host.issue('DYNAMIC_IMPORT_UNRESOLVED', originalPath, '非字面量动态 import 未覆盖。');
           } else if (ast.isIdentifier(n.expression) && n.expression.text === 'require') host.issue('UNSUPPORTED_REQUIRE', originalPath, 'CommonJS require 未覆盖。');
         }
         if (ast.isPropertyAccessExpression(n) && all.some(d => d.fileName && key(d.fileName) === key(file) && d.pos >= n.pos && d.pos < n.end)) propertyNodes.push(n);
+        if (saved && ast.isIdentifier(n)) referenceNodes.push(n);
         n.forEachChild(visit);
       }
       visit(sf);
+      for (const n of referenceNodes) {
+        let symbol = await p.checker.getSymbolAtLocation(n);
+        if (!symbol) continue;
+        if (ast.isImportSpecifier(n.parent) || ast.isImportClause(n.parent) || ast.isNamespaceImport(n.parent)) {
+          try { symbol = await p.checker.getAliasedSymbol(symbol); } catch { continue; }
+        }
+        const declarations = await Promise.all(symbol.declarations.map(d => d.resolve()));
+        for (const d of declarations) {
+          if (!d || key(d.getSourceFile().fileName) !== key(apiFile)) continue;
+          const parts: string[] = [];
+          let node: ast.Node | undefined = d;
+          while (node && !ast.isSourceFile(node)) {
+            const named = node as any;
+            if (ast.isModuleDeclaration(node)) parts.unshift(node.name.getText(node.getSourceFile()) + '::');
+            else if (named.name && (ast.isInterfaceDeclaration(node) || ast.isClassDeclaration(node) || ast.isFunctionDeclaration(node) || ast.isTypeAliasDeclaration(node) ||
+              ast.isEnumDeclaration(node) || ast.isEnumMember(node) || ast.isVariableDeclaration(node) || node.kind === ast.SyntaxKind.MethodSignature || node.kind === ast.SyntaxKind.PropertySignature))
+              parts.unshift(named.name.text ?? named.name.getText(node.getSourceFile()));
+            node = node.parent;
+          }
+          const qualified = parts.join('.').replaceAll('::.', '::');
+          const loc = sf.getLineAndCharacterOfPosition(n.getStart(sf));
+          apiReferences.push({ symbol: qualified, file: originalPath, line: loc.line + 1, column: loc.character + 1,
+            declarationLine: d.getSourceFile().getLineAndCharacterOfPosition(d.getStart()).line + 1 });
+          if (apiReferences.length > 2000) throw new AppError('API_DIFF_LIMIT', 'API 引用位置超过 2000 项。');
+        }
+      }
       for (const call of bindingNodes) {
         if (bindingCalls.length >= 1000) throw new AppError('BINDING_INPUT_LIMIT', '关联调用数超过 1000。');
         const prop = call.expression as ast.PropertyAccessExpression;
@@ -177,16 +211,45 @@ async function run(config: Config, input: ReturnType<typeof scriptProjectInput.p
         const decls = sym ? (await Promise.all(sym.declarations.map(d => d.resolve()))).filter((d): d is ast.Node => !!d) : [];
         const confirmed = decls.some(d => key(d.getSourceFile().fileName) === key(apiFile));
         const literal = (n: ast.Node | undefined) => n && (ast.isStringLiteral(n) || ast.isNoSubstitutionTemplateLiteral(n)) ? n.text : null;
+        const constant = async (n: ast.Node | undefined, depth = 0): Promise<string | null> => {
+          if (!n || depth > 4) return null;
+          if (literal(n) !== null) return literal(n);
+          if (!ast.isIdentifier(n)) return null;
+          const symbol = await p.checker.getSymbolAtLocation(n);
+          const declarations = symbol ? await Promise.all(symbol.declarations.map(d => d.resolve())) : [];
+          if (declarations.length !== 1) return null;
+          const d = declarations[0];
+          return d && ast.isVariableDeclaration(d) && ast.isVariableDeclarationList(d.parent) && (d.parent.flags & ast.NodeFlags.Const)
+            ? constant(d.initializer, depth + 1) : null;
+        };
+        const handleTarget = async (n: ast.Node | undefined, depth = 0): Promise<string | null> => {
+          if (!n || depth > 4) return null;
+          if (ast.isNonNullExpression(n) || ast.isParenthesizedExpression(n)) return handleTarget(n.expression, depth + 1);
+          if (ast.isIdentifier(n)) {
+            const symbol = await p.checker.getSymbolAtLocation(n);
+            const declarations = symbol ? await Promise.all(symbol.declarations.map(d => d.resolve())) : [];
+            const d = declarations.length === 1 ? declarations[0] : null;
+            return d && ast.isVariableDeclaration(d) && ast.isVariableDeclarationList(d.parent) && (d.parent.flags & ast.NodeFlags.Const)
+              ? handleTarget(d.initializer, depth + 1) : null;
+          }
+          if (!ast.isCallExpression(n) || !ast.isPropertyAccessExpression(n.expression) || n.expression.name.text !== 'FindEntityByName') return null;
+          const t = await p.checker.getTypeAtLocation(n.expression.expression), s = t && await t.getSymbol();
+          const ds = s ? await Promise.all(s.declarations.map(d => d.resolve())) : [];
+          if (!ds.some(d => d && key(d.getSourceFile().fileName) === key(apiFile))) return null;
+          return constant(n.arguments[0]);
+        };
         const args = call.arguments;
         const obj = args[0] && ast.isObjectLiteralExpression(args[0]) ? args[0] : undefined;
-        const field = (name: string) => {
-          if (!obj || obj.properties.some(x => ast.isSpreadAssignment(x))) return null;
+        const fieldNode = (name: string): ast.Node | undefined => {
+          if (!obj || obj.properties.some(x => ast.isSpreadAssignment(x))) return undefined;
           const found = obj.properties.filter(x => ast.isPropertyAssignment(x) && x.name.getText(sf).replace(/^['"]|['"]$/g, '') === name);
-          return found.length === 1 && ast.isPropertyAssignment(found[0]) ? literal(found[0].initializer) : null;
+          return found.length === 1 && ast.isPropertyAssignment(found[0]) ? found[0].initializer : undefined;
         };
+        const target = prop.name.text === 'EntFireAtTarget' ? await handleTarget(obj ? fieldNode('target') : args[0]) : await constant(obj ? fieldNode('name') : args[0]);
         const loc = sf.getLineAndCharacterOfPosition(call.getStart(sf));
         bindingCalls.push({ method: prop.name.text, confirmedApi: confirmed, name: literal(args[0]),
-          target: obj ? field('name') : literal(args[0]), input: obj ? field('input') : literal(args[1]), value: obj ? field('value') : literal(args[2]),
+          target, targetRule: prop.name.text === 'EntFireAtTarget' ? 'const_handle_find_by_name' : 'literal_or_const_name',
+          input: await constant(obj ? fieldNode('input') : args[1]), value: await constant(obj ? fieldNode('value') : args[2]),
           evidence: { kind: 'source_static', file: originalPath, line: loc.line + 1, column: loc.character + 1 },
           callback: prop.name.text === 'OnScriptInput' && args[1] ? { file: originalPath, line: sf.getLineAndCharacterOfPosition(args[1].getStart(sf)).line + 1 } : null });
       }
@@ -241,15 +304,70 @@ async function run(config: Config, input: ReturnType<typeof scriptProjectInput.p
         declaredDependencies: pkg.dependencies ?? {}, lockfiles: locks }, diagnostics,
       summary: { errorCount: errors, totalDiagnostics: all.length, diagnosticsTruncated: all.length > diagnostics.length },
       limitations: ['仅覆盖登记入口和实际解析的依赖；不执行脚本或验证游戏行为。', '类型抑制与 any 遵循 TypeScript 语义。', '检查器版本和 ES2022 检查设置不代表原工程构建环境；API 候选不是更新根因结论。'] });
-    return bindingMode ? { report, calls: bindingCalls } : report;
+    return bindingMode ? { report, calls: bindingCalls } : saved ? { report, references: apiReferences } : report;
   } finally { await api.close(); }
+}
+
+async function runDiff(request: any) {
+  const input = diffInput.parse(request.input), config = request.config as Config;
+  const baselines = request.baselines as CapturedBaseline[];
+  const checkerVersion = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('typescript/package.json')), 'utf8')).version;
+  // Both checks use this installed checker, regardless of the versions used to capture history.
+  const [before, after] = baselines.map(b => ({ ...b, metadata: { ...b.metadata, compilerVersion: checkerVersion } }));
+  const host = new Map<string, string>();
+  const root = path.dirname(nativePackage).replaceAll('\\', '/');
+  const cfg = `${root}/.mcp-api-diff/tsconfig.json`;
+  const files = [`${root}/.mcp-api-diff/before.d.ts`, `${root}/.mcp-api-diff/after.d.ts`];
+  host.set(key(cfg), JSON.stringify({ compilerOptions: { noEmit: true, strict: true, target: 'es2022', lib: ['es2022'], types: [], noResolve: true }, files }));
+  host.set(key(files[0]), before.text); host.set(key(files[1]), after.text);
+  const api = new API({ cwd: root, fs: {
+    readFile: f => key(path.dirname(f)) === key(libRoot) ? undefined : host.get(key(f)) ?? null,
+    fileExists: f => key(path.dirname(f)) === key(libRoot) ? undefined : host.has(key(f)),
+    directoryExists: d => key(d) === key(libRoot) || [...host.keys()].some(f => within(d, f)),
+    getAccessibleEntries: () => ({ files: [], directories: [] }), realpath: f => f
+  } });
+  let structure;
+  try {
+    const s = await api.updateSnapshot({ openProjects: [cfg] }), p = s.getProject(cfg)!;
+    const syntax = await p.program.getSyntacticDiagnostics();
+    if (syntax.length) throw new AppError('API_SNAPSHOT_UNSUPPORTED', '基线声明存在语法错误，不能给出结构差异。');
+    const a = await p.program.getSourceFile(files[0]), b = await p.program.getSourceFile(files[1]);
+    if (!a || !b) throw new AppError('API_SNAPSHOT_INVALID', '无法解析基线。');
+    structure = compareStructures(a, b);
+  } finally { await api.close(); }
+  let impact: any = null;
+  if (input.scriptProjectId) {
+    const shared: { host?: ProjectFS } = {};
+    const args = { projectId: input.projectId, scriptProjectId: input.scriptProjectId };
+    const oldCheck = await run(config, args, false, before, shared), a = oldCheck.report;
+    shared.host!.freeze();
+    const newCheck = await run(config, args, false, after, shared), b = newCheck.report;
+    if (a.summary.diagnosticsTruncated || b.summary.diagnosticsTruncated)
+      throw new AppError('API_DIFF_LIMIT', '工程诊断已截断，不能给出完整的新增/消失诊断比较。');
+    const diagnosticKey = (d: any) => JSON.stringify([d.file, d.line, d.column, d.code, d.message]);
+    const old = new Set(a.diagnostics.map(diagnosticKey)), next = new Set(b.diagnostics.map(diagnosticKey));
+    impact = { status: a.verdict === 'incomplete' || b.verdict === 'incomplete' ? 'partial' : 'complete',
+      inputSemantics: 'same_captured_project_inputs', projectInputs: b.inputs,
+      affectedReferences: { before: oldCheck.references.filter((r: any) => structure.changes.some((c: any) => c.symbol === r.symbol)),
+        after: newCheck.references.filter((r: any) => structure.changes.some((c: any) => c.symbol === r.symbol)) },
+      before: a, after: b, introduced: b.diagnostics.filter((d: any) => !old.has(diagnosticKey(d))),
+      resolved: a.diagnostics.filter((d: any) => !next.has(diagnosticKey(d))),
+      unchanged: b.diagnostics.filter((d: any) => old.has(diagnosticKey(d))) };
+  }
+  return { schemaVersion: 1, projectId: input.projectId, beforeBaseline: baselines[0].metadata, afterBaseline: baselines[1].metadata,
+    companionConfig: { changed: request.baselines[0].tsconfig !== request.baselines[1].tsconfig,
+      before: parseJsonc(request.baselines[0].tsconfig, 'before tsconfig'), after: parseJsonc(request.baselines[1].tsconfig, 'after tsconfig'),
+      appliedToImpact: false },
+    checkerVersion, ...structure, impact,
+    limitations: ['结构按声明及 token 规范化比较；不证明类型等价，不展开跨模块重导出，无法结构化的节点单列。',
+      '新增诊断定位原工程位置及 API 证据；不代表全部变化均由游戏更新造成。', '基线没有游戏构建身份时不推断 CS2 版本；不执行工程或验证游戏行为。'] };
 }
 
 let payload = '';
 for await (const chunk of process.stdin) { payload += chunk.toString(); if (Buffer.byteLength(payload) > 1024 * 1024) throw new Error('检查请求过大'); }
 try {
   const request = JSON.parse(payload);
-  const result = await run(request.config as Config, scriptProjectInput.parse(request.input), request.bindingMode === true);
+  const result = request.diffMode ? await runDiff(request) : await run(request.config as Config, scriptProjectInput.parse(request.input), request.bindingMode === true);
   if (!processGuard.isCancelling()) process.stdout.write(JSON.stringify(result));
 } catch (e) {
   if (!processGuard.isCancelling()) process.stdout.write(JSON.stringify({ error: { code: e instanceof AppError ? e.code : 'SCRIPT_COMPILER_FAILED', message: e instanceof Error ? e.message : String(e) } }));

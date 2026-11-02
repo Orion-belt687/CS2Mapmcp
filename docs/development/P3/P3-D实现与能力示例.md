@@ -1,6 +1,6 @@
 # P3-D 实现与能力示例
 
-日期：2026-10-31。已交付 P3-D 第一版：保存地图 I/O、脚本输入注册关联、字面量调用到 Pulse/材质组的关联，以及登记资源的入口、材质组、动画参数声明查询。当前服务共十七个工具。
+首版记录：2026-10-31；2026-11-02 的句柄、modeldoc40 与有限动画链扩展见 [补全记录](P3-C与P3-D补全实现记录.md)，以下结果和未实现说明保留首版口径。已交付 P3-D 第一版：保存地图 I/O、脚本输入注册关联、字面量调用到 Pulse/材质组的关联，以及登记资源的入口、材质组、动画参数声明查询。当前服务共十七个工具。
 
 本批实现了 [规划](P3-D关联检查现状与实施规划.md) 的受限静态子集。D1 已打通；D2 支持直接 EntFireAtName 调用与 Pulse 入口；D3 支持显式材质组调用与资源声明核对。对象句柄与跨模块数据流、Pulse 执行流程、自动从模型追踪整条动画链仍未实现，不能视为完整的 D3 跨文件语义分析。
 
@@ -18,7 +18,7 @@ kind 可取 pulse_entry、material_group、animation_parameter。未给 name 时
 
 项目配置新增 analysisProfiles，登记 profileId、mapId、scriptProjectId、scriptEntityName、scriptAsset、resourceRoot 和 resources。MG_HACHIMI 已登记 main 地图与 main profile，脚本目标为 scriptent，配置将 maps/scripts/main.vjs 对应到 TS 工程 main；该映射不证明已构建产物或运行版本与源码一致。
 
-登记资源 ID：pulse、monitor、song_panel、song_animation，完整路径见 [共享配置模板](../../config/projects.example.json)。project_inspect 可发现 profile 和资源 ID。源图写入保持关闭。
+登记资源 ID：pulse、monitor、song_panel、song_animation，完整路径见 [共享配置模板](../../../config/projects.example.json)。project_inspect 可发现 profile 和资源 ID。源图写入保持关闭。
 
 ## 用实际结果理解各项能力
 
@@ -88,4 +88,4 @@ targetType=7 的普通名称采用精确匹配，重名返回全部候选；通�
 
 本轮没有额外验证重名目标、恶意输入或进程终止分支；这些边界由现有约束及本次实现处理，不标为新增实测通过。没有修改 MG_HACHIMI 源码、地图或资源，没有构建游戏产物或验证游戏行为。
 
-实现入口：[MapConnections.cs](../../src/MapAdapter/MapConnections.cs)、[script-bindings.ts](../../src/mcp-server/script-bindings.ts)、[resource-declarations.ts](../../src/mcp-server/resource-declarations.ts)。后续应按真实需要补对象/数据流和模型到动画图追踪，继续以小批次交付。
+实现入口：[MapConnections.cs](../../../src/MapAdapter/MapConnections.cs)、[script-bindings.ts](../../../src/mcp-server/script-bindings.ts)、[resource-declarations.ts](../../../src/mcp-server/resource-declarations.ts)。后续应按真实需要补对象/数据流和模型到动画图追踪，继续以小批次交付。

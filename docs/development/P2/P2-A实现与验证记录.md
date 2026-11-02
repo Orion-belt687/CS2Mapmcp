@@ -6,11 +6,11 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| [MapPatches.cs](../../src/MapAdapter/MapPatches.cs) | 检查格式/对象/层级、规范化 float32、保存基准、修改完整图、验证候选差异 |
-| [MapPatchResult.cs](../../src/MapAdapter/Contracts/MapPatchResult.cs) | 计划预览及候选 DTO |
-| [patches.ts](../../src/mcp-server/patches.ts) | 项目与计划绑定、受控目录、单计划锁、报告和重试 |
-| [schemas.ts](../../src/mcp-server/schemas.ts)、[server.ts](../../src/mcp-server/server.ts) | 两个新增工具的参数校验与独立副作用注解 |
-| [p2-smoke.ts](../../tests/p2-smoke.ts) | 一条真实候选流程、成功重试及副本快照冲突 |
+| [MapPatches.cs](../../../src/MapAdapter/MapPatches.cs) | 检查格式/对象/层级、规范化 float32、保存基准、修改完整图、验证候选差异 |
+| [MapPatchResult.cs](../../../src/MapAdapter/Contracts/MapPatchResult.cs) | 计划预览及候选 DTO |
+| [patches.ts](../../../src/mcp-server/patches.ts) | 项目与计划绑定、受控目录、单计划锁、报告和重试 |
+| [schemas.ts](../../../src/mcp-server/schemas.ts)、[server.ts](../../../src/mcp-server/server.ts) | 两个新增工具的参数校验与独立副作用注解 |
+| [p2-smoke.ts](../../../tests/p2-smoke.ts) | 一条真实候选流程、成功重试及副本快照冲突 |
 
 计划工具保存精确基准字节和 float32 新旧值。应用工具重新核对源快照，从基准读取完整 DMX 图，只修改目标 `origin`；保存后重新读取，与内存预期图比较，并要求源图到候选只有一项指定属性差异。复用现有解析、保存、语义快照，没有新增依赖。
 
@@ -41,4 +41,4 @@
 
 本次候选尚待用户在 Hammer 打开、核对该出生点局部 Z 为 32 并保存；编译、游戏加载和目标 AI 客户端自然语言验收未执行。后续无需再重复程序测试，先完成这次人工核对，再决定 P2-B 源图替换与恢复。
 
-使用命令及工具参数见 [README](../../README.md)，学习说明见 [MCP 从查询到受控修改](../learning/MCP从查询到受控修改.md)。
+使用命令及工具参数见 [README](../../../README.md)，学习说明见 [MCP 从查询到受控修改](../../learning/MCP从查询到受控修改.md)。

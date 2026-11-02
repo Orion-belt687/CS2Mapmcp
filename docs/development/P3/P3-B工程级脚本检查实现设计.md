@@ -1,6 +1,6 @@
 # P3-B 工程级脚本检查实现设计
 
-日期：2026-10-29。状态：实施前设计，现已落地。实际结果、失败契约与模块拆分差异见 [P3-B 实现与验证记录](P3-B实现与验证记录.md)。以下保留实施前方案；设计阶段只核对代码、目标工程配置与接口声明。总体范围见 [规划 v0.2](CS2地图编辑MCP总体规划.md)，P3-C/D 见 [P3 剩余计划](P3剩余能力与实施计划.md)。
+日期：2026-10-29。状态：实施前设计，现已落地。实际结果、失败契约与模块拆分差异见 [P3-B 实现与验证记录](P3-B实现与验证记录.md)。以下保留实施前方案；设计阶段只核对代码、目标工程配置与接口声明。总体范围见 [规划 v0.2](../planning/CS2地图编辑MCP总体规划.md)，P3-C/D 见 [P3 剩余计划](P3剩余能力与实施计划.md)。
 
 ## 1. 仍然是 MCP，P3-B 增加什么
 
@@ -14,7 +14,7 @@ P3-B 新增一个只读工具 `script_check_project`：从配置的 TS/JS 入口
 
 | 已读取对象 | 本次确认 | 对实现的要求 |
 | --- | --- | --- |
-| [现有 scripts.ts](../../src/mcp-server/scripts.ts) | 单 JS 文件、固定虚拟路径、`noResolve: true`、固定本机配套配置 | 工程模式需要自己的文件集合和解析策略；不能只把扩展名限制改成允许 TS |
+| [现有 scripts.ts](../../../src/mcp-server/scripts.ts) | 单 JS 文件、固定虚拟路径、`noResolve: true`、固定本机配套配置 | 工程模式需要自己的文件集合和解析策略；不能只把扩展名限制改成允许 TS |
 | 目标 `tsconfig.json` | JSONC，含注释/尾逗号；`target/module: esnext`、`moduleResolution: bundler`、`strict: true`、`skipLibCheck: true` | 使用编译器配置解析能力，明确记录项目设置与检查设置的差别 |
 | 目标 `rollup.config.js` | 入口 `scripts/src/main.ts`，输出 `maps/scripts/main.vjs` | 手工登记已确认入口；检查器不加载或执行 Rollup 配置 |
 | 目标源码 | 相对导入大量省略扩展名；`musics.ts` 导入 `sha1-uint8array` | 支持真实模块解析，检查源文件而非压缩后的 vjs |

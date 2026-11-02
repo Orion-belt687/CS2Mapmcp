@@ -1,6 +1,6 @@
 # MCP 从查询到受控修改
 
-更新：2026-10-23。`map_plan_patch`、`map_apply_patch` 已实现并通过程序侧最小验证；本次候选待 Hammer 核对。接口范围见 [P2 计划](../development/P2单实体修改与候选副本计划.md)，实测见 [P2-A 记录](../development/P2-A实现与验证记录.md)。前置阅读：[从 P1 代码理解只读 MCP](从P1代码理解只读MCP.md)。
+更新：2026-10-23。`map_plan_patch`、`map_apply_patch` 已实现并通过程序侧最小验证；本次候选待 Hammer 核对。接口范围见 [P2 计划](../development/P2/P2单实体修改与候选副本计划.md)，实测见 [P2-A 记录](../development/P2/P2-A实现与验证记录.md)。前置阅读：[从 P1 代码理解只读 MCP](从P1代码理解只读MCP.md)。
 
 ## 1. 你现在要掌握的核心区别
 

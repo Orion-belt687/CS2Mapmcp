@@ -19,7 +19,7 @@ Instance.OnScriptInput("HachimiGreenNumPlus", () => {});
 Instance.EntFireAtName({name:"pulseent", input:"SetSongItemProgress", value:"1"});
 Instance.EntFireAtName({name:"pulseent", input:"MissingEntryForTest"});
 Instance.EntFireAtName({name:"hachimi_monitor", input:"SetMaterialGroup", value:"0"});
-const dynamic = "pulseent"; Instance.EntFireAtName({name:dynamic, input:"SetSongItemProgress"});
+let dynamic = "pulseent"; Instance.EntFireAtName({name:dynamic, input:"SetSongItemProgress"});
 throw new Error("SOURCE_MUST_NOT_EXECUTE");`);
 // Resource mapping follows actual map fields, so stage at those exact relative locations.
 await mkdir(path.join(run, 'scripts/vscripts'), { recursive: true });

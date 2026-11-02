@@ -2,6 +2,11 @@ import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { AppError } from './schemas.js';
 import { digest, within } from './script-project-fs.js';
+import { pulseAnimationUses, type AnimationUse } from './pulse-analysis.js';
+
+export type ResourceInspection = { file: string; resolution: string; sha256: string | null; reason?: string;
+  declarations: { kind: string; name: string; evidence: { file: string; line: number; kind: string }; type?: string }[];
+  references: { path: string; field: string; line: number }[]; animationUses?: AnimationUse[] };
 
 // Deliberately restricted text-KV3 parser. No source execution or regex extraction of declarations.
 function parse(text: string) {
@@ -35,7 +40,7 @@ function parse(text: string) {
   const root = value(0); skip(); if (i !== text.length) throw new Error('trailing');
   return { root, line: (o: object) => text.slice(0, positions.get(o) ?? 0).split('\n').length };
 }
-export async function inspectResource(projectRoot: string, resourceRoot: string, relative: string) {
+export async function inspectResource(projectRoot: string, resourceRoot: string, relative: string): Promise<ResourceInspection> {
   const root = await realpath(projectRoot), base = path.resolve(root, resourceRoot), file = path.resolve(base, relative.replaceAll('\\', '/'));
   if (!within(root, base) || !within(base, file) || path.isAbsolute(relative) || relative.includes(':')) throw new AppError('PATH_NOT_ALLOWED', '资源路径越界。');
   const extension = path.extname(file).toLowerCase();
@@ -43,19 +48,33 @@ export async function inspectResource(projectRoot: string, resourceRoot: string,
   let bytes: Buffer;
   try {
     const actual = await realpath(file);
-    if (!within(base, actual)) throw new AppError('PATH_NOT_ALLOWED', '资源真实路径越界。');
+    if (!within(base, actual) || !within(root, actual)) throw new AppError('PATH_NOT_ALLOWED', '资源真实路径越界。');
     const h = await open(actual, 'r');
-    try { const b = Buffer.alloc(1024 * 1024 + 1); let n = 0;
+    try { const before = await h.stat({ bigint: true });
+      if (!before.isFile()) throw new AppError('PATH_NOT_ALLOWED', '资源必须为普通文件。');
+      const b = Buffer.alloc(1024 * 1024 + 1); let n = 0;
       while (n < b.length) { const r = await h.read(b, n, b.length - n, null); if (!r.bytesRead) break; n += r.bytesRead; }
-      if (n > 1024 * 1024) throw new AppError('RESOURCE_INPUT_LIMIT', '资源超过 1 MiB。'); bytes = b.subarray(0, n);
+      if (n > 1024 * 1024) throw new AppError('RESOURCE_INPUT_LIMIT', '资源超过 1 MiB。');
+      const after = await h.stat({ bigint: true });
+      if (before.size !== BigInt(n) || after.size !== before.size || after.mtimeNs !== before.mtimeNs)
+        throw new AppError('INPUT_CHANGED', '读取期间资源变化。');
+      bytes = b.subarray(0, n);
     } finally { await h.close(); }
   } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { file, resolution: 'external_unverified', declarations: [], references: [], sha256: null, reason: '配置根内未找到；VPK 和游戏挂载未检查。' }; throw e; }
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  let text: string;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return { file, sha256: digest(bytes), resolution: 'unsupported_format', reason: '资源不是有效 UTF-8 文本。', declarations: [], references: [] }; }
   const format = extension === '.vpulse' ? 'generic:version{7412167c-06e9-4698-aff2-e63eb59037e7}' : extension === '.vmdl' ? 'modeldoc41:version{12fc9d44-453a-4ae4-b4d9-7e2ac0bbd4e0}' : 'animgraph19:version{0adb35b7-2585-4302-8d05-e2825b4518ac}';
   const header = text.slice(0, text.indexOf('-->') + 3);
-  if (!header.startsWith('<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d}') || !header.includes(`format:${format}`)) return { file, sha256: digest(bytes), resolution: 'unsupported_format', declarations: [], references: [] };
+  const model40 = extension === '.vmdl' && header.includes('format:modeldoc40:version{da0ab1f8-9722-4910-94b8-10b6a08c0934}');
+  if (!header.startsWith('<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d}') || !(header.includes(`format:${format}`) || model40)) return { file, sha256: digest(bytes), resolution: 'unsupported_format', declarations: [], references: [] };
   let parsed: ReturnType<typeof parse>;
   try { parsed = parse(text); } catch { return { file, sha256: digest(bytes), resolution: 'unsupported_format', reason: '文本 KV3 结构超出当前解析子集或文件损坏。', declarations: [], references: [] }; }
+  if (!parsed.root || typeof parsed.root !== 'object' || Array.isArray(parsed.root) ||
+      extension === '.vpulse' && !Array.isArray(parsed.root.m_Cells) ||
+      extension === '.vanmgrph' && !Array.isArray(parsed.root.m_localParameters) ||
+      extension === '.vmdl' && (!parsed.root.rootNode || typeof parsed.root.rootNode !== 'object'))
+    return { file, sha256: digest(bytes), resolution: 'unsupported_format', reason: '资源根结构不受支持。', declarations: [], references: [] };
   const declarations: { kind: string; name: string; evidence: { file: string; line: number; kind: string }; type?: string }[] = [];
   const references: { path: string; field: string; line: number }[] = [];
   const add = (kind: string, name: unknown, node: object, type?: string) => { if (typeof name === 'string' && name) declarations.push({ kind, name, evidence: { file, line: parsed.line(node), kind: 'resource_declaration' }, ...(type ? { type } : {}) }); };
@@ -73,5 +92,7 @@ export async function inspectResource(projectRoot: string, resourceRoot: string,
     }; walk(parsed.root.rootNode);
   }
   if (declarations.length + references.length > 1000) throw new AppError('RESOURCE_OUTPUT_LIMIT', '资源声明及引用超过 1000 项。');
-  return { file, sha256: digest(bytes), resolution: 'resolved', declarations, references };
+  const animationUses = extension === '.vpulse' ? pulseAnimationUses(parsed.root, file, parsed.line) : [];
+  if (animationUses.length > 1000) throw new AppError('RESOURCE_OUTPUT_LIMIT', 'Pulse 动画关联超过 1000 项。');
+  return { file, sha256: digest(bytes), resolution: 'resolved', declarations, references, animationUses };
 }

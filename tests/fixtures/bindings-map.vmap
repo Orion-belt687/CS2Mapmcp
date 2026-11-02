@@ -1,0 +1,20 @@
+<!-- dmx encoding keyvalues2 4 format vmap 40 -->
+"CMapRootElement" {"id" "elementid" "40000000-0000-0000-0000-000000000001" "children" "element_array" ["CMapEntity" {"id" "elementid" "40000000-0000-0000-0000-000000000002" "entity_properties" "DmeEntityProperties" {"id" "elementid" "40000000-0000-0000-0000-000000000100" "classname" "string" "point_script"
+"targetname" "string" "scriptent"
+"cs_script" "string" "maps/scripts/main.vjs"} }
+"CMapEntity" {"id" "elementid" "40000000-0000-0000-0000-000000000003" "entity_properties" "DmeEntityProperties" {"id" "elementid" "40000000-0000-0000-0000-000000000101" "classname" "string" "point_pulse"
+"targetname" "string" "pulseent"
+"graph_def" "string" "scripts/vscripts/maodie_animgraph_control.vpulse"} }
+"CMapEntity" {"id" "elementid" "40000000-0000-0000-0000-000000000004" "entity_properties" "DmeEntityProperties" {"id" "elementid" "40000000-0000-0000-0000-000000000102" "classname" "string" "prop_dynamic"
+"targetname" "string" "hachimi_monitor"
+"model" "string" "models/song_monitor_01.vmdl"} }
+"CMapEntity" {"id" "elementid" "40000000-0000-0000-0000-000000000005" "entity_properties" "DmeEntityProperties" {"id" "elementid" "40000000-0000-0000-0000-000000000103" "classname" "string" "prop_dynamic"
+"targetname" "string" "duplicate"} }
+"CMapEntity" {"id" "elementid" "40000000-0000-0000-0000-000000000006" "entity_properties" "DmeEntityProperties" {"id" "elementid" "40000000-0000-0000-0000-000000000104" "classname" "string" "prop_dynamic"
+"targetname" "string" "duplicate"} }
+"CMapEntity" {"id" "elementid" "40000000-0000-0000-0000-000000000007" "entity_properties" "DmeEntityProperties" {"id" "elementid" "40000000-0000-0000-0000-000000000105" "classname" "string" "func_button"
+"targetname" "string" "fixture_button"} "connectionsData" "element_array" ["DmeConnectionData" {"id" "elementid" "40000000-0000-0000-0000-000000000020" "targetName" "string" "scriptent" "targetType" "int" "7" "outputName" "string" "OnPressed" "inputName" "string" "RunScriptInput" "overrideParam" "string" "HachimiGreenNumPlus" "unknown_fixture" "string" "preserve"}
+"DmeConnectionData" {"id" "elementid" "40000000-0000-0000-0000-000000000021" "targetName" "string" "duplicate" "targetType" "int" "7" "outputName" "string" "OnPressed" "inputName" "string" "Use" "overrideParam" "string" "" "unknown_fixture" "string" "preserve"}
+"DmeConnectionData" {"id" "elementid" "40000000-0000-0000-0000-000000000022" "targetName" "string" "missing_target" "targetType" "int" "7" "outputName" "string" "OnPressed" "inputName" "string" "Use" "overrideParam" "string" "" "unknown_fixture" "string" "preserve"}
+"DmeConnectionData" {"id" "elementid" "40000000-0000-0000-0000-000000000023" "targetName" "string" "song_*" "targetType" "int" "7" "outputName" "string" "OnPressed" "inputName" "string" "Use" "overrideParam" "string" "" "unknown_fixture" "string" "preserve"}
+"DmeConnectionData" {"id" "elementid" "40000000-0000-0000-0000-000000000024" "targetName" "string" "scriptent" "targetType" "int" "7" "outputName" "string" "OnPressed" "inputName" "string" "RunScriptInput" "overrideParam" "string" "DuplicateInput" "unknown_fixture" "string" "preserve"}]}]}

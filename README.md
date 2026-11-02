@@ -1,8 +1,8 @@
 # CS2Mapmcp
 
-本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划 v0.2](docs/development/CS2地图编辑MCP总体规划.md)。
+本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划 v0.2](docs/development/planning/CS2地图编辑MCP总体规划.md)。
 
-已实现：P0 完整 DMX 往返及 Hammer 打开保存，P1 查询，P2-A 单实体位置候选，P2-B 源图提交和恢复，P3-A 本机脚本 API 查询与单文件静态检查，P3-B 工程级 TS/JS 检查。当前共十七个 MCP 工具，源图写入默认关闭；API 历史差异、资源关联、日志与构建仍属待实现范围。
+截至 2026-11-02：P0 往返、P1 查询、P2-A/B 地图候选/提交恢复、P3-A/B 脚本检查、P3-C API 历史与有限结构差异/工程影响、P3-D 有限实体/资源关联均已实现，共 18 个 MCP 工具。源图写入默认关闭；P1 目标客户端及 P2 真实地图验收仍待完成，P2-C、日志与受控构建尚未实现。当前边界与结果见 [P3 补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)。后文日期段落保留当时交付状态。
 
 2026-10-18 实测 `mcp_lab.vmap`：761 个 DMX 元素、69 个实体、6 项前缀属性；往返比较 16,013 项记录，差异 0，源文件未变。2026-10-19 用户确认副本在 Hammer 打开和保存成功。
 
@@ -78,7 +78,7 @@ npm.cmd test
 
 本机默认项目和地图 ID 都为 `mcp_lab`。CT 类别为 `info_player_counterterrorist`。详情必须使用查询结果的快照；翻页须保持筛选条件和 `limit`。地图变化返回 `MAP_CHANGED`，重新查询后再读取。属性中的 float 是 IEEE754 十六进制位模式，常用坐标和朝向另有数值数组。
 
-每次 adapter 调用启动已构建的 .NET 程序；单次超时 15 秒，stdout/stderr 合计限制 4 MiB。历史查询验证见 [P1 实现与验证记录](docs/development/P1实现与验证记录.md)。
+每次 adapter 调用启动已构建的 .NET 程序；单次超时 15 秒，stdout/stderr 合计限制 4 MiB。历史查询验证见 [P1 实现与验证记录](docs/development/P1/P1实现与验证记录.md)。
 
 ## P2-A 修改候选
 
@@ -93,7 +93,7 @@ npm.cmd test
 
 每次操作保存到 `.local/p2/<planId>/`：`plan.json`、`baseline.vmap`、`candidate.vmap`、`semantic-diff.json`、`report.json`。成功计划重试会检查候选哈希后返回原记录；未完成操作保留 `failure.json` 或锁文件时应生成新计划，不自动覆盖已有文件。完成记录中的 `sourceUnchanged` 表示生成候选时的检查结果。
 
-程序验证已通过，**本次 P2 候选仍待 Hammer 打开和位置核对，目标 AI 客户端自然语言验收也尚未完成**。未执行地图编译或游戏加载。实际结果见 [P2-A 实现与验证记录](docs/development/P2-A实现与验证记录.md)。
+程序验证已通过，**本次 P2 候选仍待 Hammer 打开和位置核对，目标 AI 客户端自然语言验收也尚未完成**。未执行地图编译或游戏加载。实际结果见 [P2-A 实现与验证记录](docs/development/P2/P2-A实现与验证记录.md)。
 
 ## P2-B 提交与恢复
 
@@ -110,7 +110,7 @@ npm.cmd test
 
 如果源图有后续编辑，恢复返回 `MAP_CHANGED`，即使传入新的当前哈希也不会强行恢复。不要删除后续编辑来绕过冲突，应另行决定保留或合并方式。成功重试只在源图仍处于该操作结果版本时返回历史记录。
 
-备份、操作意图与结果均存于 `.local/p2/<planId>/`。为满足同卷替换要求，源图旁会短暂创建 `.mcp-<planId>-commit.tmp` 或 `-restore.tmp`；正常结束后不保留。程序中断后若出现 `RECOVERY_REQUIRED` 或遗留锁，先核对源图、意图和备份，不自动删记录或继续覆盖。实现与测试边界见 [P2-B 实现与验证记录](docs/development/P2-B实现与验证记录.md)。
+备份、操作意图与结果均存于 `.local/p2/<planId>/`。为满足同卷替换要求，源图旁会短暂创建 `.mcp-<planId>-commit.tmp` 或 `-restore.tmp`；正常结束后不保留。程序中断后若出现 `RECOVERY_REQUIRED` 或遗留锁，先核对源图、意图和备份，不自动删记录或继续覆盖。实现与测试边界见 [P2-B 实现与验证记录](docs/development/P2/P2-B实现与验证记录.md)。
 
 ## P3-A 脚本 API 查询与检查
 
@@ -127,7 +127,7 @@ npm.cmd test
 
 检查使用锁定的 TypeScript 7.0.2，本机配置限已验证的 `strict: true`、`target: "es2022"`、`checkJs: true`、`noEmit: true`；配套 JSON 配置出现其他选项时拒绝并要求核对。检查器只提供目标文件、本机声明和编译器标准库，默认 `types: []`、`lib: ["es2022"]`，不自动引入 Node.js / DOM 类型；项目其他文件及包导入不加载。单文件限制 1 MiB，检查等待上限 15 秒，诊断最多返回 100 项并标注截断。
 
-`passed` 仅表示该输入快照的静态检查无错误；不执行脚本，不证明挂载、资源编译或游戏行为正确，类型抑制指令和 `any` 仍遵循 TypeScript 语义。实际结果见 [P3-A 实现与验证记录](docs/development/P3-A实现与验证记录.md)。
+`passed` 仅表示该输入快照的静态检查无错误；不执行脚本，不证明挂载、资源编译或游戏行为正确，类型抑制指令和 `any` 仍遵循 TypeScript 语义。实际结果见 [P3-A 实现与验证记录](docs/development/P3/P3-A实现与验证记录.md)。
 
 ## P3-B 工程级脚本检查
 
@@ -141,13 +141,13 @@ npm.cmd test
 
 检查仅覆盖入口实际依赖闭包，支持 TS/JS、JSONC、相对 extends、源码内 paths、允许包声明；固定 strict/ES2022/noEmit，报告有效设置与原配置差异。配置越界、不支持的设置、输入超限或超时使用 MCP `isError` 和错误码；缺依赖返回正常的 `incomplete` 报告。单次上限 30 秒，同一服务只接受一个工程检查，展示最多 100 条诊断并保留总数。
 
-2026-10-29 的 MG_HACHIMI 实测覆盖 15 文件，因 `musics.ts:1:28` 缺少 `sha1-uint8array` 声明而返回 incomplete。未执行目标源码、安装依赖或修改地图。实现、验收及限制见 [P3-B 实现与验证记录](docs/development/P3-B实现与验证记录.md)。
+2026-10-29 的 MG_HACHIMI 实测覆盖 15 文件，因 `musics.ts:1:28` 缺少 `sha1-uint8array` 声明而返回 incomplete。未执行目标源码、安装依赖或修改地图。实现、验收及限制见 [P3-B 实现与验证记录](docs/development/P3/P3-B实现与验证记录.md)。
 
 ## 文件与范围
 
 | 路径 | 用途 |
 | --- | --- |
-| [src/MapAdapter](src/MapAdapter/) | .NET CLI、DMX 读取、摘要、语义比较与往返 |
+| [src/MapAdapter](src/MapAdapter) | .NET CLI、DMX 读取、摘要、语义比较与往返 |
 | [tests/fixtures/graph.vmap](tests/fixtures/graph.vmap) | 自制小样例：循环引用、共享引用、数组与未知属性 |
 | `.local/p0/<运行编号>/` | 基准字节副本、候选地图、语义快照、差异与报告 |
 | `.local/bin/`、`.local/obj/`、`.local/packages/` | 构建产物、中间文件、依赖缓存，均 Git 忽略 |
@@ -156,20 +156,20 @@ P0/P2-A 只生成 `.local/` 文件；P2-B 在项目明确开启写入后才替�
 
 ## 文档
 
-- [P3-B 实现与验证记录](docs/development/P3-B实现与验证记录.md)：工程检查实现、20 次 MCP 验收、MG_HACHIMI 结果及使用边界。
-- [P3-B 工程级脚本检查实现设计](docs/development/P3-B工程级脚本检查实现设计.md)：实施前设计；实际落地差异见实现记录。
-- [P3 剩余能力与实施计划](docs/development/P3剩余能力与实施计划.md)：P3-B 工程检查、P3-C API 快照差异、P3-D 实体/资源关联检查，以及各批次验收。
+- [P3-B 实现与验证记录](docs/development/P3/P3-B实现与验证记录.md)：工程检查实现、20 次 MCP 验收、MG_HACHIMI 结果及使用边界。
+- [P3-B 工程级脚本检查实现设计](docs/development/P3/P3-B工程级脚本检查实现设计.md)：实施前设计；实际落地差异见实现记录。
+- [P3 剩余能力与实施计划](docs/development/P3/P3剩余能力与实施计划.md)：P3-B 工程检查、P3-C API 快照差异、P3-D 实体/资源关联检查，以及各批次验收。
 - [MG_HACHIMI 地图实践资料](docs/development/MG_HACHIMI/README.md)：原图解析、GitHub fork 比较、音游故障分析、MCP 完善方案和 Workshop Tools 导入指南。
-- [P3-A 实现与验证记录](docs/development/P3-A实现与验证记录.md)：本机 API 基线、查询、单文件检查与验证边界。
-- [P2-B 实现与验证记录](docs/development/P2-B实现与验证记录.md)：源图提交、备份恢复、冲突及中断处理边界。
+- [P3-A 实现与验证记录](docs/development/P3/P3-A实现与验证记录.md)：本机 API 基线、查询、单文件检查与验证边界。
+- [P2-B 实现与验证记录](docs/development/P2/P2-B实现与验证记录.md)：源图提交、备份恢复、冲突及中断处理边界。
 - [MCP 源图提交与恢复](docs/learning/MCP源图提交与恢复.md)：源图锁、文件替换、版本约束与恢复语义。
-- [P2 单实体修改与候选副本计划](docs/development/P2单实体修改与候选副本计划.md)：P2 历史设计、批次拆分和最小验收。
+- [P2 单实体修改与候选副本计划](docs/development/P2/P2单实体修改与候选副本计划.md)：P2 历史设计、批次拆分和最小验收。
 - [MCP 从查询到受控修改](docs/learning/MCP从查询到受控修改.md)：快照、计划 ID、完整图修改、工具副作用与重试。
-- [P1 接入与文件调整计划](docs/development/P1接入与文件调整计划.md)：只读工具范围、需要调整的代码及验收方式。
+- [P1 接入与文件调整计划](docs/development/P1/P1接入与文件调整计划.md)：只读工具范围、需要调整的代码及验收方式。
 - [从 P1 代码理解只读 MCP](docs/learning/从P1代码理解只读MCP.md)：代码阅读顺序、参数校验、子进程、快照分页及练习。
-- [P0 实现与实验记录](docs/development/P0实现与实验记录.md)：结果、依赖限制、产物与 Hammer 验收步骤。
+- [P0 实现与实验记录](docs/development/P0/P0实现与实验记录.md)：结果、依赖限制、产物与 Hammer 验收步骤。
 - [从 P0 代码理解 CS2 地图 MCP](docs/learning/从P0代码理解CS2地图MCP.md)：结合真实文件讲解实现与后续 MCP 接入。
-- [总体规划](docs/development/CS2地图编辑MCP总体规划.md)。
+- [总体规划](docs/development/planning/CS2地图编辑MCP总体规划.md)。
 
 ## 第三方依赖
 
@@ -177,10 +177,14 @@ DMX 读写基于 [Datamodel.NET / KeyValues2](https://github.com/ValveResourceFo
 
 ## 2026-10-31：P3-C 轻量版已交付
 
-新增 `script_api_capture`、`script_api_list`、`script_api_read`，保存、列出和读取本机 API 历史快照；当前共十四个工具。构建及 5 次最小 MCP 调用通过。完整结构差异与工程影响分析仍待实现。快照位于 `.local/p3/api/`，清理实验产物时保留该目录。接口、存储与验收见 [P3-C 轻量版实现记录](docs/development/P3-C轻量版实现记录.md)。
+新增 `script_api_capture`、`script_api_list`、`script_api_read`，保存、列出和读取本机 API 历史快照；当前共十四个工具。构建及 5 次最小 MCP 调用通过。完整结构差异与工程影响分析仍待实现。快照位于 `.local/p3/api/`，清理实验产物时保留该目录。接口、存储与验收见 [P3-C 轻量版实现记录](docs/development/P3/P3-C轻量版实现记录.md)。
 
-- [P3-D 关联检查现状与实施规划](docs/development/P3-D关联检查现状与实施规划.md)：待实现；分为 I/O 与注册、Pulse、材质组/动画参数三个批次。
+- [P3-D 关联检查现状与实施规划](docs/development/P3/P3-D关联检查现状与实施规划.md)：实施前规划；首版已交付，实际边界见 P3-D 实现记录。
 
 ## 2026-10-31：P3-D 首版
 
-新增 `map_get_connections`、`script_check_bindings`、`asset_inspect_declarations`，当前十七个工具。MG_HACHIMI 实测 27 条保存 I/O、11 个脚本输入注册、4 处 Pulse 入口关联；材质组与动画参数声明查询通过。自动关联仅覆盖直接字面量调用，动态目标/对象句柄及完整动画链仍未解析；总体覆盖 partial。共 9 次定向 MCP 调用，未运行游戏或地图回归。配置与示例见 [P3-D 实现与能力示例](docs/development/P3-D实现与能力示例.md)。
+新增 `map_get_connections`、`script_check_bindings`、`asset_inspect_declarations`，当前十七个工具。MG_HACHIMI 实测 27 条保存 I/O、11 个脚本输入注册、4 处 Pulse 入口关联；材质组与动画参数声明查询通过。自动关联仅覆盖直接字面量调用，动态目标/对象句柄及完整动画链仍未解析；总体覆盖 partial。共 9 次定向 MCP 调用，未运行游戏或地图回归。配置与示例见 [P3-D 实现与能力示例](docs/development/P3/P3-D实现与能力示例.md)。
+
+## 2026-11-02：P3-C/D 有限静态范围补全
+
+新增只读 `script_api_diff`，共 18 个工具；补 const 名称/句柄及固定目标 Pulse → 模型 → 动画图参数关联。命令：`npm.cmd run build:ts`、`npm.cmd run test:p3cd`；配置和调用示例见 [补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)。未知动态关系和缺依赖继续返回 partial，不代表地图已修复。

@@ -8,10 +8,10 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| [source-writes.ts](../../src/mcp-server/source-writes.ts) | 配置开关、计划/报告/地图绑定、按实际源路径加锁、调用 .NET |
-| [SourceTransactions.cs](../../src/MapAdapter/SourceTransactions.cs) | 编辑器进程检查、备份、同卷临时文件、替换、恢复和操作结果 |
-| [schemas.ts](../../src/mcp-server/schemas.ts)、[server.ts](../../src/mcp-server/server.ts) | 参数、结果校验及两个工具的非只读/破坏性注解 |
-| [p2b-smoke.ts](../../tests/p2b-smoke.ts) | 副本提交、冲突拒绝、精确恢复和重复调用 |
+| [source-writes.ts](../../../src/mcp-server/source-writes.ts) | 配置开关、计划/报告/地图绑定、按实际源路径加锁、调用 .NET |
+| [SourceTransactions.cs](../../../src/MapAdapter/SourceTransactions.cs) | 编辑器进程检查、备份、同卷临时文件、替换、恢复和操作结果 |
+| [schemas.ts](../../../src/mcp-server/schemas.ts)、[server.ts](../../../src/mcp-server/server.ts) | 参数、结果校验及两个工具的非只读/破坏性注解 |
+| [p2b-smoke.ts](../../../tests/p2b-smoke.ts) | 副本提交、冲突拒绝、精确恢复和重复调用 |
 
 提交同时绑定计划、原图快照和候选快照。源图或候选变化则拒绝；候选保持原文件，复制其已校验字节用于替换。恢复只接受对应提交的结果版本，并从 `commit-backup.vmap` 恢复；不以 P2-A 基准文件冒充实际提交备份。
 
