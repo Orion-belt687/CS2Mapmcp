@@ -2,6 +2,9 @@ import { connectionInput, bindingsInput, assetInput } from './binding-schemas.js
 import { getConnections, checkBindings, inspectAsset } from './script-bindings.js';
 import { captureInput, listInput, readInput, captureApi, listApi, readApi } from './api-snapshots.js';
 import { diffInput, diffApi } from './api-diff.js';
+import { textReadInput, textCandidateInput, textCommitInput, textRestoreInput } from './text-schemas.js';
+import { readRegisteredText } from './text-files.js';
+import { createTextCandidate, writeTextSource } from './text-candidates.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -33,6 +36,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   let adapterAvailable = false;
   try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
   return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
+    textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup'],
     analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
     scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read', 'api_diff'] : [],
     scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
@@ -63,4 +67,8 @@ register('script_api_diff', '比较两份保存基线的 API 结构；可在同�
 register('map_get_connections', '读取保存的地图 I/O，分页返回目标候选和原始连接证据；不推断运行时连接。', connectionInput, input => getConnections(config, input));
 register('script_check_bindings', '检查配置内地图与脚本静态关联；包含回调注册、字面量 Pulse/材质组调用，动态关系明确未解析。', bindingsInput, input => checkBindings(config, input));
 register('asset_inspect_declarations', '读取登记的文本 KV3 Pulse、模型或动画图声明，核对入口、材质组及参数名；不验证游戏行为。', assetInput, input => inspectAsset(config, input));
+register('text_read', '只读获取登记文本的内容、原始字节快照和编码/换行；后续分页必须绑定首次快照，不接受任意路径。', textReadInput, input => readRegisteredText(config, input));
+register('text_create_candidate', '对登记文本按原快照执行唯一、无重叠的精确替换，保留编码/换行；只在 .local/p2/text 生成单文件候选与 Git 差异，不改源文件。', textCandidateInput, input => createTextCandidate(config, input), false, false);
+register('text_commit_candidate', '将已审查的单文件文本候选写入登记目标，先备份；要求 textWritesEnabled、原快照与候选哈希一致、编辑器已关闭。仅在用户要求应用该候选时调用，不代表批准 Git 提交。', textCommitInput, input => writeTextSource(config, 'commit', input), false, true, true);
+register('text_restore_backup', '恢复指定文本候选提交前的字节，先备份当前文件；源文件有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', textRestoreInput, input => writeTextSource(config, 'restore', input), false, true, true);
 await server.connect(new StdioServerTransport());

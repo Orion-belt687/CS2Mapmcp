@@ -8,7 +8,7 @@ try
 {
     if (args.Length == 1 && args[0] == "--help")
     {
-        Console.WriteLine("MapAdapter inspect|roundtrip --config config/p0.local.json\nMapAdapter self-test|capabilities\nMapAdapter summary|find|get --map <absolute.vmap> --query <JSON>\nMapAdapter patch-plan|patch-apply|source-commit|source-restore --map <absolute.vmap> --directory <.local/p2/operation> --query <JSON>");
+        Console.WriteLine("MapAdapter inspect|roundtrip --config config/p0.local.json\nMapAdapter self-test|capabilities\nMapAdapter summary|find|get --map <absolute.vmap> --query <JSON>\nMapAdapter patch-plan|patch-apply|source-commit|source-restore --map <absolute.vmap> --directory <.local/p2/operation> --query <JSON>\nMapAdapter text-commit|text-restore --map <absolute.ts/js/cfg/json> --directory <.local/p2/text/operation> --query <JSON>");
         return 0;
     }
 
@@ -16,7 +16,7 @@ try
     int exitCode;
     if (args is ["capabilities"])
     {
-        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections" }, patches = new[] { "patch-plan", "patch-apply" }, sourceWrites = new[] { "source-commit", "source-restore" } };
+        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections" }, patches = new[] { "patch-plan", "patch-apply" }, sourceWrites = new[] { "source-commit", "source-restore" }, textWrites = new[] { "text-commit", "text-restore" } };
         exitCode = 0;
     }
     else if (args is [var query, "--map", var mapPath, "--query", var queryJson] && query is "summary" or "find" or "get" or "connections")
@@ -29,7 +29,7 @@ try
         result = MapPatches.Run(patchAction, patchMap, directory, patchJson);
         exitCode = 0;
     }
-    else if (args is [var writeAction, "--map", var writeMap, "--directory", var writeDirectory, "--query", var writeJson] && writeAction is "source-commit" or "source-restore")
+    else if (args is [var writeAction, "--map", var writeMap, "--directory", var writeDirectory, "--query", var writeJson] && writeAction is "source-commit" or "source-restore" or "text-commit" or "text-restore")
     {
         result = SourceTransactions.Run(writeAction, writeMap, writeDirectory, writeJson);
         exitCode = 0;

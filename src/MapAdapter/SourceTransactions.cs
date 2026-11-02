@@ -51,11 +51,17 @@ internal static class SourceTransactions
         directory = Path.GetFullPath(directory);
         using var request = JsonDocument.Parse(json);
         var input = request.RootElement;
+        var text = action is "text-commit" or "text-restore";
+        var changedCode = text ? "TEXT_CHANGED" : "MAP_CHANGED";
         var planId = input.GetProperty("planId").GetString()!;
         Require(Guid.TryParse(planId, out _), "INVALID_ARGUMENT", "planId 无效。");
-        var expectedDirectory = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", planId));
+        var expectedDirectory = Path.GetFullPath(text
+            ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "text", planId)
+            : Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", planId));
         Require(string.Equals(directory, expectedDirectory, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "操作目录与计划编号不一致。");
-        Require(Path.GetExtension(source).Equals(".vmap", StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "仅支持 .vmap 源图。");
+        var extension = Path.GetExtension(source);
+        Require(text ? new[] { ".ts", ".js", ".cfg", ".json" }.Contains(extension, StringComparer.OrdinalIgnoreCase)
+            : extension.Equals(".vmap", StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "文件扩展名不受当前操作支持。");
         Require(!source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "源图不能是该操作目录内的产物。");
         NoLinks(source);
         NoLinks(directory);
@@ -65,10 +71,11 @@ internal static class SourceTransactions
         var originalHash = input.GetProperty("sourceSnapshotId").GetString()!;
         var candidateHash = input.GetProperty("candidateSnapshotId").GetString()!;
         var suppliedHash = input.GetProperty("expectedSourceSnapshotId").GetString()!;
-        var restoring = action == "source-restore";
+        var restoring = action is "source-restore" or "text-restore";
         var stem = restoring ? "restore" : "commit";
         var recordPath = Path.Combine(directory, stem + ".json");
-        var backup = Path.Combine(directory, stem + "-backup.vmap");
+        var suffix = text ? extension : ".vmap";
+        var backup = Path.Combine(directory, stem + "-backup" + suffix);
         var intent = Path.Combine(directory, stem + "-intent.json");
         var beforeHash = restoring ? candidateHash : originalHash;
         var afterHash = restoring ? originalHash : candidateHash;
@@ -79,12 +86,12 @@ internal static class SourceTransactions
                 && previous.AfterSnapshotId == afterHash && previous.BackupPath == backup && previous.BackupSnapshotId == beforeHash
                 && previous.Status == (restoring ? "restored" : "committed"), "TRANSACTION_INVALID", "已有记录与当前操作不匹配。");
             Require(File.Exists(backup) && HashFile(backup) == beforeHash, "BACKUP_CHANGED", "操作备份丢失或变化。");
-            Require(HashFile(source) == afterHash, "MAP_CHANGED", "操作完成后源图已变化，不能重复应用历史记录。");
-            Require(suppliedHash == beforeHash || suppliedHash == afterHash, "MAP_CHANGED", "重试快照与本次操作不符。");
+            Require(HashFile(source) == afterHash, changedCode, "操作完成后源文件已变化，不能重复应用历史记录。");
+            Require(suppliedHash == beforeHash || suppliedHash == afterHash, changedCode, "重试快照与本次操作不符。");
             return previous;
         }
         Require(!File.Exists(intent) && !File.Exists(backup), "RECOVERY_REQUIRED", "发现未完成的写入记录，请检查源图和备份；不会自动重试覆盖。");
-        Require(suppliedHash == beforeHash, "MAP_CHANGED", "当前请求快照与计划前提不一致。");
+        Require(suppliedHash == beforeHash, changedCode, "当前请求快照与计划前提不一致。");
         if (!restoring)
             Require(!File.Exists(Path.Combine(directory, "restore.json")), "PLAN_ALREADY_RESTORED", "此计划已恢复，请重新生成计划。");
         else
@@ -94,13 +101,27 @@ internal static class SourceTransactions
             var commit = ReadJson<SourceWriteResult>(commitPath);
             Require(commit.PlanId == planId && commit.SourcePath == source && commit.Status == "committed"
                 && commit.BeforeSnapshotId == originalHash && commit.AfterSnapshotId == candidateHash
-                && commit.BackupPath == Path.Combine(directory, "commit-backup.vmap"), "TRANSACTION_INVALID", "提交记录不匹配。");
+                && commit.BackupPath == Path.Combine(directory, "commit-backup" + suffix), "TRANSACTION_INVALID", "提交记录不匹配。");
         }
-        var replacementPath = Path.Combine(directory, restoring ? "commit-backup.vmap" : "candidate.vmap");
+        var replacementPath = Path.Combine(directory, (restoring ? "commit-backup" : "candidate") + suffix);
         Require(File.Exists(replacementPath), restoring ? "BACKUP_CHANGED" : "CANDIDATE_CHANGED", "替换用文件不存在。");
-        using var replacement = MapDocument.Read(replacementPath);
-        Require(replacement.Header.CanWrite, "FORMAT_NOT_WRITABLE", "仅支持 binary 9 / vmap 40。");
-        Require(replacement.FileHash == afterHash, restoring ? "BACKUP_CHANGED" : "CANDIDATE_CHANGED", "替换用文件哈希与记录不符。");
+        byte[] replacementBytes;
+        var maximumBytes = text ? 256 * 1024 : MapDocument.MaximumInputBytes;
+        if (text)
+        {
+            using var stream = new FileStream(replacementPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Require(stream.Length <= maximumBytes, "TEXT_INPUT_LIMIT", "文本替换文件超过 256 KiB。");
+            replacementBytes = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(replacementBytes);
+            Require(stream.ReadByte() == -1, "TEXT_CHANGED", "读取替换文件时长度变化。");
+        }
+        else
+        {
+            using var replacement = MapDocument.Read(replacementPath);
+            Require(replacement.Header.CanWrite, "FORMAT_NOT_WRITABLE", "仅支持 binary 9 / vmap 40。");
+            replacementBytes = replacement.Bytes;
+        }
+        Require(Hash(replacementBytes) == afterHash, restoring ? "BACKUP_CHANGED" : "CANDIDATE_CHANGED", "替换用文件哈希与记录不符。");
         // Same-volume staging is required by File.Replace. Persistent backups stay under .local/p2.
         var stage = Path.Combine(Path.GetDirectoryName(source)!, $".mcp-{planId}-{stem}.tmp");
         NoLinks(stage);
@@ -111,18 +132,19 @@ internal static class SourceTransactions
         {
             // Reject concurrent writers; Delete sharing is needed for the atomic replacement itself.
             using var sourceStream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            Require(sourceStream.Length <= MapDocument.MaximumInputBytes, "MAP_READ_FAILED", "源图超过大小上限。");
+            Require(sourceStream.Length <= maximumBytes, text ? "TEXT_INPUT_LIMIT" : "MAP_READ_FAILED", "源文件超过大小上限。");
             using var buffer = new MemoryStream();
             sourceStream.CopyTo(buffer);
             var oldBytes = buffer.ToArray();
-            Require(Hash(oldBytes) == beforeHash, "MAP_CHANGED", "源图已变化，拒绝覆盖。");
+            Require(oldBytes.Length <= maximumBytes, text ? "TEXT_INPUT_LIMIT" : "MAP_READ_FAILED", "源文件超过大小上限。");
+            Require(Hash(oldBytes) == beforeHash, changedCode, "源文件已变化，拒绝覆盖。");
             WriteNew(backup, oldBytes);
-            WriteNew(stage, replacement.Bytes);
+            WriteNew(stage, replacementBytes);
             stageCreated = true;
             WriteNew(intent, JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, status = "prepared", action, source,
                 beforeSnapshotId = beforeHash, afterSnapshotId = afterHash, backupPath = backup, stagingPath = stage }, JsonFiles.Options));
             EditorClosed();
-            Require(HashFile(source) == beforeHash, "MAP_CHANGED", "替换前源图发生变化。");
+            Require(HashFile(source) == beforeHash, changedCode, "替换前源文件发生变化。");
             replacementStarted = true;
             File.Replace(stage, source, null);
             Require(HashFile(source) == afterHash, "RECOVERY_REQUIRED", "替换后哈希不符，请检查源图及备份。");

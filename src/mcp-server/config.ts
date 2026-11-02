@@ -5,13 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { AppError, id } from './schemas.js';
 import { scriptProjectConfig } from './script-project-schemas.js';
+import { textFileConfig } from './text-schemas.js';
 
 export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
 const scripts = z.object({ apiDirectory: absolute,
   files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()), projects: z.array(scriptProjectConfig).default([]) }).strict();
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
-  rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false), scripts: scripts.optional(),
+  rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
+  textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
   maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
 export type Config = z.infer<typeof schema>;
 export async function loadConfig(): Promise<Config> {
@@ -21,6 +23,8 @@ export async function loadConfig(): Promise<Config> {
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))
     throw new AppError('CONFIG_INVALID', '脚本 ID 重复。');
   for (const p of config.projects) {
+    if (new Set(p.textFiles.map(f => f.fileId)).size !== p.textFiles.length || new Set(p.textFiles.map(f => f.path.replaceAll('\\', '/').toLowerCase())).size !== p.textFiles.length)
+      throw new AppError('CONFIG_INVALID', '文本文件 ID 或路径重复。');
     const projects = p.scripts?.projects ?? [];
     if (new Set(p.analysisProfiles.map(x => x.profileId)).size !== p.analysisProfiles.length || p.analysisProfiles.some(x => !p.maps.some(m => m.mapId === x.mapId) || !projects.some(s => s.scriptProjectId === x.scriptProjectId) || new Set(x.resources.map(r => r.resourceId)).size !== x.resources.length)) throw new AppError('CONFIG_INVALID', '关联配置 ID、地图、脚本或资源登记无效。');
     if (new Set(projects.map(s => s.scriptProjectId)).size !== projects.length || projects.some(s => new Set(s.allowedPackages.map(p => p.name)).size !== s.allowedPackages.length))

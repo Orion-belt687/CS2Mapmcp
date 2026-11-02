@@ -107,3 +107,9 @@ P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本�
 新增 script_api_diff，当前 18 个工具；支持保存基线的有限结构差异、同捕获工程输入/同检查器的双基线诊断及变化符号引用位置。P3-D 增加 const 字符串/FindEntityByName 句柄和固定目标 Pulse → 模型 → 动画参数链，支持 modeldoc40。MG_HACHIMI 只读实测 90 项，进度条动画参数链 resolved；SongItem 可变状态仍 unresolved，15 文件工程仍缺 sha1-uint8array 声明。详情与验证见 [P3 补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)；不把有限阶段完成解释为全部动态分析或游戏验收完成。
 
 本轮前三项只改文档：同步当前状态；P2-C 拟优先复用 Git worktree/补丁，MCP 保留身份/快照/边界/验证保护；日志采集拟采用独立调试入口的一次性参数，Workshop 参数传递和落盘仍待实测。P2-C、启动器、log_analyze 与受控构建未实现，未改 Steam 配置、源地图或 MG_HACHIMI 工程。下一批回到 P4-A；见 [设计决策](docs/development/planning/P2-C与Git及日志采集设计决策.md)。
+
+## 2026-11-02：P2-C 首版
+
+上一轮已提交为 00ada25。本轮新增 text_read、text_create_candidate、text_commit_candidate、text_restore_backup，当前共 22 个工具。项目 textFiles 登记 TS/JS/cfg/json 文件，textWritesEnabled 默认 false，与地图写入独立；本机及模板 MG_HACHIMI 登记 main/hachimi，均未开启真实文本写入。只支持已存在的单文件精确替换，保留 UTF-8/UTF-16LE BOM、CRLF/LF，拒绝混合换行和越界/链接；在 .local/p2/text 保存候选、Git no-index 审阅差异、备份及操作记录，复用 .NET 原子替换。Git diff 针对 UTF-8/LF 审阅副本，不能直接当成原编码部署补丁；不创建 worktree、不改索引或自动 Git commit。
+
+构建、30 次 P2-C MCP 调用、10 次 P2-B 兼容及 P3-C/D 组合验收通过。MG_HACHIMI main.ts 的 index > 0 → >= 0 只生成演示候选，未写回；syntax/build/gameplay 均 not_run。尚无候选自动接入 P3、构建部署或多文件事务。接口、报告与边界见 [P2-C 实现记录](docs/development/P2/P2-C文本候选实现与验证记录.md)。

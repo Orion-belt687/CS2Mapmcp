@@ -10,6 +10,7 @@
     "test": "node .local/dist/tests/mcp-smoke.js",
     "test:p2": "node .local/dist/tests/p2-smoke.js",
     "test:p2b": "node .local/dist/tests/p2b-smoke.js",
+    "test:p2c": "node .local/dist/tests/p2-text-smoke.js",
     "test:p3": "node .local/dist/tests/p3-smoke.js",
     "test:p3b": "node .local/dist/tests/p3-project-smoke.js",
     "test:p3c": "node .local/dist/tests/p3-api-diff-smoke.js",

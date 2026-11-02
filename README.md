@@ -2,7 +2,7 @@
 
 本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划 v0.2](docs/development/planning/CS2地图编辑MCP总体规划.md)。
 
-截至 2026-11-02：P0 往返、P1 查询、P2-A/B 地图候选/提交恢复、P3-A/B 脚本检查、P3-C API 历史与有限结构差异/工程影响、P3-D 有限实体/资源关联均已实现，共 18 个 MCP 工具。源图写入默认关闭；P1 目标客户端及 P2 真实地图验收仍待完成，P2-C、日志与受控构建尚未实现。当前边界与结果见 [P3 补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)。后文日期段落保留当时交付状态。
+截至 2026-11-02：P0 往返、P1 查询、P2-A/B 地图候选/提交恢复、P2-C 单文件文本候选/提交恢复、P3-A/B 脚本检查、P3-C API 历史与有限结构差异/工程影响、P3-D 有限实体/资源关联均已实现，共 22 个 MCP 工具。地图及文本写入分别默认关闭；P1 目标客户端及 P2 真实地图验收仍待完成，日志与受控构建尚未实现。当前边界与结果见 [P3 补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)。后文日期段落保留当时交付状态。
 
 2026-10-18 实测 `mcp_lab.vmap`：761 个 DMX 元素、69 个实体、6 项前缀属性；往返比较 16,013 项记录，差异 0，源文件未变。2026-10-19 用户确认副本在 Hammer 打开和保存成功。
 
@@ -188,3 +188,9 @@ DMX 读写基于 [Datamodel.NET / KeyValues2](https://github.com/ValveResourceFo
 ## 2026-11-02：P3-C/D 有限静态范围补全
 
 新增只读 `script_api_diff`，共 18 个工具；补 const 名称/句柄及固定目标 Pulse → 模型 → 动画图参数关联。命令：`npm.cmd run build:ts`、`npm.cmd run test:p3cd`；配置和调用示例见 [补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)。未知动态关系和缺依赖继续返回 partial，不代表地图已修复。
+
+## P2-C 单文件文本候选
+
+新增 `text_read`、`text_create_candidate`、`text_commit_candidate`、`text_restore_backup`，支持登记的 TS/JS/cfg/json 文件。`textFiles` 登记文件 ID，`textWritesEnabled` 缺省 false，与地图写入开关分开。MG_HACHIMI 已登记 main/hachimi，当前只允许读和生成候选。
+
+候选保留原编码、BOM 和换行，在 `.local/p2/text/` 保存字节副本与 Git 差异；应用和恢复先备份，遇到后续编辑或中断记录则拒绝覆盖。不自动构建、运行游戏或 Git commit。`npm.cmd run build` 构建，`npm.cmd run test:p2c` 执行自制文件验收；接口与实际示例见 [P2-C 实现记录](docs/development/P2/P2-C文本候选实现与验证记录.md)。

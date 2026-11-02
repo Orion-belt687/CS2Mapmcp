@@ -89,6 +89,17 @@
             }
           ]
         }
+      ],
+      "textWritesEnabled": false,
+      "textFiles": [
+        {
+          "fileId": "main",
+          "path": "scripts/src/main.ts"
+        },
+        {
+          "fileId": "hachimi",
+          "path": "scripts/src/hachimi.ts"
+        }
       ]
     }
   ]
