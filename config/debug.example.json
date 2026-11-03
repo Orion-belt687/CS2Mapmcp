@@ -1,0 +1,31 @@
+{
+  "configVersion": 1,
+  "profiles": [
+    {
+      "profileId": "my_addon_debug",
+      "projectId": "my_project",
+      "addon": "my_addon_debug",
+      "map": "maps/my_map.vmap",
+      "logs": [
+        {
+          "logId": "console",
+          "sourceKind": "runtime",
+          "root": "game",
+          "path": "csgo/console.log"
+        },
+        {
+          "logId": "manual_console",
+          "sourceKind": "runtime",
+          "root": "imports",
+          "path": "my_addon_debug/console.log"
+        },
+        {
+          "logId": "build",
+          "sourceKind": "build",
+          "root": "imports",
+          "path": "my_addon_debug/build.log"
+        }
+      ]
+    }
+  ]
+}

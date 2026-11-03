@@ -47,7 +47,7 @@ async function call(name: string, args: object, error?: string) {
 try {
   await client.connect(transport);
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 22);
+  assert.ok(tools.some(t => t.name === 'text_create_candidate'));
   assert.equal(tools.find(t => t.name === 'text_read')?.annotations?.readOnlyHint, true);
   assert.equal(tools.find(t => t.name === 'text_commit_candidate')?.annotations?.destructiveHint, true);
   const before = await call('text_read', {});

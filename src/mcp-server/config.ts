@@ -16,8 +16,20 @@ const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.objec
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
   maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
 export type Config = z.infer<typeof schema>;
+function expandConfigPaths(raw: any) {
+  const expand = (value: string) => value.replace(/\$\{([^}]+)\}/g, (_, name: string) => {
+    if (!['CS2_GAME_ROOT', 'MG_HACHIMI_ROOT'].includes(name) || !process.env[name])
+      throw new AppError('CONFIG_ENV_NOT_SET', `配置路径需要环境变量 ${name}；也可在本机配置中填写绝对路径。`);
+    return process.env[name]!;
+  });
+  for (const p of Array.isArray(raw?.projects) ? raw.projects : []) {
+    if (typeof p.rootPath === 'string') p.rootPath = expand(p.rootPath);
+    if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
+  }
+  return raw;
+}
 export async function loadConfig(): Promise<Config> {
-  const config = schema.parse(JSON.parse(await readFile(process.env.CS2_MCP_CONFIG ?? path.join(workspace, 'config/projects.local.json'), 'utf8')));
+  const config = schema.parse(expandConfigPaths(JSON.parse(await readFile(process.env.CS2_MCP_CONFIG ?? path.join(workspace, 'config/projects.local.json'), 'utf8'))));
   if (new Set(config.projects.map(p => p.projectId)).size !== config.projects.length || config.projects.some(p => new Set(p.maps.map(m => m.mapId)).size !== p.maps.length))
     throw new AppError('CONFIG_INVALID', '项目或地图 ID 重复。');
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))

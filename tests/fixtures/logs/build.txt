@@ -1,0 +1,2 @@
+WARNING: synthetic build warning
+OK: 46 compiled, 0 failed, 1 skipped

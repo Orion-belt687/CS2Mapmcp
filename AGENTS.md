@@ -113,3 +113,23 @@ P3-A 已于 2026-10-29 实现：`script_api_lookup` / `script_check` 查询本�
 上一轮已提交为 00ada25。本轮新增 text_read、text_create_candidate、text_commit_candidate、text_restore_backup，当前共 22 个工具。项目 textFiles 登记 TS/JS/cfg/json 文件，textWritesEnabled 默认 false，与地图写入独立；本机及模板 MG_HACHIMI 登记 main/hachimi，均未开启真实文本写入。只支持已存在的单文件精确替换，保留 UTF-8/UTF-16LE BOM、CRLF/LF，拒绝混合换行和越界/链接；在 .local/p2/text 保存候选、Git no-index 审阅差异、备份及操作记录，复用 .NET 原子替换。Git diff 针对 UTF-8/LF 审阅副本，不能直接当成原编码部署补丁；不创建 worktree、不改索引或自动 Git commit。
 
 构建、30 次 P2-C MCP 调用、10 次 P2-B 兼容及 P3-C/D 组合验收通过。MG_HACHIMI main.ts 的 index > 0 → >= 0 只生成演示候选，未写回；syntax/build/gameplay 均 not_run。尚无候选自动接入 P3、构建部署或多文件事务。接口、报告与边界见 [P2-C 实现记录](docs/development/P2/P2-C文本候选实现与验证记录.md)。
+
+## 2026-11-02：独立调试入口与显式日志归档
+
+新增本地脚本 scripts/debug-session.ps1：preview/launch/status/archive/close，配置为 config/debug.local.json（模板 debug.example.json）。固定启动 game/bin/win64/cs2.exe，参数 -tools -addon <登记名> -condebug，不改 Steam 持久选项，不自动运行/编译地图，不提供终止进程功能。归档要求显式 ConfirmEnded 与 CS2/Hammer/csgocfg 进程均停止；只复制登记来源，保留原字节，在 .local/p4/logs/<sessionId>/archive 保存日志与 manifest，已有日志标记可能混有历史运行，不自动裁剪或清空。单文件 8 MiB，拒绝链接/越界、变化和重复覆盖；中断锁须人工核对。
+
+TS 构建与自制 test:debug 通过。真实启动进程收到参数，game/csgo/console.log 新建 128 bytes；CS2 报 NVAPI_ACCESS_DENIED，未进入工具界面。外部进程检查仍发现本轮失败进程，归档正确拒绝；开发验收核对身份后定向清理该测试 PID，再归档错误日志通过。未改驱动、源码或资源，正常工具界面与地图加载仍待用户桌面验收。过程见 [实现记录](docs/development/P4/独立调试入口与日志归档实现记录.md)。没有实现 P4-A、没有新增 MCP 工具，仍为 22 个。Windows PowerShell 5.1 辅助脚本使用 ASCII 源码并仅为子进程设置 ExecutionPolicy Bypass，不修改持久策略；Codex 执行沙箱无法查询 CIM 时需沙箱外运行，不能把查询失败视为无进程。
+
+## 2026-11-03：用户正常调试与日志归档正例
+
+用户在登录 Steam 后成功进入 mg_hachimi_debug 地图并编辑 maodie_ball。4 次只读 MCP 调用确认 debug 源图同 ID 80963ca7-d85b-42ed-843e-4cb5518b3acd 的 scales 约 3.252664，仓库参考为 1；只证明已保存源图差异，不代替编译/玩法验证。临时只读配置位于 .local/hachimi/scale-check-anCKND，常用 MCP 仍指原仓库，查询用户编辑时先确认实际目标。
+
+会话 25b62c83-af2a-4429-8802-5f7c564316fc 的日志从启动前 15,712 bytes 更新为 298,799 bytes；确认 CS2/Workshop 均停止后归档通过，原文件/副本/清单 SHA-256 一致，原日志保留，会话 archived，活动标记释放。旧日志整份保存且标记可能含历史运行，未提供 build/manual_console 因而跳过。正常用户桌面启动与日志归档已有正例；早前 agent 环境的 NVAPI 错误不推定为用户桌面故障。详情见 [入口与归档实现记录](docs/development/P4/独立调试入口与日志归档实现记录.md) 末尾。无 P4-A 代码，本轮无代码改动。
+
+## 2026-11-03：P4-A 有限离线诊断与调试 MCP
+
+独立入口/归档代码已接入 MCP，新增 debug_preview、debug_launch、debug_status、debug_archive、debug_close、debug_list_sessions、log_analyze，共 29 个工具。安装根优先 CS2_GAME_ROOT，其次本机 debug 配置 gameRoot；CS2_MCP_DEBUG_CONFIG 指定配置文件。代码/PowerShell 不再默认 addon 或盘符，主配置 rootPath/apiDirectory 支持 CS2_GAME_ROOT/MG_HACHIMI_ROOT 白名单变量；通用模板与 MG_HACHIMI 示例分开，本机配置不改不提交。
+
+分析只接受项目已归档 manifest 登记的日志 ID，校验归属/文件名/哈希、路径及输入限制；无活动日志读取或指令执行。有限诊断、重复计数、默认脱敏、50 事件/64 KiB，错误优先于警告；原行号保留，少量非法 UTF-8 行明确跳过并 partial，超过 20 行或 5% 拒绝。缺 source map 不反推 TS 行列，阶段 profile/深度关联及 P4-B 仍未实现。用户 298799 字节归档识别到 cfg exec 失败和 chart/monitorMaterialGroup TypeError；第 72 行跳过，可能混有历史运行，不据此确认唯一根因或自动修图。
+
+构建、17 次自制 MCP 组合调用、保留 CLI 自制验收以及 5 次实际只读 MCP 调用通过。未重新启动游戏；实际预览/状态可用，活动会话为空。接口、配置、证据和限制见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md)。此前“22 个工具/仅 CLI/未实现 P4-A”均为对应日期的历史状态。

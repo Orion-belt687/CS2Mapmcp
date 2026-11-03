@@ -11,6 +11,6 @@
     "rootDir": ".",
     "outDir": ".local/dist"
   },
-  "include": ["src/mcp-server/**/*.ts", "tests/**/*.ts"],
+  "include": ["src/mcp-server/**/*.ts", "src/debug-session/**/*.ts", "tests/**/*.ts"],
   "exclude": ["tests/fixtures/**"]
 }

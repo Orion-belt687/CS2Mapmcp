@@ -18,7 +18,7 @@ kind 可取 pulse_entry、material_group、animation_parameter。未给 name 时
 
 项目配置新增 analysisProfiles，登记 profileId、mapId、scriptProjectId、scriptEntityName、scriptAsset、resourceRoot 和 resources。MG_HACHIMI 已登记 main 地图与 main profile，脚本目标为 scriptent，配置将 maps/scripts/main.vjs 对应到 TS 工程 main；该映射不证明已构建产物或运行版本与源码一致。
 
-登记资源 ID：pulse、monitor、song_panel、song_animation，完整路径见 [共享配置模板](../../../config/projects.example.json)。project_inspect 可发现 profile 和资源 ID。源图写入保持关闭。
+登记资源 ID：pulse、monitor、song_panel、song_animation，完整路径见 [共享配置模板](../../../config/projects.hachimi.example.json)。project_inspect 可发现 profile 和资源 ID。源图写入保持关闭。
 
 ## 用实际结果理解各项能力
 

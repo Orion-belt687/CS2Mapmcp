@@ -2,7 +2,7 @@
 
 本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划 v0.2](docs/development/planning/CS2地图编辑MCP总体规划.md)。
 
-截至 2026-11-02：P0 往返、P1 查询、P2-A/B 地图候选/提交恢复、P2-C 单文件文本候选/提交恢复、P3-A/B 脚本检查、P3-C API 历史与有限结构差异/工程影响、P3-D 有限实体/资源关联均已实现，共 22 个 MCP 工具。地图及文本写入分别默认关闭；P1 目标客户端及 P2 真实地图验收仍待完成，日志与受控构建尚未实现。当前边界与结果见 [P3 补全记录](docs/development/P3/P3-C与P3-D补全实现记录.md)。后文日期段落保留当时交付状态。
+截至 2026-11-03：P0 往返、P1 查询、P2-A/B 地图候选/提交恢复、P2-C 单文件文本候选/提交恢复、P3-A/B 脚本检查、P3-C API 历史与有限结构差异/工程影响、P3-D 有限实体/资源关联均已实现，共 29 个 MCP 工具。地图及文本写入分别默认关闭；P1 目标客户端及 P2 真实地图验收仍待完成，独立调试入口与显式日志归档已提供本地脚本；P4-A 有限离线分析及调试 MCP 已实现，受控构建尚未实现。最新日志接口与边界见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md)。后文日期段落保留当时交付状态。
 
 2026-10-18 实测 `mcp_lab.vmap`：761 个 DMX 元素、69 个实体、6 项前缀属性；往返比较 16,013 项记录，差异 0，源文件未变。2026-10-19 用户确认副本在 Hammer 打开和保存成功。
 
@@ -137,7 +137,7 @@ npm.cmd test
 | --- | --- | --- |
 | `script_check_project` | `projectId`、`scriptProjectId`、可选 `expectedBaselineId` | `passed` / `errors_found` / `incomplete`、原文件诊断、覆盖范围、API 基线、输入摘要和版本 |
 
-本机已登记 `projectId: "mg_hachimi"`、`scriptProjectId: "main"`，入口 `scripts/src/main.ts`。配置位于 `scripts.projects`，字段与完整示例见 [共享模板](config/projects.example.json)；所有工程内路径相对于项目 rootPath。`replacedApiDeclarations` 登记被本机 API 取代的旧 .d.ts；`ambientDeclarations` 登记额外环境声明；`allowedPackages` 限定可读包及目录，不自动下载依赖。
+本机已登记 `projectId: "mg_hachimi"`、`scriptProjectId: "main"`，入口 `scripts/src/main.ts`。配置位于 `scripts.projects`，字段与 MG_HACHIMI 完整示例见 [专项模板](config/projects.hachimi.example.json)；所有工程内路径相对于项目 rootPath。`replacedApiDeclarations` 登记被本机 API 取代的旧 .d.ts；`ambientDeclarations` 登记额外环境声明；`allowedPackages` 限定可读包及目录，不自动下载依赖。
 
 检查仅覆盖入口实际依赖闭包，支持 TS/JS、JSONC、相对 extends、源码内 paths、允许包声明；固定 strict/ES2022/noEmit，报告有效设置与原配置差异。配置越界、不支持的设置、输入超限或超时使用 MCP `isError` 和错误码；缺依赖返回正常的 `incomplete` 报告。单次上限 30 秒，同一服务只接受一个工程检查，展示最多 100 条诊断并保留总数。
 
@@ -194,3 +194,19 @@ DMX 读写基于 [Datamodel.NET / KeyValues2](https://github.com/ValveResourceFo
 新增 `text_read`、`text_create_candidate`、`text_commit_candidate`、`text_restore_backup`，支持登记的 TS/JS/cfg/json 文件。`textFiles` 登记文件 ID，`textWritesEnabled` 缺省 false，与地图写入开关分开。MG_HACHIMI 已登记 main/hachimi，当前只允许读和生成候选。
 
 候选保留原编码、BOM 和换行，在 `.local/p2/text/` 保存字节副本与 Git 差异；应用和恢复先备份，遇到后续编辑或中断记录则拒绝覆盖。不自动构建、运行游戏或 Git commit。`npm.cmd run build` 构建，`npm.cmd run test:p2c` 执行自制文件验收；接口与实际示例见 [P2-C 实现记录](docs/development/P2/P2-C文本候选实现与验证记录.md)。
+
+## 独立调试入口与日志归档（保留的本地入口）
+
+先 `npm.cmd run build:ts`；从 `config/debug.example.json` 准备本机 `config/debug.local.json`。用 `./scripts/debug-session.ps1 preview` 核对，再 `./scripts/debug-session.ps1 launch` 请求启动指定 addon 的 Workshop 环境。结束 CS2/Workshop 后，使用返回的 sessionId 执行 `./scripts/debug-session.ps1 archive -SessionId <UUID> -ConfirmEnded`；`status` 查看状态，`close -SessionId <UUID> -ConfirmEnded` 只关闭未归档会话。
+
+日志原文和清单保存在 `.local/p4/logs/<sessionId>/archive/`，不清空游戏原日志，不自动运行地图，不修改 Steam 持久启动项。2026-11-03 用户登录 Steam 后成功进入地图并保存编辑；实际 298,799 字节运行日志归档通过，原文件/副本/清单哈希一致。早前 agent 测试的 NVAPI 错误保留为该次运行记录。详细边界、备用导出路径和命令见 [实现记录](docs/development/P4/独立调试入口与日志归档实现记录.md)。`npm.cmd run test:debug` 运行自制验收；当前已接入 MCP 并新增有限离线分析，见下方最新说明。
+
+## P4-A 与调试 MCP（2026-11-03）
+
+首次配置时，将模板里的通用项目/addon/map 名称改为自己的工程。projects.example.json 的路径变量需要设置 CS2_GAME_ROOT（指安装下的 game 目录），或在本机文件中改为绝对路径；调试配置也可直接填写 gameRoot。原有本机配置不需要迁移。
+
+新增 debug_preview、debug_launch、debug_status、debug_archive、debug_close、debug_list_sessions、log_analyze，共 29 个工具。Agent 可通过 project_inspect 发现调试 profile；已有归档使用 debug_list_sessions → log_analyze，用户要求开始调试时才调用 debug_launch。分析只读取已归档副本，返回行号、重复计数、脱敏上下文和未知项，不提供活动日志流、任意路径或命令执行。
+
+安装路径来自 CS2_GAME_ROOT 或本机 debug 配置的 gameRoot，没有默认盘符；CS2_MCP_DEBUG_CONFIG 可指定调试配置文件。共享 projects.example.json/debug.example.json 使用通用名称和环境变量，MG_HACHIMI 示例保留在 config/projects.hachimi.example.json。本机已有绝对路径配置兼容，不自动扫描 Steam 库。
+
+`npm.cmd run build:ts` 后重连 MCP，`npm.cmd run test:p4` 运行组合验收。当前为有限规则诊断，少量非 UTF-8 行会明确跳过并标记 partial，超阈值拒绝；最多 50 事件/64 KiB，缺 source map 不反推 TS 行列。接口、实际归档验收和边界见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md)。

@@ -2,46 +2,24 @@
   "configVersion": 1,
   "projects": [
     {
-      "projectId": "mcp_lab",
+      "projectId": "my_project",
+      "rootPath": "${CS2_GAME_ROOT}/../content/csgo_addons/my_addon_debug",
       "sourceWritesEnabled": false,
-      "rootPath": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\content\\csgo_addons\\mcp_lab",
-      "maps": [
-        {
-          "mapId": "mcp_lab",
-          "path": "maps/mcp_lab.vmap"
-        }
-      ],
-      "scripts": {
-        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
-        "files": []
-      }
-    },
-    {
-      "projectId": "cs_script_demo",
-      "rootPath": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
-      "maps": [],
-      "scripts": {
-        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
-        "files": [
-          {
-            "scriptId": "hello",
-            "path": "hello.js"
-          }
-        ]
-      }
-    },
-    {
-      "projectId": "mg_hachimi",
-      "rootPath": "C:/AProgramminglang/Sourse/MG_HACHIMI/mg_hachimi",
-      "sourceWritesEnabled": false,
+      "textWritesEnabled": false,
       "maps": [
         {
           "mapId": "main",
-          "path": "maps/mg_hachimi.vmap"
+          "path": "maps/my_map.vmap"
+        }
+      ],
+      "textFiles": [
+        {
+          "fileId": "main",
+          "path": "scripts/src/main.ts"
         }
       ],
       "scripts": {
-        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
+        "apiDirectory": "${CS2_GAME_ROOT}/../content/csgo_addons/cs_script_demo/maps/scripts",
         "files": [],
         "projects": [
           {
@@ -49,16 +27,9 @@
             "sourceRoot": "scripts/src",
             "entry": "scripts/src/main.ts",
             "tsconfigPath": "tsconfig.json",
-            "replacedApiDeclarations": [
-              "scripts/src/types/point_script.d.ts"
-            ],
+            "replacedApiDeclarations": [],
             "ambientDeclarations": [],
-            "allowedPackages": [
-              {
-                "name": "sha1-uint8array",
-                "root": "node_modules/sha1-uint8array"
-              }
-            ]
+            "allowedPackages": []
           }
         ]
       },
@@ -70,35 +41,7 @@
           "scriptEntityName": "scriptent",
           "scriptAsset": "maps/scripts/main.vjs",
           "resourceRoot": ".",
-          "resources": [
-            {
-              "resourceId": "pulse",
-              "path": "scripts/vscripts/maodie_animgraph_control.vpulse"
-            },
-            {
-              "resourceId": "monitor",
-              "path": "models/song_monitor_01.vmdl"
-            },
-            {
-              "resourceId": "song_panel",
-              "path": "models/song_selection_panel.vmdl"
-            },
-            {
-              "resourceId": "song_animation",
-              "path": "models/song_selection_panel.vanmgrph"
-            }
-          ]
-        }
-      ],
-      "textWritesEnabled": false,
-      "textFiles": [
-        {
-          "fileId": "main",
-          "path": "scripts/src/main.ts"
-        },
-        {
-          "fileId": "hachimi",
-          "path": "scripts/src/hachimi.ts"
+          "resources": []
         }
       ]
     }

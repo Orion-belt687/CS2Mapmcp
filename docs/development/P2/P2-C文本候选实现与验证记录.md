@@ -29,7 +29,7 @@
 }
 ```
 
-这是项目对象的增量片段，不是完整配置。完整结构见 [共享模板](../../../config/projects.example.json)。本机 MG_HACHIMI 已登记上述两个文件，文本写入仍关闭；本机配置不纳入 Git。重启 MCP 服务后可通过 `project_inspect` 发现文件 ID 和写入状态。
+这是项目对象的增量片段，不是完整配置。完整结构见 [共享模板](../../../config/projects.hachimi.example.json)。本机 MG_HACHIMI 已登记上述两个文件，文本写入仍关闭；本机配置不纳入 Git。重启 MCP 服务后可通过 `project_inspect` 发现文件 ID 和写入状态。
 
 首版只支持已存在的单个 `.ts`、`.js`、`.cfg`、`.json` 文件。不得登记越界路径、链接路径、`.git`、`.local` 或 `node_modules` 下的目标。不接收任意路径、正则、shell 参数或 Git 命令；不创建/删除源文件，不处理多文件事务、自动合并或完整工程 worktree。
 

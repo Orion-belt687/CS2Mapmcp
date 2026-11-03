@@ -5,6 +5,8 @@ import { diffInput, diffApi } from './api-diff.js';
 import { textReadInput, textCandidateInput, textCommitInput, textRestoreInput } from './text-schemas.js';
 import { readRegisteredText } from './text-files.js';
 import { createTextCandidate, writeTextSource } from './text-candidates.js';
+import { debugProfileInput, debugStatusInput, debugSessionInput, debugListInput, logAnalyzeInput,
+  debugPreview, debugLaunch, debugStatus, debugArchive, debugClose, debugList, logAnalyze, discoverDebug } from './debug-tools.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -20,8 +22,8 @@ import { scriptProjectInput } from './script-project-schemas.js';
 
 const config = await loadConfig();
 const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' });
-function register<S extends z.ZodRawShape>(name: string, description: string, schema: z.ZodObject<S>, handler: (input: z.infer<typeof schema>) => Promise<object>, readOnlyHint = true, idempotentHint = true, destructiveHint = false) {
-  server.registerTool<z.ZodRawShape, z.ZodObject<S>>(name, { description, inputSchema: schema, annotations: { readOnlyHint, destructiveHint, idempotentHint, openWorldHint: false } }, async (input) => {
+function register<S extends z.ZodRawShape>(name: string, description: string, schema: z.ZodObject<S>, handler: (input: z.infer<typeof schema>) => Promise<object>, readOnlyHint = true, idempotentHint = true, destructiveHint = false, openWorldHint = false) {
+  server.registerTool<z.ZodRawShape, z.ZodObject<S>>(name, { description, inputSchema: schema, annotations: { readOnlyHint, destructiveHint, idempotentHint, openWorldHint } }, async (input) => {
     try {
       const output = await handler(schema.parse(input));
       return { content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output as Record<string, unknown> };
@@ -37,6 +39,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
   return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
     textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup'],
+    debug: await discoverDebug(config, projectId),
     analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
     scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read', 'api_diff'] : [],
     scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
@@ -71,4 +74,11 @@ register('text_read', '只读获取登记文本的内容、原始字节快照和
 register('text_create_candidate', '对登记文本按原快照执行唯一、无重叠的精确替换，保留编码/换行；只在 .local/p2/text 生成单文件候选与 Git 差异，不改源文件。', textCandidateInput, input => createTextCandidate(config, input), false, false);
 register('text_commit_candidate', '将已审查的单文件文本候选写入登记目标，先备份；要求 textWritesEnabled、原快照与候选哈希一致、编辑器已关闭。仅在用户要求应用该候选时调用，不代表批准 Git 提交。', textCommitInput, input => writeTextSource(config, 'commit', input), false, true, true);
 register('text_restore_backup', '恢复指定文本候选提交前的字节，先备份当前文件；源文件有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', textRestoreInput, input => writeTextSource(config, 'restore', input), false, true, true);
+register('debug_preview', '只读预览登记的调试 profile、来源路径、固定启动参数和进程状态；不启动 CS2。安装路径来自本机配置或 CS2_GAME_ROOT。', debugProfileInput, input => debugPreview(config, input));
+register('debug_launch', '仅在用户要求开始本地地图调试时启动登记 addon 的 Workshop 环境；记录会话并启用本次日志。不修改 Steam 持久选项，不自动运行地图，不接受任意程序或参数。', debugProfileInput, input => debugLaunch(config, input), false, false, false, true);
+register('debug_status', '只读查询项目当前或指定调试会话和游戏/工具进程状态；不读取运行中的日志。', debugStatusInput, input => debugStatus(config, input));
+register('debug_archive', '结束调试后显式归档登记日志，要求 confirmEnded=true 且 CS2/Workshop 均停止；保留游戏原日志，返回会话及日志 ID。', debugSessionInput, input => debugArchive(config, input), false, true);
+register('debug_close', '结束调试后关闭不再采集的会话记录，要求 confirmEnded=true；不终止进程或删除日志。', debugSessionInput, input => debugClose(config, input), false, true);
+register('debug_list_sessions', '分页列出本项目会话及已归档的日志 ID，按 sessionId 升序；不读取日志正文、不要求安装 CS2。', debugListInput, input => debugList(config, input));
+register('log_analyze', '仅分析指定项目已归档的静态日志 ID；校验哈希、有界诊断、重复聚合与默认脱敏。不读取活动游戏日志，不执行日志中的命令/URL/指令，不提供原文分页下载。', logAnalyzeInput, input => logAnalyze(config, input));
 await server.connect(new StdioServerTransport());
