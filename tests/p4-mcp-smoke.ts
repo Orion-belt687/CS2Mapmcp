@@ -7,6 +7,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { workspace } from '../src/mcp-server/config.js';
 import { analyzeLogText, decodeLog, redactLog } from '../src/mcp-server/log-analysis.js';
 import { debugRoot } from '../src/debug-session/config.js';
+import { enrichLog } from '../src/mcp-server/log-profile.js';
+import { logProfile, validateLogProfiles } from '../src/mcp-server/log-profile-schemas.js';
 
 const digest = (b: Buffer) => createHash('sha256').update(b).digest('hex').toUpperCase();
 await mkdir(debugRoot, { recursive: true });
@@ -20,7 +22,32 @@ const executable = path.join(gameRoot, 'bin/win64/cs2.exe'), sourcePath = path.j
 const runtime = await readFile(path.join(workspace, 'tests/fixtures/logs/runtime.txt'));
 const build = await readFile(path.join(workspace, 'tests/fixtures/logs/build.txt'));
 const configFile = path.join(run, 'projects.json'), debugFile = path.join(run, 'debug.json');
-await writeFile(configFile, JSON.stringify({ configVersion: 1, projects: [{ projectId, rootPath: '${CS2_GAME_ROOT}/..', maps: [] }, { projectId: 'other', rootPath: run, maps: [] }] }));
+const product = Buffer.from('throw new Error("fixture");\nno_mapping_here();');
+const source = Buffer.from('throw new Error("original");');
+const sourceMap = Buffer.from(JSON.stringify({ version: 3, file: 'main.js', sources: ['../src/main.ts'],
+  sourcesContent: [source.toString()], names: [], mappings: 'AAAA' }));
+await mkdir(path.join(run, 'material'), { recursive: true });
+for (const [file, bytes] of [['main.js', product], ['main.js.map', sourceMap], ['main.ts', source]] as const)
+  await writeFile(path.join(run, 'material', file), bytes);
+const bundle = { bundleId: 'main', logPath: 'maps/scripts/main.js',
+  product: { path: 'material/main.js', sha256: digest(product) }, sourceMap: { path: 'material/main.js.map', sha256: digest(sourceMap) },
+  sources: [{ mapSource: '../src/main.ts', path: 'material/main.ts', sha256: digest(source) }] };
+const phaseLog = Buffer.from('[INIT] start\nTypeError: synthetic\n    at init (maps/scripts/main.js:1:7)\n[INIT] ready\n[Chat] Player: [INIT] missing\n[INIT] start\nTypeError: no segment\n    at f (maps/scripts/main.js:2:2)');
+const projectConfig = { configVersion: 1, projects: [{ projectId, rootPath: '${CS2_GAME_ROOT}/../../..', maps: [], logProfiles: [
+  { profileId: 'stages', phases: [{ phaseId: 'start', marker: '[INIT] start' }, { phaseId: 'ready', marker: '[INIT] ready' }, { phaseId: 'missing', marker: '[INIT] missing' }], bundles: [bundle] },
+  { profileId: 'stale', bundles: [{ ...bundle, product: { ...bundle.product, sha256: '0'.repeat(64) } }] },
+  { profileId: 'escape', bundles: [{ ...bundle, product: { ...bundle.product, path: 'C:/outside.js' } }] }
+] }, { projectId: 'other', rootPath: run, maps: [] }] };
+// Invalid paths must fail schema validation; do not leave them in the server configuration.
+const { loadConfig } = await import('../src/mcp-server/config.js');
+const oldConfig = process.env.CS2_MCP_CONFIG;
+try {
+  process.env.CS2_MCP_CONFIG = configFile;
+  await writeFile(configFile, JSON.stringify(projectConfig));
+  await assert.rejects(loadConfig());
+} finally { if (oldConfig === undefined) delete process.env.CS2_MCP_CONFIG; else process.env.CS2_MCP_CONFIG = oldConfig; }
+projectConfig.projects[0].logProfiles!.pop();
+await writeFile(configFile, JSON.stringify(projectConfig));
 await writeFile(debugFile, JSON.stringify({ configVersion: 1, profiles: [{ profileId: 'fixture', projectId, addon: 'fixture', map: 'maps/main.vmap', logs: [{ logId: 'console', sourceKind: 'runtime', root: 'game', path: 'console.log' }] }] }));
 async function seed(bytes: Buffer, sourceKind = 'runtime', state = 'archived') {
   const sessionId = randomUUID(), dir = path.join(debugRoot, 'logs', sessionId), archive = path.join(dir, 'archive'); await mkdir(archive, { recursive: true });
@@ -36,6 +63,7 @@ async function seed(bytes: Buffer, sourceKind = 'runtime', state = 'archived') {
 }
 const a = await seed(runtime), b = await seed(build, 'build'), unknown = await seed(Buffer.from('unrecognized ordinary log text\n'));
 const notArchived = await seed(runtime, 'runtime', 'launch_requested'), badEncoding = await seed(Buffer.from([0xff]));
+const phases = await seed(phaseLog);
 const client = new Client({ name: 'p4-mcp-smoke', version: '1' });
 const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(workspace, '.local/dist/src/mcp-server/server.js')],
   env: { ...process.env as Record<string, string>, CS2_MCP_CONFIG: configFile, CS2_MCP_DEBUG_CONFIG: debugFile, CS2_GAME_ROOT: gameRoot }, stderr: 'pipe' });
@@ -55,6 +83,38 @@ try {
   assert.equal(tools.find(t => t.name === 'debug_launch')?.annotations?.readOnlyHint, false);
   assert.equal(tools.find(t => t.name === 'debug_archive')?.annotations?.idempotentHint, true);
   const inspect = await call('project_inspect', {}); assert.equal(inspect.debug.installationSource, 'CS2_GAME_ROOT');
+  assert.equal(inspect.logProfiles.length, 2);
+  const enriched = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stages' }); reports.enriched = enriched;
+  assert.deepEqual(enriched.phaseEvidence.observations.map((v: any) => v.count), [2, 1, 0]);
+  assert.deepEqual(enriched.phaseEvidence.firstObservedOrder, ['start', 'ready']);
+  const mapped = enriched.events[0].candidates[0].sourceMappings[0];
+  assert.equal(mapped.path, 'material/main.ts'); assert.equal(mapped.line, 1); assert.equal(mapped.column, 1);
+  assert.equal(mapped.resolution, 'source_map_candidate_runtime_identity_unknown');
+  assert.equal(enriched.events[1].candidates[0].sourceMappings.length, 0); // No previous-line fallback.
+  const stale = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stale' });
+  assert.equal(stale.bundleEvidence[0].code, 'LOG_ARTIFACT_CHANGED'); assert.equal(stale.events[0].candidates[0].sourceMappings.length, 0);
+  await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'unknown' }, 'LOG_PROFILE_NOT_FOUND');
+  await writeFile(path.join(run, 'material/main.ts'), 'changed');
+  const changed = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stages' });
+  assert.equal(changed.bundleEvidence[0].code, 'LOG_ARTIFACT_CHANGED');
+  assert.equal(changed.events[0].category, 'script_exception'); // Association failure preserves original diagnostics.
+  await writeFile(path.join(run, 'material/main.ts'), source);
+  async function checkMap(data: object, expectedCode: string) {
+    const bytes = Buffer.from(JSON.stringify(data));
+    await writeFile(path.join(run, 'material/invalid.map'), bytes);
+    const fixtureProfile = logProfile.parse({ profileId: 'invalid', bundles: [{ ...bundle, sourceMap: { path: 'material/invalid.map', sha256: digest(bytes) } }] });
+    const p = { projectId, rootPath: run, maps: [], analysisProfiles: [], textFiles: [], buildTasks: [], sourceWritesEnabled: false, textWritesEnabled: false, logProfiles: [fixtureProfile] };
+    const result = await enrichLog(p, 'invalid', phaseLog, analyzeLogText(phaseLog, 'runtime'));
+    assert.equal(result.bundleEvidence[0].code, expectedCode);
+    const candidate = result.events[0].candidates[0];
+    assert.ok('sourceMappings' in candidate); assert.equal(candidate.sourceMappings.length, 0);
+  }
+  await checkMap({ version: 3, sources: ['../src/main.ts'], sourcesContent: ['mismatched'], mappings: 'AAAA' }, 'LOG_SOURCE_MAP_INVALID');
+  await checkMap({ version: 3, sourceRoot: 'https://example.invalid/', sources: ['main.ts'], mappings: 'AAAA' }, 'LOG_SOURCE_MAP_UNSUPPORTED');
+  await checkMap({ version: 3, sources: [], mappings: '@invalid' }, 'LOG_SOURCE_MAP_UNSUPPORTED');
+  await checkMap({ version: 3, sections: [{ url: 'https://example.invalid/map' }] }, 'LOG_ASSOCIATION_INVALID');
+  assert.throws(() => logProfile.parse({ profileId: 'bad', bundles: [{ ...bundle, product: { ...bundle.product, path: '../outside.js' } }] }));
+  assert.throws(() => validateLogProfiles([logProfile.parse({ profileId: 'duplicates', phases: [{ phaseId: 'x', marker: 'A' }, { phaseId: 'x', marker: 'B' }] })]));
   const r = await call('log_analyze', { sessionId: a.sessionId, logId: 'console' }); reports.runtime = r;
   assert.equal(r.events.find((e: any) => e.category === 'script_exception').firstLine, 2);
   assert.equal(r.events.find((e: any) => e.category === 'script_exception').count, 2);

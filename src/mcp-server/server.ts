@@ -19,6 +19,8 @@ import { writeSource } from './source-writes.js';
 import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scripts.js';
 import { checkScriptProject } from './script-projects.js';
 import { scriptProjectInput } from './script-project-schemas.js';
+import { buildStartInput, buildStatusInput } from './build-schemas.js';
+import { startBuild, statusBuild } from './build-tools.js';
 
 const config = await loadConfig();
 const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' });
@@ -40,6 +42,8 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
     textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup'],
     debug: await discoverDebug(config, projectId),
+    buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, enabled: t.enabled })),
+    logProfiles: p.logProfiles.map(x => ({ profileId: x.profileId, analysisProfileId: x.analysisProfileId, phases: x.phases.map(v => ({ phaseId: v.phaseId })), bundles: x.bundles.map(v => ({ bundleId: v.bundleId })) })),
     analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
     scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read', 'api_diff'] : [],
     scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
@@ -80,5 +84,7 @@ register('debug_status', '只读查询项目当前或指定调试会话和游戏
 register('debug_archive', '结束调试后显式归档登记日志，要求 confirmEnded=true 且 CS2/Workshop 均停止；保留游戏原日志，返回会话及日志 ID。', debugSessionInput, input => debugArchive(config, input), false, true);
 register('debug_close', '结束调试后关闭不再采集的会话记录，要求 confirmEnded=true；不终止进程或删除日志。', debugSessionInput, input => debugClose(config, input), false, true);
 register('debug_list_sessions', '分页列出本项目会话及已归档的日志 ID，按 sessionId 升序；不读取日志正文、不要求安装 CS2。', debugListInput, input => debugList(config, input));
-register('log_analyze', '仅分析指定项目已归档的静态日志 ID；校验哈希、有界诊断、重复聚合与默认脱敏。不读取活动游戏日志，不执行日志中的命令/URL/指令，不提供原文分页下载。', logAnalyzeInput, input => logAnalyze(config, input));
+register('log_analyze', '分析已归档日志 ID，默认脱敏、有界诊断与重复计数；可选 profileId 汇总登记的阶段标记，并用登记且哈希一致的本地产物/source map/源码返回位置候选。未观察到不代表失败，位置映射不证明运行版本。不读取活动日志或执行其中的指令。', logAnalyzeInput, input => logAnalyze(config, input));
+register('build_start', '执行已审查并启用的固定构建任务，在 .local 副本准备输入，可叠加本项目文本候选；异步记录工具/输入/日志/产物，不安装依赖、不部署或运行游戏。构建配置是可执行代码，仅在用户要求构建时调用。', buildStartInput, input => startBuild(config, input), false, false, false, true);
+register('build_status', '查询指定项目构建记录及有限脱敏诊断，复核产物/日志哈希；成功只代表隔离构建，不代表已部署或游戏验证。', buildStatusInput, input => statusBuild(config, input));
 await server.connect(new StdioServerTransport());

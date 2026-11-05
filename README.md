@@ -210,3 +210,13 @@ DMX 读写基于 [Datamodel.NET / KeyValues2](https://github.com/ValveResourceFo
 安装路径来自 CS2_GAME_ROOT 或本机 debug 配置的 gameRoot，没有默认盘符；CS2_MCP_DEBUG_CONFIG 可指定调试配置文件。共享 projects.example.json/debug.example.json 使用通用名称和环境变量，MG_HACHIMI 示例保留在 config/projects.hachimi.example.json。本机已有绝对路径配置兼容，不自动扫描 Steam 库。
 
 `npm.cmd run build:ts` 后重连 MCP，`npm.cmd run test:p4` 运行组合验收。当前为有限规则诊断，少量非 UTF-8 行会明确跳过并标记 partial，超阈值拒绝；最多 50 事件/64 KiB，缺 source map 不反推 TS 行列。接口、实际归档验收和边界见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md)。
+
+## P4-A3 阶段与源码关联（2026-11-04）
+
+`log_analyze` 可传 `profileId` 使用项目 `logProfiles`：按固定文本汇总阶段观察，或用带 SHA-256 的本地产物/source map/源码返回源位置候选；`project_inspect` 可发现配置。通用模板附可选阶段示例，标记需替换为工程实际输出，不自动改游戏脚本。未观察到不等于阶段失败，本地材料一致也不证明实际运行版本。A1–A3 的有限离线范围已补齐，该批工具为 29 个；同日 P4-B 后续已交付，见下节。配置字段、调用示例、支持的 map 格式和测试见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md#2026-11-04p4-a3-阶段证据与源码关联)。
+
+## P4-B 固定构建任务（2026-11-04）
+
+新增 `build_start` / `build_status`，合计 **31 个 MCP 工具**。项目 `buildTasks` 登记脚本/Valve 资源/地图的固定命令，默认禁用；`project_inspect` 可发现任务。输入复制到 `.local/p4/builds/<buildId>/work`，可用 `candidatePlanId` 叠加本项目单文件文本候选。异步 worker 记录输入、工具/依赖、日志与产物哈希；成功仅代表隔离构建，不自动部署或运行游戏。
+
+任务模板：[build-tasks.example.json](config/build-tasks.example.json)；调用、限制和实际验收见 [P4-B 实现记录](docs/development/P4/P4-B受控构建实现与验证记录.md)。`npm.cmd run build:ts` 后重连 MCP；`npm.cmd run test:p4b` 执行自制构建验收。Windows 超时进程树清理需要宿主允许 taskkill；查询/终止失败会保留中断锁。尚未完成的功能和现场验收见 [剩余清单](docs/development/planning/剩余工作与验收清单-2026-11-04.md)。

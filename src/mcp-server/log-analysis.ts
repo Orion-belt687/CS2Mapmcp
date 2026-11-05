@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 import { createHash } from 'node:crypto';
 import { AppError } from './schemas.js';
 
-const isChat = (text: string) => /\[(?:Chat|SayText|ALL|TEAM)\]|\bsay(?:_team)?\s+["']|^\s*\([^)]*\)\s+[^:]+\s*:/i.test(text);
+export const isChat = (text: string) => /\[(?:Chat|SayText|ALL|TEAM)\]|\bsay(?:_team)?\s+["']|^\s*\([^)]*\)\s+[^:]+\s*:/i.test(text);
 
 export function redactLog(text: string) {
   if (isChat(text)) return '[CHAT REDACTED]';

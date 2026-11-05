@@ -14,7 +14,7 @@
 | `debug_archive` | projectId、sessionId、confirmEnded=true | 调试结束且没有 CS2/Workshop 进程后复制登记来源，保留原日志；已有有效归档可重试 |
 | `debug_close` | projectId、sessionId、confirmEnded=true | 关闭不再采集的会话记录，不终止进程或删除文件 |
 | `debug_list_sessions` | projectId、可选 limit/after | 分页发现会话及 availableLogs，按 sessionId 升序，不冒充时间排序 |
-| `log_analyze` | projectId、sessionId、logId | 校验并分析已归档副本；默认脱敏、有界输出，不写分析副本 |
+| `log_analyze` | projectId、sessionId、logId、可选 profileId | 校验并分析已归档副本；可选阶段证据和哈希绑定的源码关联；默认脱敏、有界输出，不写分析副本 |
 
 `project_inspect` 增加 debug profiles、登记的日志 ID 和安装路径来源。典型顺序为：project_inspect → debug_preview → 用户要求后 debug_launch → 用户操作并结束调试 → debug_archive → log_analyze。对已有日志，直接 debug_list_sessions → log_analyze，无需重新启动游戏。
 
@@ -60,7 +60,7 @@ gameRoot 指 CS2 安装中的 **game 目录**。在该根下拼接 bin/win64/cs2
 
 每项诊断包含 severity、原始 firstLine/lastLine、count、脱敏 message/context、有限堆栈和关联候选；全局包含输入摘要、来源类型、采集时间来源、事件范围未知值、解码覆盖、未分类行数、截断信息、规则版本及不可信内容标识。
 
-源码/资源候选只做与现有配置路径的精确匹配，不访问日志中的新路径/URL。压缩 main.js/main.vjs 的行列保持为日志位置，没有 source map 和产物身份时不反推 TS 行列；已配置路径也只是 configured candidate，不证明当前运行产物与源码一致。更完整的 source map、初始化阶段 profile 和跨日志时间对齐仍待后续扩展。
+基础源码/资源候选只做与现有配置路径的精确匹配，不访问日志中的新路径/URL。2026-11-04 增加下文的可选阶段 profile 和 source map 关联；没有对应材料时仍保留日志位置。跨日志时间对齐没有统一时间戳依据，保持未知。
 
 ## 验证结果
 
@@ -78,4 +78,42 @@ gameRoot 指 CS2 安装中的 **game 目录**。在该根下拼接 bin/win64/cs2
 
 验证证据位于 `.local/p4/mcp-real-verification/report.json`，最终自制报告为 `.local/p4/mcp-smoke-gT7EbN/report.json`、`.local/p4/test-QrHzY6/report.json`，P2-C 兼容报告为 `.local/p2/text-smoke-rDKH2L/report.json`。实际环境的进程查询需要执行沙箱外的只读 CIM；查询失败仍按错误返回，不当作无进程。没有为验收再次启动游戏或更改驱动。
 
-本轮覆盖 P4-A1/A2 和有限关联候选；P4-A3 的深度源码映射仍未完成。实现：[debug-tools.ts](../../../src/mcp-server/debug-tools.ts)、[log-analysis.ts](../../../src/mcp-server/log-analysis.ts)、[sessions.ts](../../../src/debug-session/sessions.ts)。
+2026-11-03 覆盖 P4-A1/A2 和有限关联候选；2026-11-04 补齐 A3 的登记阶段与有限 source map 关联，见下文。实现：[debug-tools.ts](../../../src/mcp-server/debug-tools.ts)、[log-analysis.ts](../../../src/mcp-server/log-analysis.ts)、[sessions.ts](../../../src/debug-session/sessions.ts)、[log-profile.ts](../../../src/mcp-server/log-profile.ts)。
+
+## 2026-11-04：P4-A3 阶段证据与源码关联
+
+工具数量仍为 29；`log_analyze` 新增可选 `profileId`，指主项目配置的 `logProfiles`，与启动用 debug profile 分开。不传时兼容原来的有限错误分析。`project_inspect` 返回登记的日志 profile、阶段 ID 和 bundle ID。
+
+```json
+{ "projectId": "my_project", "sessionId": "<归档 UUID>", "logId": "console", "profileId": "initialization" }
+```
+
+每个项目可登记最多 16 个 profile；每个 profile 最多 32 个阶段、8 个 bundle。配置示例中的标记须替换为工程实际已输出的固定文本；工具不会给游戏插入打印。阶段使用字面量包含匹配，不接受正则；聊天和明确跳过的损坏行不参与匹配。结果包含每阶段 count、firstLine、lastLine、observed/not_observed，以及首次观察的行序。未观察到可能是日志未采集、未打印、解码缺口或流程未到达，不能自动判断失败。重复次数不等于独立运行次数；归档可能包含历史运行，沿用原 boundary 提示，不做跨运行因果推断。
+
+`analysisProfileId` 可引用本项目既有 P3-D profile，返回 mapId、scriptProjectId、scriptEntityName，供 Agent 继续调用已有实体/资源查询；它是登记关系，不证明当次加载身份。
+
+若有与脚本产物对应的普通 v3 source map，可在 profile 的 `bundles` 登记以下结构（哈希替换为实际文件的 SHA-256 大写十六进制）：
+
+```json
+{
+  "bundleId": "main",
+  "logPath": "maps/scripts/main.js",
+  "product": { "path": "dist/main.js", "sha256": "<64 位 SHA-256>" },
+  "sourceMap": { "path": "dist/main.js.map", "sha256": "<64 位 SHA-256>" },
+  "sources": [
+    { "mapSource": "../src/main.ts", "path": "src/main.ts", "sha256": "<64 位 SHA-256>" }
+  ]
+}
+```
+
+材料位于已登记项目根目录内，可把用于诊断的对应产物/源码副本保存在该目录；路径不能越界或经过链接。`mapSource` 是 source map 中 sources 的精确键，仅用于匹配，不当作文件路径或 URL 访问。`logPath` 与日志位置候选的规范路径精确匹配，不按 basename 猜测。使用 `Get-FileHash -Algorithm SHA256 -LiteralPath <文件>` 获取哈希，在本机配置中登记；工具不自动登记陌生材料或猜测其身份。
+
+单个材料限 8 MiB，总读取量限 16 MiB；每 bundle 最多 64 份登记源码。先稳定读取并校验产物、map 和源码哈希，再校验可选 sourcesContent 与源码一致。只支持无 sourceRoot、无 sections 的普通 v3 map，mappings 最多 256 KiB；不跟随 sourceMappingURL、不下载远程 map、不解析 .vjs_c 二进制、不生成新构建。没有映射的行不会回退到上一行的位置；检查产物与原文行列边界，返回映射段起点及全部哈希证据，不伪造更细精度。
+
+关联结果为 `source_map_candidate_runtime_identity_unknown`：本地登记的材料身份一致，但 map 与产物的对应关系由配置声明，尚无游戏实际加载哈希，不能升级为已确认运行源码。缺失文件、哈希变化、格式不支持或非法 map 返回 bundleEvidence 的 unavailable/code，保留原始诊断和阶段结果。没有映射的候选保留 unresolved。所有新增字段仍受 50 事件/64 KiB 总响应限制，默认脱敏，无地图或源工程写入。
+
+验收：`npm.cmd run build:ts`、`npm.cmd run test:p4` 通过，21 次实际 SDK MCP 调用；新增正确映射、上一行误回退拒绝、阶段计数/聊天排除/缺失标记、未知 profile、产物与源码过期、嵌入源码不符、远程 sourceRoot、索引式/非法 map、越界路径和重复阶段验证。报告：`.local/p4/mcp-smoke-oeFa0S/report.json`。使用自制材料，不重新启动游戏，不改本机配置、地图、脚本或资源。真实 MG_HACHIMI 产物没有在本轮登记 source map，历史游戏异常的 TS 精确位置仍未知。
+
+P4-A 的有限离线输入、诊断、阶段证据和登记源码关联范围已补齐。同日后续 [P4-B](P4-B受控构建实现与验证记录.md)增加固定构建及输入/产物记录，当前共 31 个工具；部署对应和实际游戏加载身份仍未知。
+
+补充回归：test:debug 自制进程驱动通过（4 次模拟启动，未执行游戏），报告 .local/p4/test-2V9JOp/report.json；对用户现有归档再次只读调用 log_analyze 通过，298799 bytes/2937 行/50 类/145 次，与历史结果一致，未启用额外 profile。报告 .local/p4/completion-real-report.json。

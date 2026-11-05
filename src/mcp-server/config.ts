@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { AppError, id } from './schemas.js';
 import { scriptProjectConfig } from './script-project-schemas.js';
 import { textFileConfig } from './text-schemas.js';
+import { logProfile, validateLogProfiles } from './log-profile-schemas.js';
+import { buildTask } from './build-schemas.js';
 
 export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
@@ -14,6 +16,8 @@ const scripts = z.object({ apiDirectory: absolute,
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
   rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
+  logProfiles: z.array(logProfile).max(16).default([]),
+  buildTasks: z.array(buildTask).max(32).default([]),
   maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
 export type Config = z.infer<typeof schema>;
 function expandConfigPaths(raw: any) {
@@ -25,6 +29,10 @@ function expandConfigPaths(raw: any) {
   for (const p of Array.isArray(raw?.projects) ? raw.projects : []) {
     if (typeof p.rootPath === 'string') p.rootPath = expand(p.rootPath);
     if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
+    for (const task of Array.isArray(p.buildTasks) ? p.buildTasks : []) {
+      if (typeof task.executable === 'string') task.executable = expand(task.executable);
+      for (const field of ['args', 'versionArgs']) if (Array.isArray(task[field])) task[field] = task[field].map((v: unknown) => typeof v === 'string' ? expand(v) : v);
+    }
   }
   return raw;
 }
@@ -35,6 +43,11 @@ export async function loadConfig(): Promise<Config> {
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))
     throw new AppError('CONFIG_INVALID', '脚本 ID 重复。');
   for (const p of config.projects) {
+    if (new Set(p.buildTasks.map(v => v.taskId)).size !== p.buildTasks.length)
+      throw new AppError('CONFIG_INVALID', '构建 taskId 重复。');
+    validateLogProfiles(p.logProfiles);
+    if (new Set(p.logProfiles.map(v => v.profileId)).size !== p.logProfiles.length || p.logProfiles.some(v => v.analysisProfileId && !p.analysisProfiles.some(a => a.profileId === v.analysisProfileId)))
+      throw new AppError('CONFIG_INVALID', '日志 profile ID 重复或关联 profile 未登记。');
     if (new Set(p.textFiles.map(f => f.fileId)).size !== p.textFiles.length || new Set(p.textFiles.map(f => f.path.replaceAll('\\', '/').toLowerCase())).size !== p.textFiles.length)
       throw new AppError('CONFIG_INVALID', '文本文件 ID 或路径重复。');
     const projects = p.scripts?.projects ?? [];

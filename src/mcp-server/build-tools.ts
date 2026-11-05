@@ -1,0 +1,140 @@
+import path from 'node:path';
+import { mkdir, open, readdir, lstat, writeFile, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { z } from 'zod';
+import { type Config, project, workspace } from './config.js';
+import { AppError } from './schemas.js';
+import { buildStartInput, buildStatusInput } from './build-schemas.js';
+import { buildRoot, buildDir, safeChild, stableBytes, fileIdentity, makeDirectory, projectRoot, saveRecord, loadBuild, type BuildRecord } from './build-storage.js';
+import { digest, within } from './script-project-fs.js';
+import { textPath } from './text-files.js';
+import { textPlan } from './text-schemas.js';
+import { analyzeLogText, redactLog } from './log-analysis.js';
+
+export async function startBuild(config: Config, input: z.infer<typeof buildStartInput>) {
+  const p = project(config, input.projectId), task = p.buildTasks.find(v => v.taskId === input.taskId);
+  if (!task) throw new AppError('BUILD_TASK_NOT_FOUND', '固定构建任务未登记。');
+  if (!task.enabled) throw new AppError('BUILD_DISABLED', '任务未启用；请先审查固定构建代码、参数及依赖。');
+  const sourceRoot = await projectRoot(p.rootPath), executable = task.executable === 'node' ? process.execPath : task.executable;
+  if (process.platform === 'win32' && !/\.exe$/i.test(executable)) throw new AppError('BUILD_EXECUTABLE_NOT_ALLOWED', 'Windows 构建只接受直接 .exe；npm/rollup 请使用 node.exe 加登记 CLI 脚本，不经过 shell。');
+  if (/\{[^}]*\}/.test(executable) || task.args.some(v => /\{(?!work\}|output\})[^}]*\}/.test(v)))
+    throw new AppError('BUILD_TEMPLATE_INVALID', '只支持固定参数中的 {work}/{output} 占位符。');
+  const tool = await fileIdentity(executable);
+  const outputKey = path.resolve(sourceRoot, task.outputDirectory);
+  const lockKey = digest(process.platform === 'win32' ? outputKey.toLowerCase() : outputKey), buildId = randomUUID(), directory = buildDir(buildId);
+  const lockDirectory = path.join(buildRoot, 'locks'); await makeDirectory(lockDirectory);
+  const lock = path.join(lockDirectory, `${lockKey}.lock`);
+  let held;
+  try { held = await open(lock, 'wx'); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError('BUILD_BUSY', '同一输出目标正在构建或留有中断锁；不会自动清除锁。'); throw e; }
+  let dispatched = false;
+  try {
+    await held.writeFile(JSON.stringify({ buildId, projectId: input.projectId })); await held.close();
+    await makeDirectory(directory); const work = path.join(directory, 'work'); await makeDirectory(work);
+    const record: BuildRecord = { schemaVersion: 1, projectId: input.projectId, taskId: input.taskId, buildId, task,
+      state: 'preparing', createdAtUtc: new Date().toISOString(), finishedAtUtc: null, workerPid: null,
+      sourceRoot, lockKey, inputs: [], inputsSha256: '', configSha256: digest(JSON.stringify(task)), executable,
+      executableSha256: tool.sha256, toolVersion: null, dependencyVersions: [], candidate: null,
+      exitCode: null, failureCode: null, log: null, artifacts: [], terminationConfirmed: true,
+      validation: { build: 'not_run', deployment: 'not_run', gameplay: 'not_run', runtimeIdentity: 'unknown' } };
+    await saveRecord(directory, record);
+    try {
+      let total = 0; const seen = new Set<string>(); const originals = new Map<string, string>();
+      const output = path.resolve(sourceRoot, task.outputDirectory);
+      async function copy(relative: string) {
+        const from = await safeChild(sourceRoot, relative), key = process.platform === 'win32' ? from.toLowerCase() : from;
+        if (seen.has(key)) return; seen.add(key);
+        if (seen.size > 20000) throw new AppError('BUILD_INPUT_LIMIT', '输入目录项超过 20000。');
+        if (within(output, from)) return; // Existing outputs never enter a fresh build.
+        const info = await lstat(from);
+        if (info.isDirectory()) {
+          for (const name of (await readdir(from)).sort()) {
+            if (['.git', '.local'].includes(name.toLowerCase())) continue;
+            await copy(path.join(relative, name));
+          }
+          return;
+        }
+        if (!info.isFile()) throw new AppError('BUILD_PATH_NOT_ALLOWED', '输入必须是普通文件或目录。');
+        if (record.inputs.length >= 10000) throw new AppError('BUILD_INPUT_LIMIT', '输入超过 10000 文件。');
+        const b = await stableBytes(from); total += b.bytes.length;
+        if (total > 256 * 1024 * 1024) throw new AppError('BUILD_INPUT_LIMIT', '构建输入总计超过 256 MiB。');
+        const to = await safeChild(work, relative); await makeDirectory(path.dirname(to)); await writeFile(to, b.bytes, { flag: 'wx' });
+        const portable = path.relative(sourceRoot, from).replaceAll('\\', '/');
+        record.inputs.push({ path: portable, sha256: b.sha256, bytes: b.bytes.length }); originals.set(portable, b.sha256);
+        if (path.basename(from) === 'package.json' && record.dependencyVersions.length < 1000) {
+          try { const pkg = JSON.parse(b.bytes.toString('utf8')); if (typeof pkg.name === 'string' && typeof pkg.version === 'string')
+            record.dependencyVersions.push({ path: portable, name: pkg.name.slice(0, 256), version: pkg.version.slice(0, 128) }); } catch { /* Hash remains in manifest. */ }
+        }
+      }
+      for (const relative of task.inputs) await copy(relative);
+      if (!record.inputs.length) throw new AppError('BUILD_INPUT_MISSING', '任务没有有效输入，或输入与输出重叠。');
+      if (input.candidatePlanId) {
+        const candidateDirectory = path.join(workspace, '.local/p2/text', input.candidatePlanId);
+        const plan = textPlan.parse(JSON.parse((await stableBytes(path.join(candidateDirectory, 'plan.json'))).bytes.toString('utf8')));
+        if (plan.planId !== input.candidatePlanId || plan.projectId !== input.projectId)
+          throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
+        const source = await textPath(config, input.projectId, plan.fileId);
+        if (plan.planId !== input.candidatePlanId || plan.projectId !== input.projectId || plan.sourcePath !== source)
+          throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
+        const relative = path.relative(sourceRoot, source).replaceAll('\\', '/'), entry = record.inputs.find(v => v.path === relative);
+        const candidate = await stableBytes(path.join(candidateDirectory, `candidate${path.extname(source)}`));
+        if (!entry || entry.sha256 !== plan.sourceSnapshotId || candidate.sha256 !== plan.candidateSnapshotId)
+          throw new AppError('BUILD_CANDIDATE_CHANGED', '候选、原始快照或登记输入不符。');
+        await writeFile(await safeChild(work, relative), candidate.bytes);
+        entry.sha256 = candidate.sha256; entry.bytes = candidate.bytes.length;
+        record.candidate = { planId: plan.planId, fileId: plan.fileId, sourceSnapshotId: plan.sourceSnapshotId, candidateSnapshotId: plan.candidateSnapshotId };
+      }
+      for (const [relative, hash] of originals) if ((await fileIdentity(await safeChild(sourceRoot, relative), 16 * 1024 * 1024)).sha256 !== hash)
+        throw new AppError('BUILD_INPUT_CHANGED', '准备副本期间源输入变化；请重新构建。');
+      record.inputs.sort((a, b) => a.path.localeCompare(b.path)); record.inputsSha256 = digest(JSON.stringify(record.inputs));
+      await makeDirectory(await safeChild(work, task.outputDirectory));
+      const cwd = await safeChild(work, task.workingDirectory);
+      if (!(await lstat(cwd)).isDirectory()) throw new AppError('BUILD_WORKDIR_MISSING', '工作目录不存在于隔离输入中。');
+      record.state = 'queued'; await saveRecord(directory, record);
+      const worker = spawn(process.execPath, [path.join(workspace, '.local/dist/src/mcp-server/build-worker.js'), buildId],
+        { cwd: workspace, shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
+      await new Promise<void>((resolve, reject) => { worker.once('spawn', resolve); worker.once('error', reject); });
+      worker.unref(); dispatched = true;
+      return { projectId: input.projectId, taskId: input.taskId, buildId, state: 'queued', inputsSha256: record.inputsSha256,
+        candidate: record.candidate, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
+    } catch (e) {
+      record.state = 'failed'; record.failureCode = e instanceof AppError ? e.code : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'BUILD_INPUT_MISSING' : 'BUILD_PREPARE_FAILED';
+      record.finishedAtUtc = new Date().toISOString(); record.validation.build = 'failed'; await saveRecord(directory, record);
+      return { projectId: input.projectId, taskId: input.taskId, buildId, state: record.state, failureCode: record.failureCode };
+    }
+  } finally { if (!dispatched) { await held.close().catch(() => {}); await unlink(lock); } }
+}
+
+export async function statusBuild(config: Config, input: z.infer<typeof buildStatusInput>) {
+  project(config, input.projectId); const { directory, record } = await loadBuild(input.buildId);
+  if (record.projectId !== input.projectId) throw new AppError('BUILD_PROJECT_MISMATCH', '构建记录不属于请求项目。');
+  for (const artifact of record.artifacts) {
+    const actual = await fileIdentity(await safeChild(path.join(directory, 'work', record.task.outputDirectory), artifact.path));
+    if (actual.sha256 !== artifact.sha256 || actual.bytes !== artifact.bytes) throw new AppError('BUILD_ARTIFACT_CHANGED', '构建产物已变化，不能沿用成功记录。');
+  }
+  let diagnostics = null;
+  if (record.log) {
+    const log = await stableBytes(await safeChild(directory, record.log.path), 8 * 1024 * 1024);
+    if (log.sha256 !== record.log.sha256) throw new AppError('BUILD_LOG_CHANGED', '构建日志已变化。');
+    try { diagnostics = analyzeLogText(log.bytes, 'build'); }
+    catch (e) { diagnostics = { status: 'unavailable', code: e instanceof AppError ? e.code : 'LOG_INVALID' }; }
+  }
+  let workerState = 'not_recorded';
+  if (record.workerPid) { try { process.kill(record.workerPid, 0); workerState = 'pid_exists_identity_not_verified'; } catch { workerState = 'not_observed_or_not_queryable'; } }
+  const result = { projectId: input.projectId, taskId: record.taskId, buildId: input.buildId, kind: record.task.kind,
+    state: record.state, createdAtUtc: record.createdAtUtc, finishedAtUtc: record.finishedAtUtc, workerState,
+    inputCount: record.inputs.length, inputsSha256: record.inputsSha256, configSha256: record.configSha256,
+    tool: { executableSha256: record.executableSha256,
+      version: record.task.executable === 'node' && record.task.versionArgs.length === 1 && record.task.versionArgs[0] === '--version' ? record.toolVersion : null,
+      versionProbeOutput: record.toolVersion ? redactLog(record.toolVersion).slice(0, 2048) : null },
+    dependencies: record.dependencyVersions.slice(0, 20).map(v => ({ ...v, path: redactLog(v.path), name: redactLog(v.name), version: redactLog(v.version) })),
+    dependencyCount: record.dependencyVersions.length, candidate: record.candidate, exitCode: record.exitCode, failureCode: record.failureCode,
+    artifacts: record.artifacts.slice(0, 32).map(v => ({ ...v, path: redactLog(v.path) })), artifactCount: record.artifacts.length,
+    metadataTruncated: record.artifacts.length > 32 || record.dependencyVersions.length > 20, log: record.log,
+    terminationConfirmed: record.terminationConfirmed, validation: record.validation, diagnostics,
+    evidenceBoundary: 'isolated_build_only_no_deployment_or_runtime_load_proof' };
+  while (Buffer.byteLength(JSON.stringify(result)) > 64 * 1024 && diagnostics && 'events' in diagnostics && diagnostics.events.length) { diagnostics.events.pop(); diagnostics.truncated = true; }
+  if (Buffer.byteLength(JSON.stringify(result)) > 64 * 1024) throw new AppError('BUILD_OUTPUT_LIMIT', '构建状态元数据超过 64 KiB。');
+  return result;
+}

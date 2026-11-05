@@ -133,3 +133,17 @@ TS 构建与自制 test:debug 通过。真实启动进程收到参数，game/csg
 分析只接受项目已归档 manifest 登记的日志 ID，校验归属/文件名/哈希、路径及输入限制；无活动日志读取或指令执行。有限诊断、重复计数、默认脱敏、50 事件/64 KiB，错误优先于警告；原行号保留，少量非法 UTF-8 行明确跳过并 partial，超过 20 行或 5% 拒绝。缺 source map 不反推 TS 行列，阶段 profile/深度关联及 P4-B 仍未实现。用户 298799 字节归档识别到 cfg exec 失败和 chart/monitorMaterialGroup TypeError；第 72 行跳过，可能混有历史运行，不据此确认唯一根因或自动修图。
 
 构建、17 次自制 MCP 组合调用、保留 CLI 自制验收以及 5 次实际只读 MCP 调用通过。未重新启动游戏；实际预览/状态可用，活动会话为空。接口、配置、证据和限制见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md)。此前“22 个工具/仅 CLI/未实现 P4-A”均为对应日期的历史状态。
+
+## 2026-11-04：P4-A3 阶段与源码关联补齐
+
+log_analyze 增加可选 profileId，项目 logProfiles 登记固定阶段标记和带 SHA-256 的本地产物/source map/源码；工具仍为 29 个。project_inspect 可发现日志 profile，analysisProfileId 可关联已有 P3-D 登记。阶段返回 observed/not_observed、次数、首末原行号及首次观察行序，聊天和损坏行不参与匹配；不自动插入日志、不从缺失标记判断失败，不对混合历史运行作因果推断。
+
+source map 仅支持无 sourceRoot/sections 的普通 v3，材料必须位于项目根内、非链接，单文件 8 MiB/总计 16 MiB，mappings 256 KiB。精确日志路径匹配及全部登记哈希一致才返回源位置候选；拒绝上一行回退、越界坐标和嵌入源码不符。文件缺失、过期或格式错误保留基础诊断并返回 unavailable。运行版本仍未知，不把本地哈希一致当作游戏已加载证明；P4-B 构建/运行身份仍未实现。
+
+构建与 test:p4 通过，21 次 SDK MCP 调用及定向关联边界检查；报告 .local/p4/mcp-smoke-oeFa0S/report.json。没有启动游戏、修改本机配置或目标工程；实际 MG_HACHIMI 的 source map 未登记，不推算历史异常 TS 位置。P4-A 有限离线范围已补齐，接口与限制见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md)。
+
+## 2026-11-04：P4-B 固定构建与剩余清单
+
+新增 build_start/build_status，当前 31 个工具。项目 buildTasks 固定配置 executable/args/inputs/output/artifacts，默认禁用；不接受调用者传命令。复制登记输入到 .local/p4/builds/<buildId>/work 后派发持久 worker；记录输入/配置/工具/依赖/锁文件及候选、退出码、日志和新产物哈希。支持本项目 P2-C 文本候选叠加，不写回源文件、不安装依赖、不部署、不启动游戏。相同源根/输出目标互斥；超时/输出超限仅清理自建子进程树，不能确认则 interrupted 并保留锁。
+
+TS 构建、P4-B 自制 Node 类型擦除任务和 MCP 重连/互斥/候选/失败/超时孙进程/篡改/越界验证通过；Windows 沙箱拒绝 taskkill 时保持保守中断，沙箱外验收通过。P4-A 21 次兼容调用通过。没有准备 MG_HACHIMI 锁定依赖、运行真实 Rollup 或 Valve 编译；resourcecompiler -help 仅核对本机参数。部署/游戏加载身份仍未知。接口与报告见 [P4-B 记录](docs/development/P4/P4-B受控构建实现与验证记录.md)，当前未完成事项见 [剩余清单](docs/development/planning/剩余工作与验收清单-2026-11-04.md)。P4-A/P4-B 由用户明确授权合并一次 Git 提交。
