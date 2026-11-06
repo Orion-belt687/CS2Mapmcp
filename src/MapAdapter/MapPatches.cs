@@ -68,10 +68,12 @@ internal static class MapPatches
         using var request = JsonDocument.Parse(json);
         var input = request.RootElement;
         var baseline = Path.Combine(directory, "baseline.vmap");
-        if (action == "patch-plan")
+        if (action is "patch-plan" or "edit-plan")
         {
             using var doc = MapDocument.Read(source);
-            Validate(doc, input, out var preview);
+            object preview;
+            if (action == "edit-plan") preview = ConnectionEdits.Resolve(doc, input).Preview;
+            else { Validate(doc, input, out var patchPreview); preview = patchPreview; }
             using (var output = new FileStream(baseline, FileMode.CreateNew, FileAccess.Write, FileShare.None)) output.Write(doc.Bytes);
             Require(Hash(source) == doc.FileHash, "MAP_CHANGED", "生成计划期间源图已变化。");
             return preview;
@@ -79,15 +81,32 @@ internal static class MapPatches
         using var original = MapDocument.Read(baseline);
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
-        var target = Validate(original, input, out var patch);
-        Require(Position(input, "oldOrigin") == new Vector3(patch.OldOrigin[0], patch.OldOrigin[1], patch.OldOrigin[2]), "PLAN_INVALID", "计划原值与基准不符。");
+        object value;
+        ConnectionEditPreview? edit = null;
+        PatchPreview? patch = null;
+        Element target;
+        string field;
+        if (action == "edit-apply")
+        {
+            (target, edit) = ConnectionEdits.Resolve(original, input);
+            field = "overrideParam";
+            Require(edit == input.Deserialize<ConnectionEditPreview>(JsonFiles.Options), "PLAN_INVALID", "基准连线与计划不符。");
+            value = edit.Operation.NewParam;
+        }
+        else
+        {
+            target = Validate(original, input, out patch);
+            Require(Position(input, "oldOrigin") == new Vector3(patch.OldOrigin[0], patch.OldOrigin[1], patch.OldOrigin[2]), "PLAN_INVALID", "计划原值与基准不符。");
+            field = "origin";
+            value = new Vector3(patch.NewOrigin[0], patch.NewOrigin[1], patch.NewOrigin[2]);
+        }
         var before = SemanticSnapshot.Capture(original.Data);
-        target["origin"] = new Vector3(patch.NewOrigin[0], patch.NewOrigin[1], patch.NewOrigin[2]);
+        target[field] = value;
         var expected = SemanticSnapshot.Capture(original.Data);
         var expectedDiff = SemanticSnapshot.Compare(before, expected);
-        var expectedPath = JsonSerializer.Serialize(new[] { "element", patch.EntityId.ToString(), "attribute", "origin" });
+        var expectedPath = JsonSerializer.Serialize(new[] { "element", target.ID.ToString(), "attribute", field });
         Require(expectedDiff.Changes.Count == 1 && expectedDiff.Changes[0].Path == expectedPath,
-            "UNEXPECTED_DIFF", "内存图修改超出 origin 范围。");
+            "UNEXPECTED_DIFF", "内存图修改超出计划字段范围。");
         var candidate = Path.Combine(directory, "candidate.vmap");
         original.SaveCopy(candidate);
         using var reread = MapDocument.Read(candidate);
@@ -97,8 +116,11 @@ internal static class MapPatches
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "生成候选期间源图已变化。");
         var difference = SemanticSnapshot.Compare(before, after);
         JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), difference);
-        var actual = MapQueries.Entities(reread).Single(e => e.ID == patch.EntityId);
-        return new PatchCandidate(1, "candidate_ready", original.FileHash, reread.FileHash, patch.EntityId,
+        if (edit is not null) return new { schemaVersion = 1, status = "candidate_ready", sourceSnapshotId = original.FileHash,
+            candidateSnapshotId = reread.FileHash, edit.Operation, sourceUnchanged = true, difference.Changes,
+            hammer = "not_run", compile = "not_run", gameplay = "not_run" };
+        var actual = MapQueries.Entities(reread).Single(e => e.ID == patch!.EntityId);
+        return new PatchCandidate(1, "candidate_ready", original.FileHash, reread.FileHash, patch!.EntityId,
             Components((Vector3)actual["origin"]!), true, difference.Changes, "not_run", "not_run", "not_run");
     }
 }

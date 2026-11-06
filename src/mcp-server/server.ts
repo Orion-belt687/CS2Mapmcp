@@ -14,6 +14,7 @@ import { loadConfig, mapPath, project } from './config.js';
 import { query, runProcess } from './adapter.js';
 import { AppError, id, mapInput, findInput, getInput, summaryOutput, findOutput, getOutput } from './schemas.js';
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
+import { planEdit, applyEdit, editInput } from './connection-edits.js';
 import { planPatch, applyPatch } from './patches.js';
 import { writeSource } from './source-writes.js';
 import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scripts.js';
@@ -57,6 +58,10 @@ register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存
   input => planPatch(config, input), false, false);
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
+register('map_plan_edit', '预览已有按钮连接的回调参数修改。使用登记的分析配置核对两个字面量回调。', editInput,
+  input => planEdit(config, input), false, false);
+register('map_apply_edit', '复核计划并生成独立 VMAP 候选，仅改选定连接的 overrideParam。', applyInput,
+  input => applyEdit(config, input), false, true);
 register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
   input => writeSource(config, 'commit', input), false, true, true);
 register('map_restore_backup', '恢复该计划提交前的源图，先备份当前文件。只撤销对应提交；有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', restoreInput,

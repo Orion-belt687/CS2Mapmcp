@@ -147,3 +147,7 @@ source map 仅支持无 sourceRoot/sections 的普通 v3，材料必须位于项
 新增 build_start/build_status，当前 31 个工具。项目 buildTasks 固定配置 executable/args/inputs/output/artifacts，默认禁用；不接受调用者传命令。复制登记输入到 .local/p4/builds/<buildId>/work 后派发持久 worker；记录输入/配置/工具/依赖/锁文件及候选、退出码、日志和新产物哈希。支持本项目 P2-C 文本候选叠加，不写回源文件、不安装依赖、不部署、不启动游戏。相同源根/输出目标互斥；超时/输出超限仅清理自建子进程树，不能确认则 interrupted 并保留锁。
 
 TS 构建、P4-B 自制 Node 类型擦除任务和 MCP 重连/互斥/候选/失败/超时孙进程/篡改/越界验证通过；Windows 沙箱拒绝 taskkill 时保持保守中断，沙箱外验收通过。P4-A 21 次兼容调用通过。没有准备 MG_HACHIMI 锁定依赖、运行真实 Rollup 或 Valve 编译；resourcecompiler -help 仅核对本机参数。部署/游戏加载身份仍未知。接口与报告见 [P4-B 记录](docs/development/P4/P4-B受控构建实现与验证记录.md)，当前未完成事项见 [剩余清单](docs/development/planning/剩余工作与验收清单-2026-11-04.md)。P4-A/P4-B 由用户明确授权合并一次 Git 提交。
+
+## 2026-11-06：P5-A 连接参数候选
+
+新增 `map_plan_edit` / `map_apply_edit`，共 38 个工具。首版按地图快照、来源与连接 UUID 修改已有按钮到脚本的 `overrideParam`，核对两个回调的静态注册，仅交付独立候选。5 次隔离 MCP 调用验证单字段差异、旧值与快照拒绝。Hammer 另存、地图编译及按键 A/B 标记待验。接口与复验命令见 [P5-A 实施记录](docs/development/P5/P5-A连接参数候选实现记录.md)。
