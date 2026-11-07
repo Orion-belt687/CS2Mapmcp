@@ -72,7 +72,9 @@ internal static class MapPatches
         {
             using var doc = MapDocument.Read(source);
             object preview;
-            if (action == "edit-plan") preview = ScriptAssetEdits.Requested(input)
+            if (action == "edit-plan" && input.GetProperty("operation").GetProperty("type").GetString() == "create_point_entity")
+                preview = PointCreation.Plan(doc, input);
+            else if (action == "edit-plan") preview = ScriptAssetEdits.Requested(input)
                 ? ScriptAssetEdits.Resolve(doc, input).Preview : ConnectionEdits.Resolve(doc, input).Preview;
             else { Validate(doc, input, out var patchPreview); preview = patchPreview; }
             using (var output = new FileStream(baseline, FileMode.CreateNew, FileAccess.Write, FileShare.None)) output.Write(doc.Bytes);
@@ -82,6 +84,20 @@ internal static class MapPatches
         using var original = MapDocument.Read(baseline);
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
+        bool creating = action == "edit-apply" && input.GetProperty("operation").GetProperty("type").GetString() == "create_point_entity";
+        if (creating)
+        {
+            var initial = SemanticSnapshot.Capture(original.Data);
+            var plan = PointCreation.Apply(original, input);
+            var planned = SemanticSnapshot.Capture(original.Data);
+            var changes = SemanticSnapshot.Compare(initial, planned);
+            PointCreation.VerifyDifference(plan, initial, changes);
+            using var verified = SaveVerified(original, planned, source, directory);
+            JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), changes);
+            return new { schemaVersion = 3, status = "candidate_ready", sourceSnapshotId = original.FileHash,
+                candidateSnapshotId = verified.FileHash, plan.Operation, plan.Ids, plan.WorldId, plan.NodeId, plan.ReferenceId,
+                changeCount = changes.Changes.Count, sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
+        }
         object value;
         object? operation = null;
         int version = 1;
@@ -123,14 +139,8 @@ internal static class MapPatches
         var expectedPath = JsonSerializer.Serialize(new[] { "element", target.ID.ToString(), "attribute", field });
         Require(expectedDiff.Changes.Count == 1 && expectedDiff.Changes[0].Path == expectedPath,
             "UNEXPECTED_DIFF", "内存图修改超出计划字段范围。");
-        var candidate = Path.Combine(directory, "candidate.vmap");
-        original.SaveCopy(candidate);
-        using var reread = MapDocument.Read(candidate);
-        var after = SemanticSnapshot.Capture(reread.Data);
-        Require(reread.Header == original.Header && SemanticSnapshot.Compare(expected, after).Equal,
-            "UNEXPECTED_DIFF", "候选保存后出现计划外差异。");
-        Require(Hash(source) == original.FileHash, "MAP_CHANGED", "生成候选期间源图已变化。");
-        var difference = SemanticSnapshot.Compare(before, after);
+        using var reread = SaveVerified(original, expected, source, directory);
+        var difference = expectedDiff;
         JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), difference);
         if (operation is not null) return new { schemaVersion = version, status = "candidate_ready", sourceSnapshotId = original.FileHash,
             candidateSnapshotId = reread.FileHash, operation, sourceUnchanged = true, difference.Changes,
@@ -138,5 +148,20 @@ internal static class MapPatches
         var actual = MapQueries.Entities(reread).Single(e => e.ID == patch!.EntityId);
         return new PatchCandidate(1, "candidate_ready", original.FileHash, reread.FileHash, patch!.EntityId,
             Components((Vector3)actual["origin"]!), true, difference.Changes, "not_run", "not_run", "not_run");
+    }
+
+    private static MapDocument SaveVerified(MapDocument original, SemanticSnapshot expected, string source, string directory)
+    {
+        var candidate = Path.Combine(directory, "candidate.vmap");
+        original.SaveCopy(candidate);
+        var reread = MapDocument.Read(candidate);
+        try
+        {
+            Require(reread.Header == original.Header && SemanticSnapshot.Compare(expected, SemanticSnapshot.Capture(reread.Data)).Equal,
+                "UNEXPECTED_DIFF", "候选保存后出现计划外差异。");
+            Require(Hash(source) == original.FileHash, "MAP_CHANGED", "生成候选期间源图已变化。");
+            return reread;
+        }
+        catch { reread.Dispose(); throw; }
     }
 }

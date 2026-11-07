@@ -58,9 +58,9 @@ register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存
   input => planPatch(config, input), false, false);
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
-register('map_plan_edit', '预览按钮连接参数或 point_script 脚本挂载修改。set_script_asset 的 profileId 选择新脚本，返回资源哈希、入边和注册位置。', editInput,
+register('map_plan_edit', '规划修改按钮连线、替换 point_script 脚本或在 root.world 下创建具名 point_script。创建传局部 origin，脚本修改需登记 profileId。', editInput,
   input => planEdit(config, input), false, false);
-register('map_apply_edit', '复核地图与脚本证据并生成独立 VMAP 候选，按操作仅改 overrideParam 或 cs_script。', applyInput,
+register('map_apply_edit', '复核登记计划并生成独立 VMAP 候选，支持连接参数、脚本挂载和 point_script 创建。', applyInput,
   input => applyEdit(config, input), false, true);
 register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
   input => writeSource(config, 'commit', input), false, true, true);

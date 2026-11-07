@@ -1,0 +1,164 @@
+using System.Globalization;
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Datamodel;
+
+namespace Cs2MapAdapter;
+
+internal sealed record PointOperation(string Type, string ClassName, string TargetName, string CoordinateSpace, float[] Origin);
+internal sealed record PointIds(Guid Entity, Guid Properties, Guid Plugs, Guid Pin)
+{
+    internal Guid[] All() => [Entity, Properties, Plugs, Pin];
+}
+internal sealed record PointPlan(int SchemaVersion, string SnapshotId, PointOperation Operation, Guid WorldId,
+    PointIds Ids, int NodeId, string ReferenceId, int RandomSeed);
+
+internal static class PointCreation
+{
+    private static void Require(bool condition, string code, string message)
+    {
+        if (!condition) throw new QueryException(code, message);
+    }
+
+    private static (PointOperation Operation, Element World) Context(MapDocument doc, JsonElement input)
+    {
+        ConnectionEdits.ValidateDocument(doc, input);
+        var op = input.GetProperty("operation").Deserialize<PointOperation>(JsonFiles.Options);
+        if (op is not { Type: "create_point_entity", ClassName: "point_script", CoordinateSpace: "local", Origin.Length: 3,
+                TargetName.Length: > 0 and <= 128 } || !op.Origin.All(float.IsFinite)
+            || !Regex.IsMatch(op.TargetName, @"\A[A-Za-z0-9_-]+\z"))
+            throw new QueryException("INVALID_ARGUMENT", "须提供 point_script、唯一普通名称和三个有限的局部坐标。");
+        var root = doc.Data.Root;
+        if (root is not { Stub: false, ClassName: "CMapRootElement" } || !root.TryGetValue("world", out var w)
+            || w is not Element { Stub: false, ClassName: "CMapWorld" } world
+            || !world.TryGetValue("children", out var children) || children is not ElementArray)
+            throw new QueryException("HIERARCHY_NOT_SUPPORTED", "需要实际 root.world 的 children 元素数组。");
+        foreach (var e in MapQueries.Entities(doc))
+        {
+            var p = MapQueries.Properties(e);
+            if (p is { Stub: false } && p.TryGetValue("targetname", out var n)
+                && string.Equals(n as string, op.TargetName, StringComparison.OrdinalIgnoreCase))
+                throw new QueryException("NAME_CONFLICT", "目标名称已被地图实体使用。");
+        }
+        return (op, world);
+    }
+
+    private static int NextNodeId(MapDocument doc)
+    {
+        var max = 0;
+        foreach (var e in doc.Data.AllElements.Where(e => !e.Stub))
+        {
+            if (e.TryGetValue("nodeID", out var n))
+            {
+                if (n is not int id) throw new QueryException("NODE_ID_UNSUPPORTED", "已有 nodeID 类型未知。");
+                max = Math.Max(max, id);
+            }
+            if (e.ClassName == "CDmeNodeInstanceData" && int.TryParse(e.Name, out int indexed)) max = Math.Max(max, indexed);
+        }
+        Require(max < int.MaxValue, "ID_EXHAUSTED", "没有可分配的 nodeID。");
+        return max + 1;
+    }
+
+    private static HashSet<ulong> ReservedReferences(MapDocument doc)
+    {
+        var reserved = new HashSet<ulong> { 0 };
+        void Collect(AttributeList attrs)
+        {
+            foreach (var a in attrs)
+                if (a.Value is ulong n) reserved.Add(n);
+                else if (a.Value is IEnumerable<ulong> values) reserved.UnionWith(values);
+        }
+        Collect(doc.Data.PrefixAttributes);
+        foreach (var e in doc.Data.AllElements.Where(e => !e.Stub)) Collect(e);
+        return reserved;
+    }
+
+    internal static PointPlan Plan(MapDocument doc, JsonElement input)
+    {
+        var (op, world) = Context(doc, input);
+        var used = doc.Data.AllElements.Select(e => e.ID).ToHashSet();
+        used.Add(doc.Data.PrefixElementId);
+        Guid Fresh() { Guid id; do id = Guid.NewGuid(); while (!used.Add(id)); return id; }
+        var refs = ReservedReferences(doc);
+        ulong reference;
+        do reference = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8)); while (refs.Contains(reference));
+        return new(3, doc.FileHash, op, world.ID, new(Fresh(), Fresh(), Fresh(), Fresh()), NextNodeId(doc),
+            reference.ToString(CultureInfo.InvariantCulture), RandomNumberGenerator.GetInt32(int.MaxValue));
+    }
+
+    internal static PointPlan Apply(MapDocument doc, JsonElement input)
+    {
+        var (op, world) = Context(doc, input);
+        var plan = input.Deserialize<PointPlan>(JsonFiles.Options) ?? throw new QueryException("PLAN_INVALID", "缺少创建计划。");
+        Require(plan.SchemaVersion == 3 && plan.WorldId == world.ID && plan.NodeId == NextNodeId(doc)
+            && plan.Ids is not null && plan.RandomSeed >= 0, "PLAN_INVALID", "计划与 world 或 nodeID 分配不符。");
+        var ids = plan.Ids!.All().ToHashSet();
+        Require(ids.Count == 4 && !ids.Contains(Guid.Empty) && !ids.Contains(doc.Data.PrefixElementId)
+            && !doc.Data.AllElements.Any(e => ids.Contains(e.ID)), "ID_CONFLICT", "新 UUID 与已有元素冲突。");
+        Require(ulong.TryParse(plan.ReferenceId, NumberStyles.None, CultureInfo.InvariantCulture, out var reference)
+            && !ReservedReferences(doc).Contains(reference), "ID_CONFLICT", "新 referenceID 无效或冲突。");
+
+        // Field types and defaults from mcp_lab's Hammer-created lab_script.
+        Element Make(Guid id, string cls, string name = "") => new(doc.Data, name, id, cls);
+        var props = Make(plan.Ids.Properties, "EditGameClassProps");
+        props["classname"] = op.ClassName;
+        props["targetname"] = op.TargetName;
+        props["cs_script"] = "";
+        var plugs = Make(plan.Ids.Plugs, "DmePlugList");
+        plugs["names"] = new StringArray();
+        plugs["dataTypes"] = new IntArray();
+        plugs["plugTypes"] = new IntArray();
+        plugs["descriptions"] = new StringArray();
+        var pin = Make(plan.Ids.Pin, "DmElement", "transformPin");
+        pin["referenceName"] = "";
+        pin["targetReferenceID"] = 0UL;
+        pin["offsetOrigin"] = Vector3.Zero;
+        pin["offsetAngles"] = new QAngle();
+        pin["pinAngles"] = true;
+        pin["twoWay"] = false;
+        var e = Make(plan.Ids.Entity, "CMapEntity");
+        e["nodeID"] = plan.NodeId;
+        e["referenceID"] = reference;
+        e["children"] = new ElementArray();
+        e["variableTargetKeys"] = new StringArray();
+        e["variableNames"] = new StringArray();
+        e["relayPlugData"] = plugs;
+        e["connectionsData"] = new ElementArray();
+        e["entity_properties"] = props;
+        e["hitNormal"] = Vector3.UnitZ;
+        e["isProceduralEntity"] = false;
+        e["origin"] = new Vector3(op.Origin[0], op.Origin[1], op.Origin[2]);
+        e["angles"] = new QAngle();
+        e["scales"] = Vector3.One;
+        e["transformLocked"] = false;
+        e["transformPin"] = pin;
+        e["force_hidden"] = false;
+        e["editorOnly"] = false;
+        e["customVisGroup"] = "";
+        e["randomSeed"] = plan.RandomSeed;
+        world.GetArray<Element>("children")!.Add(e);
+        return plan;
+    }
+
+    internal static void VerifyDifference(PointPlan plan, SemanticSnapshot before, SemanticDifference difference)
+    {
+        var ids = plan.Ids.All().Select(id => id.ToString()).ToHashSet();
+        var worldPath = JsonSerializer.Serialize(new[] { "element", plan.WorldId.ToString(), "attribute", "children" });
+        var oldArray = System.Text.Json.Nodes.JsonNode.Parse(before.Fields[worldPath])!;
+        var expectedChild = new System.Text.Json.Nodes.JsonObject { ["type"] = typeof(Element).FullName, ["value"] = plan.Ids.Entity.ToString() };
+        oldArray["value"]!.AsArray().Add(expectedChild);
+        var added = new HashSet<string>();
+        bool appended = false;
+        foreach (var change in difference.Changes)
+        {
+            if (change.Path == worldPath && change.After == oldArray.ToJsonString()) { appended = true; continue; }
+            var parts = JsonSerializer.Deserialize<string[]>(change.Path)!;
+            Require(parts.Length >= 3 && parts[0] == "element" && ids.Contains(parts[1])
+                && change.Before is null && change.After is not null, "UNEXPECTED_DIFF", "创建改变了计划外的元素或字段。");
+            added.Add(parts[1]);
+        }
+        Require(appended && added.SetEquals(ids), "UNEXPECTED_DIFF", "新增元素或 world 子级顺序不符。");
+    }
+}
