@@ -23,7 +23,10 @@ const strictFlags = 'strict noImplicitAny strictNullChecks strictFunctionTypes s
 function rawOptions(host: ProjectFS, file: string, stack: string[] = []): Record<string, any> {
   if (stack.includes(key(file))) throw new AppError('SCRIPT_CONFIG_INVALID', `配置继承循环：${file}`);
   if (stack.length >= 8) throw new AppError('SCRIPT_CONFIG_UNSUPPORTED', '配置继承超过 8 层。');
-  const raw = parseJsonc(host.capture(file), file);
+  const configText = host.capture(file);
+  const raw = parseJsonc(configText, file);
+  // parseConfigFile also needs these explicitly captured configs when they live inside sourceRoot.
+  host.virtual.set(key(file), configText);
   for (const field of Object.keys(raw)) if (!['compilerOptions', 'extends', 'files', 'include', 'exclude', '$schema', 'compileOnSave'].includes(field))
     throw new AppError('SCRIPT_CONFIG_UNSUPPORTED', `不支持的配置字段 ${field}：${file}`);
   for (const field of ['files', 'include', 'exclude']) if (raw[field] !== undefined && (!Array.isArray(raw[field]) || raw[field].some((s: unknown) => typeof s !== 'string')))
