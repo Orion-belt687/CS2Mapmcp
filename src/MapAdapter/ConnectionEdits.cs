@@ -21,12 +21,20 @@ internal static class ConnectionEdits
         _ => 0
     });
 
-    internal static (Element Connection, ConnectionEditPreview Preview) Resolve(MapDocument doc, JsonElement input)
+    internal static bool HasSingleReference(MapDocument doc, Guid id) =>
+        References(doc.Data.PrefixAttributes, id) + doc.Data.AllElements.Where(e => !e.Stub).Sum(e => References(e, id)) == 1;
+
+    internal static void ValidateDocument(MapDocument doc, JsonElement input)
     {
         if (input.GetProperty("snapshotId").GetString() != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化。");
         if (!doc.Header.CanWrite) throw new QueryException("FORMAT_NOT_WRITABLE", "仅支持 binary 9 / vmap 40。");
         try { MapDocument.ValidateGraphForSave(doc.Data); }
         catch (NotSupportedException e) { throw new QueryException("GRAPH_NOT_WRITABLE", e.Message); }
+    }
+
+    internal static (Element Connection, ConnectionEditPreview Preview) Resolve(MapDocument doc, JsonElement input)
+    {
+        ValidateDocument(doc, input);
         var op = input.GetProperty("operation").Deserialize<ConnectionOperation>(JsonFiles.Options);
         if (op is not { Type: "update_connection", OldParam.Length: > 0 and <= 256, NewParam.Length: > 0 and <= 256 })
             throw new QueryException("INVALID_ARGUMENT", "仅支持替换已有脚本输入名。");
@@ -39,7 +47,7 @@ internal static class ConnectionEdits
         var c = links.FirstOrDefault(e => e.ID == op.ConnectionId);
         if (c is null || c.Stub || c.ClassName != "DmeConnectionData")
             throw new QueryException("CONNECTION_NOT_FOUND", "该按钮没有指定的保存连接。");
-        if (References(doc.Data.PrefixAttributes, c.ID) + doc.Data.AllElements.Where(e => !e.Stub).Sum(e => References(e, c.ID)) != 1)
+        if (!HasSingleReference(doc, c.ID))
             throw new QueryException("SHARED_CONNECTION", "连接元素有多个引用。");
         var target = Text(c, "targetName");
         if (Text(c, "outputName") != "OnPressed" || Text(c, "inputName") != "RunScriptInput"

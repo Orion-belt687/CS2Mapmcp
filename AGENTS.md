@@ -151,3 +151,7 @@ TS 构建、P4-B 自制 Node 类型擦除任务和 MCP 重连/互斥/候选/失�
 ## 2026-11-06：P5-A 连接参数候选
 
 新增 `map_plan_edit` / `map_apply_edit`，共 38 个工具。首版按地图快照、来源与连接 UUID 修改已有按钮到脚本的 `overrideParam`，核对两个回调的静态注册，仅交付独立候选。5 次隔离 MCP 调用验证单字段差异、旧值与快照拒绝。Hammer 另存、地图编译及按键 A/B 标记待验。接口与复验命令见 [P5-A 实施记录](docs/development/P5/P5-A连接参数候选实现记录.md)。
+
+## 2026-11-06：P5-B 脚本挂载候选
+
+`map_plan_edit` / `map_apply_edit` 支持 `set_script_asset`，沿用现有 38 个工具。mcp_lab 已登记原脚本 lab_io 和带独立日志标记的 lab_io_alt，6 次定向 SDK 调用通过，重读候选仅改 `cs_script`；Hammer 另存与新标记待验。接口、资源配置及验收入口见 [P5-B 实现记录](docs/development/P5/P5-B更换实体脚本实现记录.md)。

@@ -72,7 +72,8 @@ internal static class MapPatches
         {
             using var doc = MapDocument.Read(source);
             object preview;
-            if (action == "edit-plan") preview = ConnectionEdits.Resolve(doc, input).Preview;
+            if (action == "edit-plan") preview = ScriptAssetEdits.Requested(input)
+                ? ScriptAssetEdits.Resolve(doc, input).Preview : ConnectionEdits.Resolve(doc, input).Preview;
             else { Validate(doc, input, out var patchPreview); preview = patchPreview; }
             using (var output = new FileStream(baseline, FileMode.CreateNew, FileAccess.Write, FileShare.None)) output.Write(doc.Bytes);
             Require(Hash(source) == doc.FileHash, "MAP_CHANGED", "生成计划期间源图已变化。");
@@ -82,13 +83,28 @@ internal static class MapPatches
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
         object value;
-        ConnectionEditPreview? edit = null;
+        object? operation = null;
+        int version = 1;
         PatchPreview? patch = null;
         Element target;
         string field;
-        if (action == "edit-apply")
+        if (action == "edit-apply" && ScriptAssetEdits.Requested(input))
         {
-            (target, edit) = ConnectionEdits.Resolve(original, input);
+            var resolved = ScriptAssetEdits.Resolve(original, input);
+            var edit = resolved.Preview;
+            Require(edit == input.Deserialize<ScriptAssetPreview>(JsonFiles.Options), "PLAN_INVALID", "脚本挂载与计划不符。");
+            target = resolved.Properties;
+            field = "cs_script";
+            value = edit.Operation.NewAsset;
+            operation = edit.Operation;
+            version = edit.SchemaVersion;
+        }
+        else if (action == "edit-apply")
+        {
+            var resolved = ConnectionEdits.Resolve(original, input);
+            target = resolved.Connection;
+            var edit = resolved.Preview;
+            operation = edit.Operation;
             field = "overrideParam";
             Require(edit == input.Deserialize<ConnectionEditPreview>(JsonFiles.Options), "PLAN_INVALID", "基准连线与计划不符。");
             value = edit.Operation.NewParam;
@@ -116,8 +132,8 @@ internal static class MapPatches
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "生成候选期间源图已变化。");
         var difference = SemanticSnapshot.Compare(before, after);
         JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), difference);
-        if (edit is not null) return new { schemaVersion = 1, status = "candidate_ready", sourceSnapshotId = original.FileHash,
-            candidateSnapshotId = reread.FileHash, edit.Operation, sourceUnchanged = true, difference.Changes,
+        if (operation is not null) return new { schemaVersion = version, status = "candidate_ready", sourceSnapshotId = original.FileHash,
+            candidateSnapshotId = reread.FileHash, operation, sourceUnchanged = true, difference.Changes,
             hammer = "not_run", compile = "not_run", gameplay = "not_run" };
         var actual = MapQueries.Entities(reread).Single(e => e.ID == patch!.EntityId);
         return new PatchCandidate(1, "candidate_ready", original.FileHash, reread.FileHash, patch!.EntityId,

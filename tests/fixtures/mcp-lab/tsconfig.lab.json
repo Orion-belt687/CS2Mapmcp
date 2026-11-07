@@ -1,4 +1,4 @@
 {
   "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "allowJs": true, "checkJs": true, "noEmit": true },
-  "files": ["lab_io.js"]
+  "files": ["lab_io.js", "lab_io_alt.js"]
 }

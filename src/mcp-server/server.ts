@@ -45,7 +45,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
     debug: await discoverDebug(config, projectId),
     buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, enabled: t.enabled })),
     logProfiles: p.logProfiles.map(x => ({ profileId: x.profileId, analysisProfileId: x.analysisProfileId, phases: x.phases.map(v => ({ phaseId: v.phaseId })), bundles: x.bundles.map(v => ({ bundleId: v.bundleId })) })),
-    analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
+    analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, scriptEntityName: x.scriptEntityName, scriptAsset: x.scriptAsset, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
     scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read', 'api_diff'] : [],
     scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
 });
@@ -58,9 +58,9 @@ register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存
   input => planPatch(config, input), false, false);
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
-register('map_plan_edit', '预览已有按钮连接的回调参数修改。使用登记的分析配置核对两个字面量回调。', editInput,
+register('map_plan_edit', '预览按钮连接参数或 point_script 脚本挂载修改。set_script_asset 的 profileId 选择新脚本，返回资源哈希、入边和注册位置。', editInput,
   input => planEdit(config, input), false, false);
-register('map_apply_edit', '复核计划并生成独立 VMAP 候选，仅改选定连接的 overrideParam。', applyInput,
+register('map_apply_edit', '复核地图与脚本证据并生成独立 VMAP 候选，按操作仅改 overrideParam 或 cs_script。', applyInput,
   input => applyEdit(config, input), false, true);
 register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
   input => writeSource(config, 'commit', input), false, true, true);

@@ -7,22 +7,29 @@ import { Config, mapPath, project } from './config.js';
 import { hashFile, noLinks, patchRoot } from './patches.js';
 import { AppError, applyInput, candidateOutput, guid, id, mapInput, snapshot } from './schemas.js';
 import { analyzeBindingSources } from './script-projects.js';
+import { assetEvidence, assetOperation, assetPreview, inspectScriptChange } from './script-asset-edits.js';
 import { digest } from './script-project-fs.js';
 
 const root = path.join(patchRoot, 'edits');
 const param = z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/);
 const operation = z.object({ type: z.literal('update_connection'), sourceEntityId: guid, connectionId: guid,
   oldParam: param, newParam: param }).strict();
-export const editInput = mapInput.extend({ snapshotId: snapshot, profileId: id, operation });
+export const editInput = mapInput.extend({ snapshotId: snapshot, profileId: id,
+  operation: z.discriminatedUnion('type', [operation, assetOperation]) });
 const preview = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, operation, sourceName: z.string().nullable(),
   output: z.literal('OnPressed'), targetEntityId: guid, targetName: z.string(), scriptAsset: z.string(), input: z.literal('RunScriptInput') });
 const location = z.object({ file: z.string(), line: z.number().int().positive(), column: z.number().int().positive() });
-const planRecord = preview.extend({ planId: z.string().uuid(), projectId: id, mapId: id, profileId: id, sourcePath: z.string(),
+const planIdentity = { planId: z.string().uuid(), projectId: id, mapId: id, profileId: id, sourcePath: z.string() };
+const connectionPlan = preview.extend({ ...planIdentity,
   scriptInputSnapshotId: snapshot, oldRegistration: location, newRegistration: location }).strict();
-const candidate = candidateOutput.omit({ origin: true, entityId: true }).extend({ operation });
-const reportRecord = candidate.extend({ planHash: snapshot, planId: z.string().uuid(), candidatePath: z.string() }).strict();
+const assetPlan = assetPreview.extend({ ...planIdentity, assets: assetEvidence }).strict();
+const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan]);
+const resultBase = candidateOutput.omit({ origin: true, entityId: true });
+const candidate = z.discriminatedUnion('schemaVersion', [resultBase.extend({ operation }),
+  resultBase.extend({ schemaVersion: z.literal(2), operation: assetOperation })]);
+const reportRecord = z.intersection(candidate, z.object({ planHash: snapshot, planId: z.string().uuid(), candidatePath: z.string() }));
 
-async function registrationEvidence(config: Config, input: z.infer<typeof editInput>, target: z.infer<typeof preview>) {
+async function registrationEvidence(config: Config, input: { projectId: string; profileId: string; mapId: string }, target: z.infer<typeof preview>) {
   const profile = project(config, input.projectId).analysisProfiles.find(p => p.profileId === input.profileId);
   if (!profile || profile.mapId !== input.mapId || profile.scriptEntityName !== target.targetName || profile.scriptAsset !== target.scriptAsset)
     throw new AppError('SCRIPT_MAPPING_MISMATCH', '分析配置与地图、目标名称或 cs_script 不符。');
@@ -34,7 +41,7 @@ async function registrationEvidence(config: Config, input: z.infer<typeof editIn
     if (matches.length !== 1) throw new AppError('SCRIPT_REGISTRATION_UNRESOLVED', '回调 ' + name + ' 缺少唯一的直接字面量注册。');
     return location.parse(matches[0].evidence);
   }
-  return { scriptInputSnapshotId: report.inputSnapshotId, oldRegistration: unique(input.operation.oldParam), newRegistration: unique(input.operation.newParam) };
+  return { scriptInputSnapshotId: report.inputSnapshotId, oldRegistration: unique(target.operation.oldParam), newRegistration: unique(target.operation.newParam) };
 }
 
 function invoke(action: 'edit-plan' | 'edit-apply', source: string, directory: string, input: unknown) {
@@ -46,12 +53,21 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   await noLinks(directory);
   await mkdir(root, { recursive: true });
   await mkdir(directory);
-  const edit = preview.parse(await invoke('edit-plan', sourcePath, directory, input));
-  const evidence = await registrationEvidence(config, input, edit);
-  const plan = planRecord.parse({ ...input, ...edit, ...evidence, sourcePath, planId });
+  const raw = await invoke('edit-plan', sourcePath, directory, input);
+  const identity = { projectId: input.projectId, mapId: input.mapId, profileId: input.profileId, sourcePath, planId };
+  let plan: z.infer<typeof planRecord>;
+  if (input.operation.type === 'set_script_asset') {
+    const edit = assetPreview.parse(raw);
+    const assets = await inspectScriptChange(config, input, edit, path.join(directory, 'baseline.vmap'));
+    plan = assetPlan.parse({ ...edit, ...identity, assets });
+  } else {
+    const edit = preview.parse(raw);
+    const evidence = await registrationEvidence(config, input, edit);
+    plan = connectionPlan.parse({ ...edit, ...identity, ...evidence });
+  }
   await writeFile(path.join(directory, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   const { sourcePath: _, ...visible } = plan;
-  return { ...visible, status: 'planned', allowedField: 'overrideParam' };
+  return { ...visible, status: 'planned', allowedField: plan.schemaVersion === 2 ? 'cs_script' : 'overrideParam' };
 }
 
 async function readOptional(file: string) {
@@ -79,13 +95,21 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
     if (await hashFile(candidatePath) !== report.candidateSnapshotId) throw new AppError('CANDIDATE_CHANGED', '候选内容已变化。');
     return report;
   }
-  const evidence = await registrationEvidence(config, plan, plan);
-  if (evidence.scriptInputSnapshotId !== plan.scriptInputSnapshotId)
-    throw new AppError('SCRIPT_CHANGED', '登记源码快照已变化，请重新生成计划。');
+  if (plan.schemaVersion === 2) {
+    const evidence = await inspectScriptChange(config, plan, plan, source);
+    if (JSON.stringify(evidence) !== JSON.stringify(plan.assets))
+      throw new AppError('SCRIPT_CHANGED', '脚本资源、产物或源码注册与计划不符。');
+  } else {
+    const evidence = await registrationEvidence(config, plan, plan);
+    if (evidence.scriptInputSnapshotId !== plan.scriptInputSnapshotId)
+      throw new AppError('SCRIPT_CHANGED', '登记源码快照已变化，请重新生成计划。');
+  }
   // Exclusive claim stays on disk. A crash never causes a partial candidate to be reused.
   try { await mkdir(path.join(directory, 'apply.lock')); }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError('PLAN_BUSY', '计划正在生成候选或已中断。请稍后重试或重新生成计划。'); throw e; }
   const result = candidate.parse(await invoke('edit-apply', source, directory, plan));
+  if (result.schemaVersion !== plan.schemaVersion || JSON.stringify(result.operation) !== JSON.stringify(plan.operation))
+    throw new AppError('PLAN_INVALID', '候选操作与计划不符。');
   const report = reportRecord.parse({ ...result, planId: plan.planId, planHash, candidatePath });
   const temporary = path.join(directory, 'report.tmp');
   await writeFile(temporary, JSON.stringify(report, null, 2), { flag: 'wx' });
