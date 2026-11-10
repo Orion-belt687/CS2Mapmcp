@@ -59,7 +59,7 @@ register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存
   input => planPatch(config, input), false, false);
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
-register('map_entity_catalog', '列出已实现创建的实体类、必需及可修改字段，可按 className 筛选。', catalogInput, entityCatalog);
+register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
 register('map_plan_edit', '规划创建点实体或按 UUID 修改 CT/T 出生点、世界文字，也支持按钮连接和脚本挂载。map_entity_catalog 列出实体字段。', editInput,
   input => planEdit(config, input), false, false);
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,

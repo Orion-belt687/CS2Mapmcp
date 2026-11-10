@@ -8,6 +8,7 @@ import { scriptProjectConfig } from './script-project-schemas.js';
 import { textFileConfig } from './text-schemas.js';
 import { logProfile, validateLogProfiles } from './log-profile-schemas.js';
 import { buildTask } from './build-schemas.js';
+import { modelRegistration } from './model-schemas.js';
 
 export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
@@ -15,6 +16,7 @@ const scripts = z.object({ apiDirectory: absolute,
   files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()), projects: z.array(scriptProjectConfig).default([]) }).strict();
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
   rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
+  modelAssets: z.array(modelRegistration).max(256).optional(),
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
   logProfiles: z.array(logProfile).max(16).default([]),
   buildTasks: z.array(buildTask).max(32).default([]),
@@ -28,6 +30,10 @@ function expandConfigPaths(raw: any) {
   });
   for (const p of Array.isArray(raw?.projects) ? raw.projects : []) {
     if (typeof p.rootPath === 'string') p.rootPath = expand(p.rootPath);
+    for (const m of p.modelAssets ?? []) {
+      if (typeof m.source?.directory === 'string') m.source.directory = expand(m.source.directory);
+      if (typeof m.source?.gameAddonRoot === 'string') m.source.gameAddonRoot = expand(m.source.gameAddonRoot);
+    }
     if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
     for (const task of Array.isArray(p.buildTasks) ? p.buildTasks : []) {
       if (typeof task.executable === 'string') task.executable = expand(task.executable);
@@ -43,6 +49,8 @@ export async function loadConfig(): Promise<Config> {
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))
     throw new AppError('CONFIG_INVALID', '脚本 ID 重复。');
   for (const p of config.projects) {
+    if (p.modelAssets && new Set(p.modelAssets.map(m => m.model)).size !== p.modelAssets.length)
+      throw new AppError('CONFIG_INVALID', '模型资源登记重复。');
     if (new Set(p.buildTasks.map(v => v.taskId)).size !== p.buildTasks.length)
       throw new AppError('CONFIG_INVALID', '构建 taskId 重复。');
     validateLogProfiles(p.logProfiles);

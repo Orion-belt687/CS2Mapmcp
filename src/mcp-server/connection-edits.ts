@@ -9,7 +9,8 @@ import { AppError, applyInput, candidateOutput, guid, id, mapInput, patchVector,
 import { analyzeBindingSources } from './script-projects.js';
 import { assetEvidence, assetOperation, assetPreview, inspectScriptChange } from './script-asset-edits.js';
 import { digest } from './script-project-fs.js';
-import { createEntity, updateEntity } from './point-entities.js';
+import { createEntity, placeModel, updateEntity } from './point-entities.js';
+import { modelHash } from './model-assets.js';
 
 const root = path.join(patchRoot, 'edits');
 const param = z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/);
@@ -23,11 +24,13 @@ const pointFields = { schemaVersion: z.literal(3), operation: pointOperation, id
 const pointPreview = z.object({ ...pointFields, snapshotId: snapshot, randomSeed: z.number().int().nonnegative() });
 const createFields = { ...pointFields, schemaVersion: z.literal(4), operation: createEntity };
 const createPreview = pointPreview.extend(createFields);
+const propFields = { ...pointFields, schemaVersion: z.literal(6), operation: placeModel };
+const propPreview = pointPreview.extend(propFields);
 const updateFields = { schemaVersion: z.literal(5), operation: updateEntity,
   changes: z.array(candidateOutput.shape.changes.element).min(1) };
 const updatePreview = z.object({ ...updateFields, snapshotId: snapshot });
 export const editInput = mapInput.extend({ snapshotId: snapshot, profileId: id.optional(),
-  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity]) });
+  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel]) });
 const preview = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, operation, sourceName: z.string().nullable(),
   output: z.literal('OnPressed'), targetEntityId: guid, targetName: z.string(), scriptAsset: z.string(), input: z.literal('RunScriptInput') });
 const location = z.object({ file: z.string(), line: z.number().int().positive(), column: z.number().int().positive() });
@@ -39,13 +42,15 @@ const pointIdentity = { ...mapInput.shape, planId: planIdentity.planId, sourcePa
 const pointPlan = pointPreview.extend(pointIdentity).strict();
 const createPlan = createPreview.extend(pointIdentity).strict();
 const updatePlan = updatePreview.extend(pointIdentity).strict();
-const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan, pointPlan, createPlan, updatePlan]);
+const propPlan = propPreview.extend({ ...pointIdentity, modelSha256: snapshot }).strict();
+const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan, pointPlan, createPlan, updatePlan, propPlan]);
 const resultBase = candidateOutput.omit({ origin: true, entityId: true });
 const candidate = z.discriminatedUnion('schemaVersion', [resultBase.extend({ operation }),
   resultBase.extend({ schemaVersion: z.literal(2), operation: assetOperation }),
   resultBase.omit({ changes: true }).extend({ ...pointFields, changeCount: z.number().int().positive() }),
   resultBase.omit({ changes: true }).extend({ ...createFields, changeCount: z.number().int().positive() }),
-  resultBase.extend(updateFields)]);
+  resultBase.extend(updateFields),
+  resultBase.omit({ changes: true }).extend({ ...propFields, changeCount: z.number().int().positive() })]);
 const reportRecord = z.intersection(candidate, z.object({ planHash: snapshot, planId: z.string().uuid(), candidatePath: z.string() }));
 
 async function registrationEvidence(config: Config, input: { projectId: string; profileId: string; mapId: string }, target: z.infer<typeof preview>) {
@@ -79,6 +84,10 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   let plan: z.infer<typeof planRecord>;
   if (input.operation.type === 'create_point_entity') {
     plan = pointPlan.parse({ ...pointPreview.parse(raw), ...identity });
+  } else if (input.operation.type === 'create_entity' && 'model' in input.operation) {
+    const edit = propPreview.parse(raw);
+    const modelSha256 = await modelHash(config, input.projectId, edit.operation.className, edit.operation.model);
+    plan = propPlan.parse({ ...edit, ...identity, modelSha256 });
   } else if (input.operation.type === 'create_entity') {
     plan = createPlan.parse({ ...createPreview.parse(raw), ...identity });
   } else if (input.operation.type === 'update_entity') {
@@ -97,7 +106,7 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   }
   await writeFile(path.join(directory, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   const { sourcePath: _, ...visible } = plan;
-  if (plan.schemaVersion === 3 || plan.schemaVersion === 4) return { ...visible, status: 'planned', parentArray: 'root.world.children' };
+  if ('worldId' in plan) return { ...visible, status: 'planned', parentArray: 'root.world.children' };
   if (plan.schemaVersion === 5) return { ...visible, status: 'planned' };
   return { ...visible, status: 'planned', allowedField: plan.schemaVersion === 2 ? 'cs_script' : 'overrideParam' };
 }
@@ -117,6 +126,8 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   if (plan.projectId !== input.projectId || plan.mapId !== input.mapId || plan.planId !== input.planId || plan.sourcePath !== source)
     throw new AppError('PLAN_INVALID', '计划与项目、地图或源路径不匹配。');
   if (await hashFile(source) !== plan.snapshotId) throw new AppError('MAP_CHANGED', '源图已变化，请重新生成计划。');
+  if (plan.schemaVersion === 6 && await modelHash(config, input.projectId, plan.operation.className, plan.operation.model) !== plan.modelSha256)
+    throw new AppError('MODEL_CHANGED', '登记模型内容已变化，请重新生成计划。');
   const previous = await readOptional(reportPath);
   if (previous !== null) {
     const report = reportRecord.parse(JSON.parse(previous));
@@ -124,7 +135,7 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
     if (report.planHash !== planHash || report.planId !== plan.planId || report.candidatePath !== candidatePath
         || report.sourceSnapshotId !== plan.snapshotId || JSON.stringify(report.operation) !== JSON.stringify(plan.operation))
       throw new AppError('PLAN_INVALID', '候选报告与计划不符。');
-    if ((plan.schemaVersion === 3 || plan.schemaVersion === 4) && (report.schemaVersion !== plan.schemaVersion || JSON.stringify(report.ids) !== JSON.stringify(plan.ids)
+    if ('worldId' in plan && (report.schemaVersion !== plan.schemaVersion || JSON.stringify(report.ids) !== JSON.stringify(plan.ids)
         || report.worldId !== plan.worldId || report.nodeId !== plan.nodeId || report.referenceId !== plan.referenceId))
       throw new AppError('PLAN_INVALID', '新增实体身份与报告不符。');
     if (plan.schemaVersion === 5 && (report.schemaVersion !== 5 || JSON.stringify(report.changes) !== JSON.stringify(plan.changes)))

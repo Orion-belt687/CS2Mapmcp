@@ -49,12 +49,16 @@ internal static class PointCreation
             if (op.TryGetProperty("angles", out var angles)) PointFields.Angles(angles);
         }
         var world = World(doc);
+        bool shared = op.TryGetProperty("allowSharedName", out var flag);
+        Require(!shared || cls == "prop_physics_multiplayer" && named && flag.ValueKind == JsonValueKind.True,
+            "INVALID_ARGUMENT", "同名组仅支持具名物理道具。");
         if (!named) return (op, world);
         foreach (var e in MapQueries.Entities(doc))
         {
             var p = MapQueries.Properties(e);
             if (p is { Stub: false } && p.TryGetValue("targetname", out var n)
-                && string.Equals(n as string, target, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(n as string, target, StringComparison.OrdinalIgnoreCase)
+                && !(shared && p.TryGetValue("classname", out var oldClass) && Equals(oldClass, cls)))
                 throw new QueryException("NAME_CONFLICT", "目标名称已被地图实体使用。");
         }
         return (op, world);
@@ -103,7 +107,8 @@ internal static class PointCreation
             reference.ToString(CultureInfo.InvariantCulture), RandomNumberGenerator.GetInt32(int.MaxValue));
     }
 
-    private static int Version(JsonElement op) => op.GetProperty("type").GetString() == "create_point_entity" ? 3 : 4;
+    private static int Version(JsonElement op) => op.GetProperty("type").GetString() == "create_point_entity" ? 3
+        : PointFields.IsProp(op.GetProperty("className").GetString()) ? 6 : 4;
 
     internal static PointPlan Apply(MapDocument doc, JsonElement input)
     {
@@ -122,7 +127,7 @@ internal static class PointCreation
         var props = Make(plan.Ids.Properties, "EditGameClassProps");
         var cls = op.GetProperty("className").GetString()!;
         props["classname"] = cls;
-        props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
+        if (cls != "prop_static") props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
         if (cls == "point_script") props["cs_script"] = "";
         else foreach (var (key, value) in PointFields.Properties(op, cls, true)) props[key] = value;
         var plugs = Make(plan.Ids.Plugs, "DmePlugList");

@@ -9,6 +9,7 @@ internal static class PointFields
 {
     internal const string WorldText = "point_worldtext";
     internal static bool IsSpawn(string? cls) => cls is "info_player_counterterrorist" or "info_player_terrorist";
+    internal static bool IsProp(string? cls) => cls is "prop_static" or "prop_dynamic" or "prop_physics_multiplayer";
     private static QueryException Invalid(string field) => new("INVALID_ARGUMENT", $"无效的点实体字段：{field}。");
 
     internal static Vector3 Vector(JsonElement value)
@@ -28,6 +29,18 @@ internal static class PointFields
     // Game class properties are strings, including fields presented as numbers in Hammer.
     internal static Dictionary<string, string> Properties(JsonElement op, string cls, bool creating)
     {
+        if (creating && IsProp(cls))
+        {
+            if (!op.TryGetProperty("model", out var resource) || resource.GetString() is not { Length: <= 256 } model
+                || !System.Text.RegularExpressions.Regex.IsMatch(model, @"\Amodels/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.vmdl\z"))
+                throw Invalid("model");
+            if (cls == "prop_static" && op.TryGetProperty("targetName", out _)) throw Invalid("targetName");
+            var props = new Dictionary<string, string> { ["model"] = model, ["skin"] = "default" };
+            if (cls != "prop_physics_multiplayer") props["solid"] = "6";
+            if (cls != "prop_static") props["spawnflags"] = "0";
+            if (cls == "prop_physics_multiplayer") props["physicsmode"] = "0";
+            return props;
+        }
         var fields = new Dictionary<string, string>();
         bool spawn = IsSpawn(cls);
         if (!spawn && cls != WorldText) throw Invalid("className");
