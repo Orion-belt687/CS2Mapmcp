@@ -67,13 +67,21 @@ internal static class MapPatches
         CheckDirectory(directory);
         using var request = JsonDocument.Parse(json);
         var input = request.RootElement;
+        var editType = action is "edit-plan" or "edit-apply"
+            ? input.GetProperty("operation").GetProperty("type").GetString() : null;
+        bool creating = editType is "create_point_entity" or "create_entity";
         var baseline = Path.Combine(directory, "baseline.vmap");
         if (action is "patch-plan" or "edit-plan")
         {
             using var doc = MapDocument.Read(source);
             object preview;
-            if (action == "edit-plan" && input.GetProperty("operation").GetProperty("type").GetString() == "create_point_entity")
+            if (creating)
                 preview = PointCreation.Plan(doc, input);
+            else if (editType == "update_entity")
+            {
+                var (_, diff) = PointFields.Update(doc, input);
+                preview = new { schemaVersion = 5, snapshotId = doc.FileHash, operation = input.GetProperty("operation").Clone(), diff.Changes };
+            }
             else if (action == "edit-plan") preview = ScriptAssetEdits.Requested(input)
                 ? ScriptAssetEdits.Resolve(doc, input).Preview : ConnectionEdits.Resolve(doc, input).Preview;
             else { Validate(doc, input, out var patchPreview); preview = patchPreview; }
@@ -84,7 +92,18 @@ internal static class MapPatches
         using var original = MapDocument.Read(baseline);
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
-        bool creating = action == "edit-apply" && input.GetProperty("operation").GetProperty("type").GetString() == "create_point_entity";
+        if (editType == "update_entity")
+        {
+            var (after, diff) = PointFields.Update(original, input);
+            Require(input.GetProperty("schemaVersion").GetInt32() == 5 &&
+                diff.Changes.SequenceEqual(input.GetProperty("changes").Deserialize<FieldDifference[]>(JsonFiles.Options) ?? []),
+                "PLAN_INVALID", "计划字段差异与基准地图不符。");
+            using var verified = SaveVerified(original, after, source, directory);
+            JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), diff);
+            return new { schemaVersion = 5, status = "candidate_ready", sourceSnapshotId = original.FileHash,
+                candidateSnapshotId = verified.FileHash, operation = input.GetProperty("operation").Clone(), diff.Changes,
+                sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
+        }
         if (creating)
         {
             var initial = SemanticSnapshot.Capture(original.Data);
@@ -94,7 +113,7 @@ internal static class MapPatches
             PointCreation.VerifyDifference(plan, initial, changes);
             using var verified = SaveVerified(original, planned, source, directory);
             JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), changes);
-            return new { schemaVersion = 3, status = "candidate_ready", sourceSnapshotId = original.FileHash,
+            return new { plan.SchemaVersion, status = "candidate_ready", sourceSnapshotId = original.FileHash,
                 candidateSnapshotId = verified.FileHash, plan.Operation, plan.Ids, plan.WorldId, plan.NodeId, plan.ReferenceId,
                 changeCount = changes.Changes.Count, sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
         }

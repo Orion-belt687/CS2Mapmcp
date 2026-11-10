@@ -15,6 +15,7 @@ import { query, runProcess } from './adapter.js';
 import { AppError, id, mapInput, findInput, getInput, summaryOutput, findOutput, getOutput } from './schemas.js';
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planEdit, applyEdit, editInput } from './connection-edits.js';
+import { catalogInput, entityCatalog } from './point-entities.js';
 import { planPatch, applyPatch } from './patches.js';
 import { writeSource } from './source-writes.js';
 import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scripts.js';
@@ -58,9 +59,10 @@ register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存
   input => planPatch(config, input), false, false);
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
-register('map_plan_edit', '规划修改按钮连线、替换 point_script 脚本或在 root.world 下创建具名 point_script。创建传局部 origin，脚本修改需登记 profileId。', editInput,
+register('map_entity_catalog', '列出已实现创建的实体类、必需及可修改字段，可按 className 筛选。', catalogInput, entityCatalog);
+register('map_plan_edit', '规划创建点实体或按 UUID 修改 CT/T 出生点、世界文字，也支持按钮连接和脚本挂载。map_entity_catalog 列出实体字段。', editInput,
   input => planEdit(config, input), false, false);
-register('map_apply_edit', '复核登记计划并生成独立 VMAP 候选，支持连接参数、脚本挂载和 point_script 创建。', applyInput,
+register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
   input => applyEdit(config, input), false, true);
 register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
   input => writeSource(config, 'commit', input), false, true, true);

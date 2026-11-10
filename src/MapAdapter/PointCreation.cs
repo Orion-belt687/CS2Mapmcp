@@ -7,12 +7,11 @@ using Datamodel;
 
 namespace Cs2MapAdapter;
 
-internal sealed record PointOperation(string Type, string ClassName, string TargetName, string CoordinateSpace, float[] Origin);
 internal sealed record PointIds(Guid Entity, Guid Properties, Guid Plugs, Guid Pin)
 {
     internal Guid[] All() => [Entity, Properties, Plugs, Pin];
 }
-internal sealed record PointPlan(int SchemaVersion, string SnapshotId, PointOperation Operation, Guid WorldId,
+internal sealed record PointPlan(int SchemaVersion, string SnapshotId, JsonElement Operation, Guid WorldId,
     PointIds Ids, int NodeId, string ReferenceId, int RandomSeed);
 
 internal static class PointCreation
@@ -22,24 +21,40 @@ internal static class PointCreation
         if (!condition) throw new QueryException(code, message);
     }
 
-    private static (PointOperation Operation, Element World) Context(MapDocument doc, JsonElement input)
+    internal static Element World(MapDocument doc)
     {
-        ConnectionEdits.ValidateDocument(doc, input);
-        var op = input.GetProperty("operation").Deserialize<PointOperation>(JsonFiles.Options);
-        if (op is not { Type: "create_point_entity", ClassName: "point_script", CoordinateSpace: "local", Origin.Length: 3,
-                TargetName.Length: > 0 and <= 128 } || !op.Origin.All(float.IsFinite)
-            || !Regex.IsMatch(op.TargetName, @"\A[A-Za-z0-9_-]+\z"))
-            throw new QueryException("INVALID_ARGUMENT", "须提供 point_script、唯一普通名称和三个有限的局部坐标。");
         var root = doc.Data.Root;
         if (root is not { Stub: false, ClassName: "CMapRootElement" } || !root.TryGetValue("world", out var w)
             || w is not Element { Stub: false, ClassName: "CMapWorld" } world
             || !world.TryGetValue("children", out var children) || children is not ElementArray)
             throw new QueryException("HIERARCHY_NOT_SUPPORTED", "需要实际 root.world 的 children 元素数组。");
+        return world;
+    }
+
+    private static (JsonElement Operation, Element World) Context(MapDocument doc, JsonElement input)
+    {
+        ConnectionEdits.ValidateDocument(doc, input);
+        var op = input.GetProperty("operation").Clone();
+        var cls = op.GetProperty("className").GetString()!;
+        var legacy = op.GetProperty("type").GetString() == "create_point_entity";
+        var named = op.TryGetProperty("targetName", out var name);
+        var target = named ? name.GetString() : null;
+        Require(op.GetProperty("coordinateSpace").GetString() == "local" && (!legacy || cls == "point_script" && named)
+            && (!named || target is { Length: > 0 and <= 128 } && Regex.IsMatch(target, @"\A[A-Za-z0-9_-]+\z")),
+            "INVALID_ARGUMENT", "实体类、名称或坐标空间无效。");
+        PointFields.Vector(op.GetProperty("origin"));
+        if (!legacy)
+        {
+            PointFields.Properties(op, cls, true);
+            if (op.TryGetProperty("angles", out var angles)) PointFields.Angles(angles);
+        }
+        var world = World(doc);
+        if (!named) return (op, world);
         foreach (var e in MapQueries.Entities(doc))
         {
             var p = MapQueries.Properties(e);
             if (p is { Stub: false } && p.TryGetValue("targetname", out var n)
-                && string.Equals(n as string, op.TargetName, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(n as string, target, StringComparison.OrdinalIgnoreCase))
                 throw new QueryException("NAME_CONFLICT", "目标名称已被地图实体使用。");
         }
         return (op, world);
@@ -84,15 +99,17 @@ internal static class PointCreation
         var refs = ReservedReferences(doc);
         ulong reference;
         do reference = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8)); while (refs.Contains(reference));
-        return new(3, doc.FileHash, op, world.ID, new(Fresh(), Fresh(), Fresh(), Fresh()), NextNodeId(doc),
+        return new(Version(op), doc.FileHash, op, world.ID, new(Fresh(), Fresh(), Fresh(), Fresh()), NextNodeId(doc),
             reference.ToString(CultureInfo.InvariantCulture), RandomNumberGenerator.GetInt32(int.MaxValue));
     }
+
+    private static int Version(JsonElement op) => op.GetProperty("type").GetString() == "create_point_entity" ? 3 : 4;
 
     internal static PointPlan Apply(MapDocument doc, JsonElement input)
     {
         var (op, world) = Context(doc, input);
         var plan = input.Deserialize<PointPlan>(JsonFiles.Options) ?? throw new QueryException("PLAN_INVALID", "缺少创建计划。");
-        Require(plan.SchemaVersion == 3 && plan.WorldId == world.ID && plan.NodeId == NextNodeId(doc)
+        Require(plan.SchemaVersion == Version(op) && plan.WorldId == world.ID && plan.NodeId == NextNodeId(doc)
             && plan.Ids is not null && plan.RandomSeed >= 0, "PLAN_INVALID", "计划与 world 或 nodeID 分配不符。");
         var ids = plan.Ids!.All().ToHashSet();
         Require(ids.Count == 4 && !ids.Contains(Guid.Empty) && !ids.Contains(doc.Data.PrefixElementId)
@@ -103,9 +120,11 @@ internal static class PointCreation
         // Field types and defaults from mcp_lab's Hammer-created lab_script.
         Element Make(Guid id, string cls, string name = "") => new(doc.Data, name, id, cls);
         var props = Make(plan.Ids.Properties, "EditGameClassProps");
-        props["classname"] = op.ClassName;
-        props["targetname"] = op.TargetName;
-        props["cs_script"] = "";
+        var cls = op.GetProperty("className").GetString()!;
+        props["classname"] = cls;
+        props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
+        if (cls == "point_script") props["cs_script"] = "";
+        else foreach (var (key, value) in PointFields.Properties(op, cls, true)) props[key] = value;
         var plugs = Make(plan.Ids.Plugs, "DmePlugList");
         plugs["names"] = new StringArray();
         plugs["dataTypes"] = new IntArray();
@@ -129,8 +148,8 @@ internal static class PointCreation
         e["entity_properties"] = props;
         e["hitNormal"] = Vector3.UnitZ;
         e["isProceduralEntity"] = false;
-        e["origin"] = new Vector3(op.Origin[0], op.Origin[1], op.Origin[2]);
-        e["angles"] = new QAngle();
+        e["origin"] = PointFields.Vector(op.GetProperty("origin"));
+        e["angles"] = op.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle();
         e["scales"] = Vector3.One;
         e["transformLocked"] = false;
         e["transformPin"] = pin;
