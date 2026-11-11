@@ -12,7 +12,8 @@ internal sealed record PointIds(Guid Entity, Guid Properties, Guid Plugs, Guid P
     internal Guid[] All() => [Entity, Properties, Plugs, Pin];
 }
 internal sealed record PointPlan(int SchemaVersion, string SnapshotId, JsonElement Operation, Guid WorldId,
-    PointIds Ids, int NodeId, string ReferenceId, int RandomSeed);
+    PointIds Ids, int NodeId, string ReferenceId, int RandomSeed,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] MeshIdentity? Mesh = null);
 
 internal static class PointCreation
 {
@@ -101,14 +102,25 @@ internal static class PointCreation
         used.Add(doc.Data.PrefixElementId);
         Guid Fresh() { Guid id; do id = Guid.NewGuid(); while (!used.Add(id)); return id; }
         var refs = ReservedReferences(doc);
-        ulong reference;
-        do reference = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8)); while (refs.Contains(reference));
-        return new(Version(op), doc.FileHash, op, world.ID, new(Fresh(), Fresh(), Fresh(), Fresh()), NextNodeId(doc),
-            reference.ToString(CultureInfo.InvariantCulture), RandomNumberGenerator.GetInt32(int.MaxValue));
+        string FreshReference()
+        {
+            ulong value;
+            do value = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8)); while (!refs.Add(value));
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+        var node = NextNodeId(doc);
+        MeshIdentity? mesh = null;
+        if (Version(op) == 7)
+        {
+            Require(node < int.MaxValue, "ID_EXHAUSTED", "无法分配网格 nodeID。");
+            mesh = new(Enumerable.Range(0, BoxGeometry.ElementCount).Select(_ => Fresh()).ToArray(), node + 1, FreshReference());
+        }
+        return new(Version(op), doc.FileHash, op, world.ID, new(Fresh(), Fresh(), Fresh(), Fresh()), node,
+            FreshReference(), RandomNumberGenerator.GetInt32(int.MaxValue), mesh);
     }
 
     private static int Version(JsonElement op) => op.GetProperty("type").GetString() == "create_point_entity" ? 3
-        : PointFields.IsProp(op.GetProperty("className").GetString()) ? 6 : 4;
+        : PointFields.IsProp(op.GetProperty("className").GetString()) ? 6 : BoxGeometry.Supports(op.GetProperty("className").GetString()) ? 7 : 4;
 
     internal static PointPlan Apply(MapDocument doc, JsonElement input)
     {
@@ -116,18 +128,26 @@ internal static class PointCreation
         var plan = input.Deserialize<PointPlan>(JsonFiles.Options) ?? throw new QueryException("PLAN_INVALID", "缺少创建计划。");
         Require(plan.SchemaVersion == Version(op) && plan.WorldId == world.ID && plan.NodeId == NextNodeId(doc)
             && plan.Ids is not null && plan.RandomSeed >= 0, "PLAN_INVALID", "计划与 world 或 nodeID 分配不符。");
-        var ids = plan.Ids!.All().ToHashSet();
-        Require(ids.Count == 4 && !ids.Contains(Guid.Empty) && !ids.Contains(doc.Data.PrefixElementId)
+        var reserved = ReservedReferences(doc);
+        Require((plan.Mesh is not null) == (plan.SchemaVersion == 7), "PLAN_INVALID", "体积网格清单不符。");
+        if (plan.Mesh is { } mesh)
+        {
+            Require(mesh.Ids?.Length == BoxGeometry.ElementCount && mesh.NodeId > plan.NodeId && mesh.NodeId == plan.NodeId + 1
+                && ulong.TryParse(mesh.ReferenceId, NumberStyles.None, CultureInfo.InvariantCulture, out var meshRef)
+                && reserved.Add(meshRef), "PLAN_INVALID", "体积网格标识不符。");
+        }
+        var ids = plan.Ids!.All().Concat(plan.Mesh?.Ids ?? []).ToHashSet();
+        Require(ids.Count == 4 + (plan.Mesh?.Ids.Length ?? 0) && !ids.Contains(Guid.Empty) && !ids.Contains(doc.Data.PrefixElementId)
             && !doc.Data.AllElements.Any(e => ids.Contains(e.ID)), "ID_CONFLICT", "新 UUID 与已有元素冲突。");
         Require(ulong.TryParse(plan.ReferenceId, NumberStyles.None, CultureInfo.InvariantCulture, out var reference)
-            && !ReservedReferences(doc).Contains(reference), "ID_CONFLICT", "新 referenceID 无效或冲突。");
+            && !reserved.Contains(reference), "ID_CONFLICT", "新 referenceID 无效或冲突。");
 
         // Field types and defaults from mcp_lab's Hammer-created lab_script.
         Element Make(Guid id, string cls, string name = "") => new(doc.Data, name, id, cls);
         var props = Make(plan.Ids.Properties, "EditGameClassProps");
         var cls = op.GetProperty("className").GetString()!;
         props["classname"] = cls;
-        if (cls != "prop_static") props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
+        if (cls is not ("prop_static" or "cs_minimap_boundary")) props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
         if (cls == "point_script") props["cs_script"] = "";
         else foreach (var (key, value) in PointFields.Properties(op, cls, true)) props[key] = value;
         var plugs = Make(plan.Ids.Plugs, "DmePlugList");
@@ -162,13 +182,14 @@ internal static class PointCreation
         e["editorOnly"] = false;
         e["customVisGroup"] = "";
         e["randomSeed"] = plan.RandomSeed;
+        if (plan.Mesh is not null) e.GetArray<Element>("children")!.Add(BoxGeometry.Create(doc, plan));
         world.GetArray<Element>("children")!.Add(e);
         return plan;
     }
 
     internal static void VerifyDifference(PointPlan plan, SemanticSnapshot before, SemanticDifference difference)
     {
-        var ids = plan.Ids.All().Select(id => id.ToString()).ToHashSet();
+        var ids = plan.Ids.All().Concat(plan.Mesh?.Ids ?? []).Select(id => id.ToString()).ToHashSet();
         var worldPath = JsonSerializer.Serialize(new[] { "element", plan.WorldId.ToString(), "attribute", "children" });
         var oldArray = System.Text.Json.Nodes.JsonNode.Parse(before.Fields[worldPath])!;
         var expectedChild = new System.Text.Json.Nodes.JsonObject { ["type"] = typeof(Element).FullName, ["value"] = plan.Ids.Entity.ToString() };

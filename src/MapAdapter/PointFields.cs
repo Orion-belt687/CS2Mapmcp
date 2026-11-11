@@ -29,6 +29,7 @@ internal static class PointFields
     // Game class properties are strings, including fields presented as numbers in Hammer.
     internal static Dictionary<string, string> Properties(JsonElement op, string cls, bool creating)
     {
+        if (creating && CommonEntityFields.Create(op, cls) is { } common) return common;
         if (creating && IsProp(cls))
         {
             if (!op.TryGetProperty("model", out var resource) || resource.GetString() is not { Length: <= 256 } model

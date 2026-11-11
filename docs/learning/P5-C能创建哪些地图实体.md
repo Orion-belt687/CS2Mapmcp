@@ -5,10 +5,10 @@
 | 想在地图里放什么 | 当前能否用 P5-C 创建 |
 | --- | --- |
 | 一个新的脚本挂载点（`point_script`） | 可以，提供唯一名称和局部坐标 |
-| 按钮底座模型（`prop_dynamic`）或可按动的按钮（`func_button`） | 可放置已登记的底座模型；功能按钮的体积创建仍待实施 |
+| 按钮底座模型（`prop_dynamic`）或可按动的按钮（`func_button`） | 可放置已登记的底座模型，也可以用中心和尺寸创建矩形按钮 |
 | CT / T 出生点（`info_player_counterterrorist`、`info_player_terrorist`） | 可创建、移动、旋转，设置启用状态和出生优先级 |
 | 地图文字（`point_worldtext`） | 可创建或修改正文、位置、朝向、字号和水平/垂直对齐，支持多行中文 |
-| 触发区域、墙体 | 尚未开放创建 |
+| 触发区、灯光、声音及逻辑节点 | 详见[创建触发区和常用点实体](用MCP创建触发区和常用点实体.md)。纯世界几何另属后续阶段 |
 
 脚本挂载点沿用 `create_point_entity`，出生点和文字使用 `create_entity` 或 `update_entity`。已有 CT 位移计划仍可走原来的 `map_apply_patch`。[MCP 参数定义](../../src/mcp-server/point-entities.ts) · [VMAP 写入实现](../../src/MapAdapter/PointCreation.cs)
 

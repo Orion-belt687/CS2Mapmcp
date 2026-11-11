@@ -114,7 +114,7 @@ internal static class MapPatches
             using var verified = SaveVerified(original, planned, source, directory);
             JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), changes);
             return new { plan.SchemaVersion, status = "candidate_ready", sourceSnapshotId = original.FileHash,
-                candidateSnapshotId = verified.FileHash, plan.Operation, plan.Ids, plan.WorldId, plan.NodeId, plan.ReferenceId,
+                candidateSnapshotId = verified.FileHash, plan.Operation, plan.Ids, plan.WorldId, plan.NodeId, plan.ReferenceId, plan.Mesh,
                 changeCount = changes.Changes.Count, sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
         }
         object value;

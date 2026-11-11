@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { guid, id, patchVector } from './schemas.js';
 import { modelPath, propClass } from './model-schemas.js';
 import { project, type Config } from './config.js';
+import { commonTypes, extendedCatalog } from './extended-points.js';
 
 const spawnClass = z.enum(['info_player_counterterrorist', 'info_player_terrorist']);
 const targetName = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
@@ -15,7 +16,7 @@ const create = { type: z.literal('create_entity'), coordinateSpace: z.literal('l
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: guid,
   origin: patchVector.optional(), angles: patchVector.optional() };
 export const createEntity = z.discriminatedUnion('className', [
-  z.strictObject({ ...create, ...spawn }), z.strictObject({ ...create, ...worldText, message })]);
+  z.strictObject({ ...create, ...spawn }), z.strictObject({ ...create, ...worldText, message }), ...commonTypes]);
 export const placeModel = z.discriminatedUnion('className', [
   z.strictObject({ ...create, className: z.literal('prop_static'), model: modelPath }).omit({ targetName: true }),
   z.strictObject({ ...create, className: z.literal('prop_dynamic'), model: modelPath }),
@@ -25,6 +26,7 @@ export const updateEntity = z.discriminatedUnion('className', [
   z.strictObject({ ...update, ...spawn }), z.strictObject({ ...update, ...worldText, message: message.optional() })]);
 
 const catalog = [
+  ...extendedCatalog(),
   { className: 'point_script', create: 'create_point_entity', required: ['targetName', 'origin'], optional: [], update: [] },
   ...spawnClass.options.map(className => ({ className, create: 'create_entity', required: ['origin'],
     optional: ['targetName', 'angles', 'priority', 'enabled'], update: ['origin', 'angles', 'priority', 'enabled'] })),

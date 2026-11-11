@@ -7,6 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="BoxMesh.kv2" LogicalName="MapAdapter.BoxMesh.kv2" />
     <PackageReference Include="KeyValues2" Version="[1.0.0]" />
   </ItemGroup>
 </Project>

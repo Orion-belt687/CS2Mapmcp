@@ -11,6 +11,7 @@ import { assetEvidence, assetOperation, assetPreview, inspectScriptChange } from
 import { digest } from './script-project-fs.js';
 import { createEntity, placeModel, updateEntity } from './point-entities.js';
 import { modelHash } from './model-assets.js';
+import { createBox } from './extended-points.js';
 
 const root = path.join(patchRoot, 'edits');
 const param = z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/);
@@ -26,11 +27,14 @@ const createFields = { ...pointFields, schemaVersion: z.literal(4), operation: c
 const createPreview = pointPreview.extend(createFields);
 const propFields = { ...pointFields, schemaVersion: z.literal(6), operation: placeModel };
 const propPreview = pointPreview.extend(propFields);
+const boxFields = { ...pointFields, schemaVersion: z.literal(7), operation: createBox,
+  mesh: z.strictObject({ ids: z.array(guid).length(20), nodeId: z.int().positive(), referenceId: pointFields.referenceId }) };
+const boxPreview = pointPreview.extend(boxFields);
 const updateFields = { schemaVersion: z.literal(5), operation: updateEntity,
   changes: z.array(candidateOutput.shape.changes.element).min(1) };
 const updatePreview = z.object({ ...updateFields, snapshotId: snapshot });
 export const editInput = mapInput.extend({ snapshotId: snapshot, profileId: id.optional(),
-  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel]) });
+  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel, createBox]) });
 const preview = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, operation, sourceName: z.string().nullable(),
   output: z.literal('OnPressed'), targetEntityId: guid, targetName: z.string(), scriptAsset: z.string(), input: z.literal('RunScriptInput') });
 const location = z.object({ file: z.string(), line: z.number().int().positive(), column: z.number().int().positive() });
@@ -43,14 +47,16 @@ const pointPlan = pointPreview.extend(pointIdentity).strict();
 const createPlan = createPreview.extend(pointIdentity).strict();
 const updatePlan = updatePreview.extend(pointIdentity).strict();
 const propPlan = propPreview.extend({ ...pointIdentity, modelSha256: snapshot }).strict();
-const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan, pointPlan, createPlan, updatePlan, propPlan]);
+const boxPlan = boxPreview.extend(pointIdentity).strict();
+const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan, pointPlan, createPlan, updatePlan, propPlan, boxPlan]);
 const resultBase = candidateOutput.omit({ origin: true, entityId: true });
 const candidate = z.discriminatedUnion('schemaVersion', [resultBase.extend({ operation }),
   resultBase.extend({ schemaVersion: z.literal(2), operation: assetOperation }),
   resultBase.omit({ changes: true }).extend({ ...pointFields, changeCount: z.number().int().positive() }),
   resultBase.omit({ changes: true }).extend({ ...createFields, changeCount: z.number().int().positive() }),
   resultBase.extend(updateFields),
-  resultBase.omit({ changes: true }).extend({ ...propFields, changeCount: z.number().int().positive() })]);
+  resultBase.omit({ changes: true }).extend({ ...propFields, changeCount: z.number().int().positive() }),
+  resultBase.omit({ changes: true }).extend({ ...boxFields, changeCount: z.number().int().positive() })]);
 const reportRecord = z.intersection(candidate, z.object({ planHash: snapshot, planId: z.string().uuid(), candidatePath: z.string() }));
 
 async function registrationEvidence(config: Config, input: { projectId: string; profileId: string; mapId: string }, target: z.infer<typeof preview>) {
@@ -88,6 +94,8 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
     const edit = propPreview.parse(raw);
     const modelSha256 = await modelHash(config, input.projectId, edit.operation.className, edit.operation.model);
     plan = propPlan.parse({ ...edit, ...identity, modelSha256 });
+  } else if (input.operation.type === 'create_entity' && 'size' in input.operation) {
+    plan = boxPlan.parse({ ...boxPreview.parse(raw), ...identity });
   } else if (input.operation.type === 'create_entity') {
     plan = createPlan.parse({ ...createPreview.parse(raw), ...identity });
   } else if (input.operation.type === 'update_entity') {
@@ -138,6 +146,8 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
     if ('worldId' in plan && (report.schemaVersion !== plan.schemaVersion || JSON.stringify(report.ids) !== JSON.stringify(plan.ids)
         || report.worldId !== plan.worldId || report.nodeId !== plan.nodeId || report.referenceId !== plan.referenceId))
       throw new AppError('PLAN_INVALID', '新增实体身份与报告不符。');
+    if (plan.schemaVersion === 7 && (report.schemaVersion !== 7 || JSON.stringify(report.mesh) !== JSON.stringify(plan.mesh)))
+      throw new AppError('PLAN_INVALID', '体积网格身份与报告不符。');
     if (plan.schemaVersion === 5 && (report.schemaVersion !== 5 || JSON.stringify(report.changes) !== JSON.stringify(plan.changes)))
       throw new AppError('PLAN_INVALID', '实体字段差异与报告不符。');
     if (await hashFile(candidatePath) !== report.candidateSnapshotId) throw new AppError('CANDIDATE_CHANGED', '候选内容已变化。');
