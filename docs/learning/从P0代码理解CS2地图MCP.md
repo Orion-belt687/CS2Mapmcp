@@ -2,7 +2,7 @@
 
 2026-10-18：我们已经用真实的 `mcp_lab.vmap` 完成读取和无修改往返，比较 16,013 项记录，差异为 0。当前代码是地图辅助程序，后续 MCP server 将把它包装成 agent 可以调用的工具。
 
-本篇以本仓库实际文件为学习材料。运行结果与验收步骤见 [P0 实现与实验记录](../development/P0实现与实验记录.md)，协议概念见 [MCP 技术详解](MCP技术详解与CS2项目实践.md)。
+本篇以本仓库实际文件为学习材料。运行结果与验收步骤见 [P0 实现与实验记录](../development/P0/P0实现与实验记录.md)，协议概念见 [MCP 技术详解](MCP技术详解与CS2项目实践.md)。
 
 ## 1. 从一条命令看完整调用链
 
@@ -218,4 +218,4 @@ MCP 层还需要工具定义、参数 schema、目标客户端连接验证、超
 | 4 | [P0Experiment.cs](../../src/MapAdapter/P0Experiment.cs) | 完整实验步骤和输出文件 |
 | 5 | [SemanticSnapshot.cs](../../src/MapAdapter/SemanticSnapshot.cs) | 类型、引用、数组和差异的表示 |
 
-你现在可以先执行一次 `inspect` 看实体摘要，再对照 Hammer 中的出生点；无需反复运行 `roundtrip`。本次候选地图已生成，下一项验收是打开并另存副本，步骤见 [实验记录](../development/P0实现与实验记录.md#hammer-验收步骤)。
+你现在可以先执行一次 `inspect` 看实体摘要，再对照 Hammer 中的出生点；无需反复运行 `roundtrip`。本次候选地图已生成，下一项验收是打开并另存副本，步骤见 [实验记录](../development/P0/P0实现与实验记录.md#hammer-验收步骤)。

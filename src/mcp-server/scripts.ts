@@ -55,7 +55,7 @@ async function confinedFile(rootPath: string, relativePath: string, extension: s
   return file;
 }
 
-async function baseline(config: Config, projectId: string) {
+export async function baseline(config: Config, projectId: string) {
   const p = project(config, projectId);
   if (!p.scripts) throw new AppError('SCRIPTS_NOT_CONFIGURED', '项目未配置 scripts。');
   try {
@@ -66,7 +66,7 @@ async function baseline(config: Config, projectId: string) {
     const parsed = companionConfig.safeParse(JSON.parse(tsconfigBytes.toString('utf8').replace(/^\uFEFF/, '')));
     if (!parsed.success) throw new AppError('API_CONFIG_UNSUPPORTED', '本机 tsconfig 与已验证配置不同；需核对后扩展支持。');
     const declarationSha256 = hash(declarationBytes), tsconfigSha256 = hash(tsconfigBytes);
-    return { p, text: declarationBytes.toString('utf8'), options: parsed.data.compilerOptions,
+    return { p, declarationBytes, tsconfigBytes, text: declarationBytes.toString('utf8'), options: parsed.data.compilerOptions,
       metadata: { baselineId: hash(`${declarationSha256}:${tsconfigSha256}`), capturedAt: new Date().toISOString(),
         declarationPath, declarationSha256, tsconfigPath, tsconfigSha256,
         compilerVersion: (JSON.parse(compilerBytes.toString('utf8')) as { version: string }).version } };

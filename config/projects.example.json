@@ -2,33 +2,67 @@
   "configVersion": 1,
   "projects": [
     {
-      "projectId": "mcp_lab",
+      "projectId": "my_project",
+      "rootPath": "${CS2_GAME_ROOT}/../content/csgo_addons/my_addon_debug",
       "sourceWritesEnabled": false,
-      "rootPath": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\content\\csgo_addons\\mcp_lab",
+      "modelAssets": [
+        {
+          "model": "models/generic/metal_barrel_001/metal_barrel_001.vmdl",
+          "classes": ["prop_dynamic", "prop_static", "prop_physics_multiplayer"],
+          "source": { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }
+        }
+      ],
+      "textWritesEnabled": false,
+      "buildTasks": [],
+      "logProfiles": [
+        {
+          "profileId": "initialization",
+          "analysisProfileId": "main",
+          "phases": [
+            { "phaseId": "start", "marker": "[addon:init] start" },
+            { "phaseId": "ready", "marker": "[addon:init] ready" }
+          ],
+          "bundles": []
+        }
+      ],
       "maps": [
         {
-          "mapId": "mcp_lab",
-          "path": "maps/mcp_lab.vmap"
+          "mapId": "main",
+          "path": "maps/my_map.vmap"
+        }
+      ],
+      "textFiles": [
+        {
+          "fileId": "main",
+          "path": "scripts/src/main.ts"
         }
       ],
       "scripts": {
-        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
-        "files": []
-      }
-    },
-    {
-      "projectId": "cs_script_demo",
-      "rootPath": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
-      "maps": [],
-      "scripts": {
-        "apiDirectory": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/content/csgo_addons/cs_script_demo/maps/scripts",
-        "files": [
+        "apiDirectory": "${CS2_GAME_ROOT}/../content/csgo_addons/cs_script_demo/maps/scripts",
+        "files": [],
+        "projects": [
           {
-            "scriptId": "hello",
-            "path": "hello.js"
+            "scriptProjectId": "main",
+            "sourceRoot": "scripts/src",
+            "entry": "scripts/src/main.ts",
+            "tsconfigPath": "tsconfig.json",
+            "replacedApiDeclarations": [],
+            "ambientDeclarations": [],
+            "allowedPackages": []
           }
         ]
-      }
+      },
+      "analysisProfiles": [
+        {
+          "profileId": "main",
+          "mapId": "main",
+          "scriptProjectId": "main",
+          "scriptEntityName": "scriptent",
+          "scriptAsset": "maps/scripts/main.vjs",
+          "resourceRoot": ".",
+          "resources": []
+        }
+      ]
     }
   ]
 }

@@ -1,23 +1,69 @@
+import { analysisProfile } from './binding-schemas.js';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { AppError, id } from './schemas.js';
+import { scriptProjectConfig } from './script-project-schemas.js';
+import { textFileConfig } from './text-schemas.js';
+import { logProfile, validateLogProfiles } from './log-profile-schemas.js';
+import { buildTask } from './build-schemas.js';
+import { modelRegistration } from './model-schemas.js';
 
 export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
 const scripts = z.object({ apiDirectory: absolute,
-  files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()) }).strict();
+  files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()), projects: z.array(scriptProjectConfig).default([]) }).strict();
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
-  rootPath: absolute, sourceWritesEnabled: z.boolean().default(false), scripts: scripts.optional(),
+  rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
+  modelAssets: z.array(modelRegistration).max(256).optional(),
+  textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
+  logProfiles: z.array(logProfile).max(16).default([]),
+  buildTasks: z.array(buildTask).max(32).default([]),
   maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
 export type Config = z.infer<typeof schema>;
+function expandConfigPaths(raw: any) {
+  const expand = (value: string) => value.replace(/\$\{([^}]+)\}/g, (_, name: string) => {
+    if (!['CS2_GAME_ROOT', 'MG_HACHIMI_ROOT'].includes(name) || !process.env[name])
+      throw new AppError('CONFIG_ENV_NOT_SET', `配置路径需要环境变量 ${name}；也可在本机配置中填写绝对路径。`);
+    return process.env[name]!;
+  });
+  for (const p of Array.isArray(raw?.projects) ? raw.projects : []) {
+    if (typeof p.rootPath === 'string') p.rootPath = expand(p.rootPath);
+    for (const m of p.modelAssets ?? []) {
+      if (typeof m.source?.directory === 'string') m.source.directory = expand(m.source.directory);
+      if (typeof m.source?.gameAddonRoot === 'string') m.source.gameAddonRoot = expand(m.source.gameAddonRoot);
+    }
+    if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
+    for (const profile of Array.isArray(p.logProfiles) ? p.logProfiles : []) if (typeof profile.materialRoot === 'string') profile.materialRoot = expand(profile.materialRoot);
+    for (const task of Array.isArray(p.buildTasks) ? p.buildTasks : []) {
+      if (typeof task.executable === 'string') task.executable = expand(task.executable);
+      for (const field of ['args', 'versionArgs']) if (Array.isArray(task[field])) task[field] = task[field].map((v: unknown) => typeof v === 'string' ? expand(v) : v);
+    }
+  }
+  return raw;
+}
 export async function loadConfig(): Promise<Config> {
-  const config = schema.parse(JSON.parse(await readFile(process.env.CS2_MCP_CONFIG ?? path.join(workspace, 'config/projects.local.json'), 'utf8')));
+  const config = schema.parse(expandConfigPaths(JSON.parse(await readFile(process.env.CS2_MCP_CONFIG ?? path.join(workspace, 'config/projects.local.json'), 'utf8'))));
   if (new Set(config.projects.map(p => p.projectId)).size !== config.projects.length || config.projects.some(p => new Set(p.maps.map(m => m.mapId)).size !== p.maps.length))
     throw new AppError('CONFIG_INVALID', '项目或地图 ID 重复。');
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))
     throw new AppError('CONFIG_INVALID', '脚本 ID 重复。');
+  for (const p of config.projects) {
+    if (p.modelAssets && new Set(p.modelAssets.map(m => m.model)).size !== p.modelAssets.length)
+      throw new AppError('CONFIG_INVALID', '模型资源登记重复。');
+    if (new Set(p.buildTasks.map(v => v.taskId)).size !== p.buildTasks.length)
+      throw new AppError('CONFIG_INVALID', '构建 taskId 重复。');
+    validateLogProfiles(p.logProfiles);
+    if (new Set(p.logProfiles.map(v => v.profileId)).size !== p.logProfiles.length || p.logProfiles.some(v => v.analysisProfileId && !p.analysisProfiles.some(a => a.profileId === v.analysisProfileId)))
+      throw new AppError('CONFIG_INVALID', '日志 profile ID 重复或关联 profile 未登记。');
+    if (new Set(p.textFiles.map(f => f.fileId)).size !== p.textFiles.length || new Set(p.textFiles.map(f => f.path.replaceAll('\\', '/').toLowerCase())).size !== p.textFiles.length)
+      throw new AppError('CONFIG_INVALID', '文本文件 ID 或路径重复。');
+    const projects = p.scripts?.projects ?? [];
+    if (new Set(p.analysisProfiles.map(x => x.profileId)).size !== p.analysisProfiles.length || p.analysisProfiles.some(x => !p.maps.some(m => m.mapId === x.mapId) || !projects.some(s => s.scriptProjectId === x.scriptProjectId) || new Set(x.resources.map(r => r.resourceId)).size !== x.resources.length)) throw new AppError('CONFIG_INVALID', '关联配置 ID、地图、脚本或资源登记无效。');
+    if (new Set(projects.map(s => s.scriptProjectId)).size !== projects.length || projects.some(s => new Set(s.allowedPackages.map(p => p.name)).size !== s.allowedPackages.length))
+      throw new AppError('CONFIG_INVALID', '脚本工程 ID 或允许的包名重复。');
+  }
   return config;
 }
 export function project(config: Config, projectId: string) {

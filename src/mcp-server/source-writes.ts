@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { Config, mapPath, project } from './config.js';
@@ -7,13 +7,9 @@ import { noLinks, patchRoot, planSchema, reportSchema } from './patches.js';
 import { AppError, commitInput, restoreInput, sourceWriteOutput } from './schemas.js';
 import { runProcess } from './adapter.js';
 
-// One lock per canonical source, not per plan: two plans cannot replace the same map together.
-export async function writeSource(config: Config, action: 'commit' | 'restore', input: z.infer<typeof restoreInput> & { candidateSnapshotId?: string }) {
-  (action === 'commit' ? commitInput : restoreInput).parse(input);
-  if (!project(config, input.projectId).sourceWritesEnabled)
-    throw new AppError('SOURCE_WRITES_DISABLED', '该项目未启用 sourceWritesEnabled，仍可生成候选。');
-  const source = await mapPath(config, input.projectId, input.mapId);
-  const directory = path.join(patchRoot, input.planId);
+import { wiringWriteRecord } from './connection-edits.js';
+
+async function patchWriteRecord(input: z.infer<typeof restoreInput>, source: string, directory: string) {
   const planPath = path.join(directory, 'plan.json');
   const reportPath = path.join(directory, 'report.json');
   for (const file of [source, planPath, reportPath]) await noLinks(file);
@@ -29,14 +25,35 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
       || report.sourceSnapshotId !== plan.snapshotId || report.entityId !== plan.entityId
       || report.candidatePath !== candidatePath || report.baselinePath !== baselinePath)
     throw new AppError('PLAN_INVALID', '计划、报告与当前地图身份不一致。');
-  if (action === 'commit' && input.candidateSnapshotId !== report.candidateSnapshotId)
+  return { snapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId };
+}
+
+// One lock per canonical source, not per plan: two plans cannot replace the same map together.
+export async function writeSource(config: Config, action: 'commit' | 'restore', input: z.infer<typeof restoreInput> & { candidateSnapshotId?: string }) {
+  (action === 'commit' ? commitInput : restoreInput).parse(input);
+  if (!project(config, input.projectId).sourceWritesEnabled)
+    throw new AppError('SOURCE_WRITES_DISABLED', '该项目未启用 sourceWritesEnabled，仍可生成候选。');
+  const source = await mapPath(config, input.projectId, input.mapId);
+  let directory = path.join(patchRoot, input.planId);
+  let edit = false;
+  try { await lstat(directory); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    edit = true;
+    directory = path.join(patchRoot, 'edits', input.planId);
+  }
+  await noLinks(source);
+  await noLinks(directory);
+  const record = edit ? await wiringWriteRecord(config, input, source, directory, action === 'commit')
+    : await patchWriteRecord(input, source, directory);
+  if (action === 'commit' && input.candidateSnapshotId !== record.candidateSnapshotId)
     throw new AppError('CANDIDATE_CHANGED', '提交的候选哈希与报告不一致。');
   const locks = path.join(patchRoot, 'source-locks');
   await noLinks(locks);
   await mkdir(locks, { recursive: true });
   const key = createHash('sha256').update(process.platform === 'win32' ? source.toLowerCase() : source).digest('hex');
   const sourceLock = path.join(locks, `${key}.lock`);
-  const planLock = path.join(directory, 'apply.lock');
+  const planLock = path.join(directory, edit ? 'source.lock' : 'apply.lock');
   const held: { file: string; handle: Awaited<ReturnType<typeof open>> }[] = [];
   try {
     for (const file of [sourceLock, planLock]) {
@@ -48,8 +65,8 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
       }
     }
     const result = sourceWriteOutput.safeParse(await runProcess([`source-${action}`, '--map', source, '--directory', directory, '--query', JSON.stringify({
-      planId: plan.planId, expectedSourceSnapshotId: input.expectedSourceSnapshotId,
-      sourceSnapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId, editorClosed: input.editorClosed
+      planId: input.planId, editSchemaVersion: edit ? 9 : undefined, expectedSourceSnapshotId: input.expectedSourceSnapshotId,
+      sourceSnapshotId: record.snapshotId, candidateSnapshotId: record.candidateSnapshotId, editorClosed: input.editorClosed
     })]));
     if (!result.success) throw new AppError('ADAPTER_INVALID_OUTPUT', '写入结果无效；请先检查操作记录，勿盲目重复写入。');
     return { ...result.data, projectId: input.projectId, mapId: input.mapId };

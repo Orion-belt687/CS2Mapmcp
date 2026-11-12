@@ -45,3 +45,5 @@ Desktop.ini
 .DS_Store
 
 # Keep dependency lockfiles, shared editor settings and source map fixtures.
+!/tests/fixtures/logs/
+!/tests/fixtures/logs/*.txt

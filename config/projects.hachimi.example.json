@@ -1,0 +1,106 @@
+{
+  "configVersion": 1,
+  "projects": [
+    {
+      "projectId": "mcp_lab",
+      "sourceWritesEnabled": false,
+      "rootPath": "${CS2_GAME_ROOT}/../content/csgo_addons/mcp_lab",
+      "maps": [
+        {
+          "mapId": "mcp_lab",
+          "path": "maps/mcp_lab.vmap"
+        }
+      ],
+      "scripts": {
+        "apiDirectory": "${CS2_GAME_ROOT}/../content/csgo_addons/cs_script_demo/maps/scripts",
+        "files": []
+      }
+    },
+    {
+      "projectId": "cs_script_demo",
+      "rootPath": "${CS2_GAME_ROOT}/../content/csgo_addons/cs_script_demo/maps/scripts",
+      "maps": [],
+      "scripts": {
+        "apiDirectory": "${CS2_GAME_ROOT}/../content/csgo_addons/cs_script_demo/maps/scripts",
+        "files": [
+          {
+            "scriptId": "hello",
+            "path": "hello.js"
+          }
+        ]
+      }
+    },
+    {
+      "projectId": "mg_hachimi",
+      "rootPath": "${MG_HACHIMI_ROOT}",
+      "sourceWritesEnabled": false,
+      "maps": [
+        {
+          "mapId": "main",
+          "path": "maps/mg_hachimi.vmap"
+        }
+      ],
+      "scripts": {
+        "apiDirectory": "${CS2_GAME_ROOT}/../content/csgo_addons/cs_script_demo/maps/scripts",
+        "files": [],
+        "projects": [
+          {
+            "scriptProjectId": "main",
+            "sourceRoot": "scripts/src",
+            "entry": "scripts/src/main.ts",
+            "tsconfigPath": "tsconfig.json",
+            "replacedApiDeclarations": [
+              "scripts/src/types/point_script.d.ts"
+            ],
+            "ambientDeclarations": [],
+            "allowedPackages": [
+              {
+                "name": "sha1-uint8array",
+                "root": "node_modules/sha1-uint8array"
+              }
+            ]
+          }
+        ]
+      },
+      "analysisProfiles": [
+        {
+          "profileId": "main",
+          "mapId": "main",
+          "scriptProjectId": "main",
+          "scriptEntityName": "scriptent",
+          "scriptAsset": "maps/scripts/main.vjs",
+          "resourceRoot": ".",
+          "resources": [
+            {
+              "resourceId": "pulse",
+              "path": "scripts/vscripts/maodie_animgraph_control.vpulse"
+            },
+            {
+              "resourceId": "monitor",
+              "path": "models/song_monitor_01.vmdl"
+            },
+            {
+              "resourceId": "song_panel",
+              "path": "models/song_selection_panel.vmdl"
+            },
+            {
+              "resourceId": "song_animation",
+              "path": "models/song_selection_panel.vanmgrph"
+            }
+          ]
+        }
+      ],
+      "textWritesEnabled": false,
+      "textFiles": [
+        {
+          "fileId": "main",
+          "path": "scripts/src/main.ts"
+        },
+        {
+          "fileId": "hachimi",
+          "path": "scripts/src/hachimi.ts"
+        }
+      ]
+    }
+  ]
+}

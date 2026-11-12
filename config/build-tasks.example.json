@@ -1,0 +1,43 @@
+{
+  "buildTasks": [
+    {
+      "taskId": "bundle",
+      "kind": "script_bundle",
+      "enabled": false,
+      "executable": "node",
+      "versionArgs": ["node_modules/rollup/dist/bin/rollup", "--version"],
+      "args": ["node_modules/rollup/dist/bin/rollup", "-c"],
+      "inputs": ["package.json", "package-lock.json", "rollup.config.js", "tsconfig.json", "scripts", "node_modules"],
+      "workingDirectory": ".",
+      "outputDirectory": "maps/scripts",
+      "artifacts": ["main.vjs"],
+      "timeoutMs": 120000
+    },
+    {
+      "taskId": "resource",
+      "kind": "valve_resource",
+      "enabled": false,
+      "executable": "node",
+      "versionArgs": ["tools/compile.mjs", "--version"],
+      "args": ["tools/compile.mjs", "--allow-sdk-stage", "--game-root", "${CS2_GAME_ROOT}", "--source", "{work}/content/csgo_addons/my_addon", "--entry", "materials/example.vmat", "--output", "{work}/game/csgo_addons/my_addon"],
+      "inputs": ["tools/compile.mjs", "content/csgo_addons/my_addon/materials"],
+      "workingDirectory": ".",
+      "outputDirectory": "game/csgo_addons/my_addon",
+      "artifacts": ["materials/example.vmat_c"],
+      "timeoutMs": 120000
+    },
+    {
+      "taskId": "map",
+      "kind": "valve_map",
+      "enabled": false,
+      "executable": "${CS2_GAME_ROOT}/bin/win64/resourcecompiler.exe",
+      "versionArgs": ["-help"],
+      "args": ["-nop4", "-novpk", "-i", "{work}/content/csgo_addons/my_addon/maps/example.vmap", "-game", "{work}/game/csgo"],
+      "inputs": ["content/csgo_addons/my_addon", "game/csgo/gameinfo.gi"],
+      "workingDirectory": ".",
+      "outputDirectory": "game/csgo_addons/my_addon",
+      "artifacts": ["maps/example.vmap_c"],
+      "timeoutMs": 600000
+    }
+  ]
+}

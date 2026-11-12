@@ -1,0 +1,175 @@
+using System.Globalization;
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Datamodel;
+
+namespace Cs2MapAdapter;
+
+internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonElement Operation, Guid Seed,
+    Guid ParentId, Guid RootId, Guid[] MemberIds, int TargetMemberCount, Guid[] TargetMemberIds, Guid? OriginalInstanceId);
+
+internal static class WorldGeometry
+{
+    internal static bool Handles(string? type) => type is "create_world_box" or "create_mesh_group" or "place_instance";
+    private static HashSet<string> Materials(MapDocument doc)
+    {
+        var materials = new HashSet<string>(StringComparer.Ordinal) { "materials/dev/reflectivity_30.vmat", "materials/dev/dev_measuregeneric01.vmat" };
+        foreach (var mesh in doc.Data.AllElements.Where(e => !e.Stub && e.ClassName == "CDmePolygonMesh"))
+            if (mesh.TryGetValue("materials", out var raw) && raw is IEnumerable<string> names)
+                foreach (var name in names)
+                    if (name is not null && Regex.IsMatch(name, @"\Amaterials/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.vmat\z")) materials.Add(name);
+        return materials;
+    }
+    internal static object Catalog(MapDocument doc)
+    {
+        var world = PointCreation.World(doc);
+        var groups = world.GetArray<Element>("children")!.Where(e => e is { Stub: false, ClassName: "CMapGroup" })
+            .Select(e => new { groupId = e.ID, name = e.Name, memberCount = e.GetArray<Element>("children")!.Count });
+        return new { snapshotId = doc.FileHash, materials = Materials(doc).Order(StringComparer.Ordinal).ToArray(), groups = groups.ToArray() };
+    }
+
+    // Hammer stores a grouped mesh in map space. CMapInstance applies instance * inverse(target pivot).
+    private static Quaternion Rotation(QAngle a)
+    {
+        const double rad = Math.PI / 180;
+        return Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)(a.Yaw * rad)) *
+            Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)(a.Pitch * rad)) *
+            Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)(a.Roll * rad));
+    }
+
+    private static void PositionMember(Element mesh, Element group)
+    {
+        var parent = Rotation((QAngle)group["angles"]!);
+        var origin = (Vector3)group["origin"]! + Vector3.Transform((Vector3)mesh["origin"]!, parent);
+        if (!float.IsFinite(origin.X) || !float.IsFinite(origin.Y) || !float.IsFinite(origin.Z))
+            throw new QueryException("INVALID_ARGUMENT", "组合件子网格的地图坐标超出范围。");
+        mesh["origin"] = origin;
+        var rotation = Quaternion.Normalize(parent * Rotation((QAngle)mesh["angles"]!));
+        var forward = Vector3.Transform(Vector3.UnitX, rotation);
+        var left = Vector3.Transform(Vector3.UnitY, rotation);
+        var up = Vector3.Transform(Vector3.UnitZ, rotation);
+        float xy = MathF.Sqrt(forward.X * forward.X + forward.Y * forward.Y);
+        const float deg = 180 / MathF.PI;
+        mesh["angles"] = new QAngle {
+            Pitch = MathF.Atan2(-forward.Z, xy) * deg,
+            Yaw = (xy > 1e-5f ? MathF.Atan2(forward.Y, forward.X) : MathF.Atan2(-left.X, left.Y)) * deg,
+            Roll = xy > 1e-5f ? MathF.Atan2(left.Z, up.Z) * deg : 0
+        };
+    }
+
+    // One seed reproduces all planned UUIDs and referenceIDs on the frozen baseline, including during apply.
+    internal static (GeometryPlan Plan, List<Guid> Added) Build(MapDocument doc, JsonElement input, Guid seed)
+    {
+        ConnectionEdits.ValidateDocument(doc, input);
+        var op = input.GetProperty("operation").Clone();
+        if (op.GetProperty("coordinateSpace").GetString() != "local") throw new QueryException("INVALID_ARGUMENT", "仅支持局部坐标。");
+        var world = PointCreation.World(doc);
+        var materials = Materials(doc);
+        var used = doc.Data.AllElements.Select(e => e.ID).Append(doc.Data.PrefixElementId).ToHashSet();
+        var references = PointCreation.ReservedReferences(doc);
+        var added = new List<Guid>();
+        int serial = 0;
+        long nextNode = PointCreation.NextNodeId(doc);
+        byte[] NextBytes() => SHA256.HashData(Encoding.ASCII.GetBytes(FormattableString.Invariant($"{seed:N}/{serial++}")));
+        Guid Id()
+        {
+            Guid id;
+            do id = new Guid(NextBytes().AsSpan(0,16)); while (!used.Add(id));
+            added.Add(id);
+            return id;
+        }
+        int Node() => nextNode <= int.MaxValue ? (int)nextNode++ : throw new QueryException("ID_EXHAUSTED", "没有可用 nodeID。");
+        ulong Reference()
+        {
+            ulong id;
+            do id = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(NextBytes()); while (!references.Add(id));
+            return id;
+        }
+        Element Box(JsonElement box)
+        {
+            var material = box.GetProperty("material").GetString();
+            if (material is null || !materials.Contains(material)) throw new QueryException("MATERIAL_NOT_FOUND", "请从 map_geometry_catalog 选择材质。");
+            var identity = new MeshIdentity(Enumerable.Range(0, BoxGeometry.ElementCount).Select(_ => Id()).ToArray(),
+                Node(), Reference().ToString(CultureInfo.InvariantCulture));
+            return BoxGeometry.Create(doc, identity, box, material, serial,
+                box.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle());
+        }
+        Element NewNode(string cls)
+        {
+            var e = new Element(doc.Data, "", Id(), cls);
+            e["nodeID"] = Node(); e["referenceID"] = Reference();
+            e["children"] = new ElementArray();
+            e["variableTargetKeys"] = new StringArray(); e["variableNames"] = new StringArray();
+            e["origin"] = PointFields.Vector(op.GetProperty("origin"));
+            e["angles"] = op.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle();
+            e["scales"] = Vector3.One; e["transformLocked"] = false;
+            e["force_hidden"] = false; e["editorOnly"] = false; e["customVisGroup"] = ""; e["randomSeed"] = serial;
+            var pin = new Element(doc.Data, "transformPin", Id(), "DmElement");
+            pin["referenceName"] = ""; pin["targetReferenceID"] = 0UL; pin["offsetOrigin"] = Vector3.Zero;
+            pin["offsetAngles"] = new QAngle(); pin["pinAngles"] = true; pin["twoWay"] = false;
+            e["transformPin"] = pin;
+            return e;
+        }
+
+        Element root;
+        Guid? originalInstanceId = null;
+        Guid[] targetMembers = [];
+        int targetMemberCount = 0;
+        switch (op.GetProperty("type").GetString())
+        {
+            case "create_world_box":
+                root = Box(op);
+                break;
+            case "create_mesh_group":
+                root = NewNode("CMapGroup");
+                root["deformationMode"] = 1;
+                var parts = op.GetProperty("parts");
+                if (parts.GetArrayLength() is < 2 or > 16) throw new QueryException("INVALID_ARGUMENT", "组合件需要 2–16 个长方体。");
+                foreach (var part in parts.EnumerateArray())
+                {
+                    var mesh = Box(part);
+                    PositionMember(mesh, root);
+                    root.GetArray<Element>("children")!.Add(mesh);
+                }
+                break;
+            case "place_instance":
+                var targetId = op.GetProperty("targetGroupId").GetGuid();
+                var group = world.GetArray<Element>("children")!.FirstOrDefault(e => e is { Stub:false, ClassName:"CMapGroup" } && e.ID == targetId)
+                    ?? throw new QueryException("GROUP_NOT_FOUND", "当前快照中找不到该 world 直属组合件。");
+                var children = group.GetArray<Element>("children")!;
+                targetMemberCount = children.Count;
+                targetMembers = children.Take(16).Select(e => e.ID).ToArray();
+                // A group becomes a template on first reference. Preserve its existing placement.
+                bool alreadyInstanced = doc.Data.AllElements.Any(e => !e.Stub && e.ClassName == "CMapInstance"
+                    && e.TryGetValue("target", out var target) && target is Element t && t.ID == targetId);
+                Element Instance()
+                {
+                    var instance = NewNode("CMapInstance");
+                    instance["target"] = group;
+                    var plugs = new Element(doc.Data, "", Id(), "DmePlugList");
+                    plugs["names"] = new StringArray(); plugs["dataTypes"] = new IntArray();
+                    plugs["plugTypes"] = new IntArray(); plugs["descriptions"] = new StringArray();
+                    instance["relayPlugData"] = plugs; instance["connectionsData"] = new ElementArray();
+                    instance["tintColor"] = new Datamodel.Color(255, 255, 255, 255); instance["visexclude"] = false;
+                    return instance;
+                }
+                root = Instance();
+                if (!alreadyInstanced)
+                {
+                    var original = Instance();
+                    foreach (var key in new[] { "origin", "angles", "scales", "force_hidden", "editorOnly" })
+                        if (group.TryGetValue(key, out var value)) original[key] = value;
+                    world.GetArray<Element>("children")!.Add(original);
+                    originalInstanceId = original.ID;
+                }
+                break;
+            default: throw new QueryException("INVALID_ARGUMENT", "未知世界几何操作。");
+        }
+        world.GetArray<Element>("children")!.Add(root);
+        return (new(8, doc.FileHash, op, seed, world.ID, root.ID,
+            root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId), added);
+    }
+}
