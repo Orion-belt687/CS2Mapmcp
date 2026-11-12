@@ -26,23 +26,29 @@ internal static class BoxGeometry
 
     internal static Element Create(MapDocument doc, PointPlan plan)
     {
-        var identity = plan.Mesh!;
+        var op = plan.Operation;
+        var material = op.GetProperty("className").GetString() is "func_button" or "func_brush"
+            ? "materials/dev/reflectivity_30.vmat" : "materials/tools/toolstrigger.vmat";
+        return Create(doc, plan.Mesh!, op, material, plan.RandomSeed, new QAngle());
+    }
+
+    internal static Element Create(MapDocument doc, MeshIdentity identity, JsonElement op, string material, int seed, QAngle angles)
+    {
         using var stream = typeof(BoxGeometry).Assembly.GetManifestResourceStream("MapAdapter.BoxMesh.kv2")!;
         using var template = DM.Load(stream, Datamodel.Codecs.DeferredMode.Disabled);
         var elements = template.AllElements.OrderBy(e => e.ID).ToArray();
         if (elements.Length != ElementCount) throw new InvalidDataException("长方体模板版本不匹配。");
         var mesh = template.Root!;
-        var op = plan.Operation;
         var half = Size(op) / 2;
         var vertices = elements.Single(e => e.Name == "position:0").GetArray<Vector3>("data")!;
         for (int i = 0; i < vertices.Count; i++) vertices[i] *= half;
         var data = (Element)mesh["meshData"]!;
-        data.GetArray<string>("materials")![0] = op.GetProperty("className").GetString() is "func_button" or "func_brush"
-            ? "materials/dev/reflectivity_30.vmat" : "materials/tools/toolstrigger.vmat";
+        data.GetArray<string>("materials")![0] = material;
         mesh["origin"] = PointFields.Vector(op.GetProperty("origin"));
         mesh["nodeID"] = identity.NodeId;
         mesh["referenceID"] = ulong.Parse(identity.ReferenceId, CultureInfo.InvariantCulture);
-        mesh["randomSeed"] = plan.RandomSeed;
+        mesh["angles"] = angles;
+        mesh["randomSeed"] = seed;
         for (int i = 0; i < elements.Length; i++) elements[i].ID = identity.Ids[i];
         return doc.Data.ImportElement(mesh, DM.ImportRecursionMode.Recursive, DM.ImportOverwriteMode.None)
             ?? throw new QueryException("MESH_IMPORT_FAILED", "无法导入长方体网格。");

@@ -65,7 +65,7 @@ internal static class PointCreation
         return (op, world);
     }
 
-    private static int NextNodeId(MapDocument doc)
+    internal static int NextNodeId(MapDocument doc)
     {
         var max = 0;
         foreach (var e in doc.Data.AllElements.Where(e => !e.Stub))
@@ -81,7 +81,7 @@ internal static class PointCreation
         return max + 1;
     }
 
-    private static HashSet<ulong> ReservedReferences(MapDocument doc)
+    internal static HashSet<ulong> ReservedReferences(MapDocument doc)
     {
         var reserved = new HashSet<ulong> { 0 };
         void Collect(AttributeList attrs)
@@ -189,11 +189,16 @@ internal static class PointCreation
 
     internal static void VerifyDifference(PointPlan plan, SemanticSnapshot before, SemanticDifference difference)
     {
-        var ids = plan.Ids.All().Concat(plan.Mesh?.Ids ?? []).Select(id => id.ToString()).ToHashSet();
-        var worldPath = JsonSerializer.Serialize(new[] { "element", plan.WorldId.ToString(), "attribute", "children" });
+        VerifyAppend(plan.WorldId, [plan.Ids.Entity], plan.Ids.All().Concat(plan.Mesh?.Ids ?? []), before, difference);
+    }
+
+    internal static void VerifyAppend(Guid parent, IEnumerable<Guid> roots, IEnumerable<Guid> addedIds, SemanticSnapshot before, SemanticDifference difference)
+    {
+        var ids = addedIds.Select(id => id.ToString()).ToHashSet();
+        var worldPath = JsonSerializer.Serialize(new[] { "element", parent.ToString(), "attribute", "children" });
         var oldArray = System.Text.Json.Nodes.JsonNode.Parse(before.Fields[worldPath])!;
-        var expectedChild = new System.Text.Json.Nodes.JsonObject { ["type"] = typeof(Element).FullName, ["value"] = plan.Ids.Entity.ToString() };
-        oldArray["value"]!.AsArray().Add(expectedChild);
+        foreach (var root in roots)
+            oldArray["value"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["type"] = typeof(Element).FullName, ["value"] = root.ToString() });
         var added = new HashSet<string>();
         bool appended = false;
         foreach (var change in difference.Changes)

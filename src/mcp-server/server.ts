@@ -16,6 +16,7 @@ import { AppError, id, mapInput, findInput, getInput, summaryOutput, findOutput,
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planEdit, applyEdit, editInput } from './connection-edits.js';
 import { catalogInput, entityCatalog } from './point-entities.js';
+import { geometryCatalog } from './world-geometry.js';
 import { planPatch, applyPatch } from './patches.js';
 import { writeSource } from './source-writes.js';
 import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scripts.js';
@@ -41,7 +42,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   const p = project(config, projectId);
   let adapterAvailable = false;
   try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
-  return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
+  return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
     textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup'],
     debug: await discoverDebug(config, projectId),
     buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, enabled: t.enabled })),
@@ -60,7 +61,9 @@ register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
 register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
-register('map_plan_edit', '规划创建点实体或按 UUID 修改 CT/T 出生点、世界文字，也支持按钮连接和脚本挂载。map_entity_catalog 列出实体字段。', editInput,
+register('map_geometry_catalog', '读取地图快照、可用材质和可实例化的 world 直属组。', mapInput,
+  async input => query('geometry', await mapPath(config, input.projectId, input.mapId), {}, geometryCatalog));
+register('map_plan_edit', '规划点实体、体积实体、模型、按钮连接和脚本挂载。世界几何支持 create_world_box、create_mesh_group 和 place_instance。', editInput,
   input => planEdit(config, input), false, false);
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
   input => applyEdit(config, input), false, true);

@@ -35,6 +35,7 @@ internal static class MapQueries
         {
             if (snapshot != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化，请重新查询。");
         }
+        if (action == "geometry") return WorldGeometry.Catalog(doc);
         var entities = Entities(doc);
         if (action == "summary")
             return new SummaryResult(1, doc.FileHash, doc.Header, doc.Bytes.Length, doc.Data.AllElements.Count,

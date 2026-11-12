@@ -8,7 +8,8 @@
 | 按钮底座模型（`prop_dynamic`）或可按动的按钮（`func_button`） | 可放置已登记的底座模型，也可以用中心和尺寸创建矩形按钮 |
 | CT / T 出生点（`info_player_counterterrorist`、`info_player_terrorist`） | 可创建、移动、旋转，设置启用状态和出生优先级 |
 | 地图文字（`point_worldtext`） | 可创建或修改正文、位置、朝向、字号和水平/垂直对齐，支持多行中文 |
-| 触发区、灯光、声音及逻辑节点 | 详见[创建触发区和常用点实体](用MCP创建触发区和常用点实体.md)。纯世界几何另属后续阶段 |
+| 触发区、灯光、声音及逻辑节点 | 详见[创建触发区和常用点实体](用MCP创建触发区和常用点实体.md) |
+| 固定墙、地板与组合实例 | 使用世界几何操作，见[创建墙、地板和组合实例](用MCP创建墙地板和组合实例.md) |
 
 脚本挂载点沿用 `create_point_entity`，出生点和文字使用 `create_entity` 或 `update_entity`。已有 CT 位移计划仍可走原来的 `map_apply_patch`。[MCP 参数定义](../../src/mcp-server/point-entities.ts) · [VMAP 写入实现](../../src/MapAdapter/PointCreation.cs)
 

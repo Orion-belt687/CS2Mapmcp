@@ -77,6 +77,8 @@ internal static class MapPatches
             object preview;
             if (creating)
                 preview = PointCreation.Plan(doc, input);
+            else if (WorldGeometry.Handles(editType))
+                preview = WorldGeometry.Build(doc, input, Guid.NewGuid()).Plan;
             else if (editType == "update_entity")
             {
                 var (_, diff) = PointFields.Update(doc, input);
@@ -92,6 +94,24 @@ internal static class MapPatches
         using var original = MapDocument.Read(baseline);
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
+        if (WorldGeometry.Handles(editType))
+        {
+            var saved = input.Deserialize<GeometryPlan>(JsonFiles.Options) ?? throw new QueryException("PLAN_INVALID", "缺少几何计划。");
+            var initial = SemanticSnapshot.Capture(original.Data);
+            var (plan, ids) = WorldGeometry.Build(original, input, saved.Seed);
+            Require(plan.SchemaVersion == saved.SchemaVersion && plan.ParentId == saved.ParentId && plan.RootId == saved.RootId
+                && plan.OriginalInstanceId == saved.OriginalInstanceId && plan.MemberIds.SequenceEqual(saved.MemberIds) && plan.TargetMemberCount == saved.TargetMemberCount
+                && plan.TargetMemberIds.SequenceEqual(saved.TargetMemberIds),
+                "PLAN_INVALID", "几何计划与基准图身份不符。");
+            var after = SemanticSnapshot.Capture(original.Data);
+            var changes = SemanticSnapshot.Compare(initial, after);
+            PointCreation.VerifyAppend(plan.ParentId, plan.OriginalInstanceId is Guid originalId ? [originalId, plan.RootId] : [plan.RootId], ids, initial, changes);
+            using var verified = SaveVerified(original, after, source, directory);
+            JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), changes);
+            return new { plan.SchemaVersion, plan.Operation, plan.ParentId, plan.RootId, plan.MemberIds, plan.TargetMemberCount, plan.TargetMemberIds, plan.OriginalInstanceId, plan.Seed,
+                status = "candidate_ready", sourceSnapshotId = original.FileHash, candidateSnapshotId = verified.FileHash,
+                changeCount = changes.Changes.Count, sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
+        }
         if (editType == "update_entity")
         {
             var (after, diff) = PointFields.Update(original, input);
