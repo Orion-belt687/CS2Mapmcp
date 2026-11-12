@@ -83,6 +83,16 @@ try {
   const closed = await launchDebug(config, 'fixture', driver); current = closed.sessionId; processes = [];
   assert.equal((await closeDebug(closed.sessionId, true, driver)).status, 'closed_without_archive'); current = undefined;
   assert.equal((await statusDebug(undefined, driver)).activeSessionId, null);
+  const fakeSteam = path.join(run, 'client/steam.exe'); await mkdir(path.dirname(fakeSteam)); await writeFile(fakeSteam, 'FAKE_CLIENT_NEVER_EXECUTE');
+  const steamConfig = configSchema.parse({ ...config, launchVia: 'steam', steamExecutable: fakeSteam });
+  const steamDriver: ProcessDriver = { inspect: async () => processes, launch: async (executable, args) => {
+    assert.equal(executable, fakeSteam); assert.deepEqual(args, ['-applaunch', '730', '-tools', '-addon', 'fixture', '-condebug']);
+    processes = [{ pid: 202, name: 'cs2.exe', executablePath: path.join(game, 'bin/win64/cs2.exe'), commandLine: '-steam -tools -addon fixture -condebug', createdAtUtc: null }]; return 201;
+  } };
+  const steamSession = await launchDebug(steamConfig, 'fixture', steamDriver); current = steamSession.sessionId;
+  assert.equal(steamSession.launcher?.method, 'steam'); assert.equal(steamSession.launch.starterPid, 201);
+  assert.deepEqual(steamSession.launch.observedPids, [202]); processes = [];
+  await closeDebug(steamSession.sessionId, true, steamDriver); current = undefined;
   const failed: ProcessDriver = { inspect: async () => [], launch: async () => { throw new AppError('DEBUG_LAUNCH_FAILED', 'synthetic launch failure'); } };
   await assert.rejects(launchDebug(config, 'fixture', failed), error('DEBUG_LAUNCH_FAILED'));
   assert.equal((await statusDebug(undefined, driver)).activeSessionId, null);

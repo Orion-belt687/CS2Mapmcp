@@ -79,6 +79,7 @@ export async function writeTextSource(config: Config, action: 'commit' | 'restor
   (action === 'commit' ? textCommitInput : textRestoreInput).parse(input);
   if (!project(config, input.projectId).textWritesEnabled) throw new AppError('TEXT_WRITES_DISABLED', '项目未启用 textWritesEnabled；仍可读取并生成候选。');
   const source = await textPath(config, input.projectId, input.fileId), directory = path.join(root, input.planId), ext = path.extname(source);
+  if (await optionalBytes(path.join(directory, 'batch-membership.json'))) throw new AppError('TEXT_BATCH_MEMBER', '该候选属于多文件批次，请使用批次提交/恢复接口。');
   let plan: z.infer<typeof textPlan>;
   try { plan = textPlan.parse(JSON.parse((await readTextBytes(path.join(directory, 'plan.json'))).toString('utf8'))); }
   catch (e) { if (e instanceof AppError && e.code === 'PATH_NOT_ALLOWED') throw e; throw new AppError('TEXT_PLAN_INVALID', '计划不存在、未完成或格式无效。'); }

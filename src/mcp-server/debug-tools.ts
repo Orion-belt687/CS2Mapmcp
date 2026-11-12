@@ -27,7 +27,7 @@ export async function discoverDebug(config: Config, projectId: string) {
   project(config, projectId);
   try {
     const debug = await loadDebugConfig();
-    return { configured: true, profiles: debug.profiles.filter(p => p.projectId === projectId).map(p => ({ profileId: p.profileId, addon: p.addon, map: p.map,
+    return { configured: true, launchVia: debug.launchVia, profiles: debug.profiles.filter(p => p.projectId === projectId).map(p => ({ profileId: p.profileId, addon: p.addon, map: p.map,
       logs: p.logs.map(l => ({ logId: l.logId, sourceKind: l.sourceKind })) })), installationSource: process.env.CS2_GAME_ROOT ? 'CS2_GAME_ROOT' : debug.gameRoot ? 'local_debug_config' : 'not_configured' };
   } catch (e) { if (e instanceof AppError && e.code === 'DEBUG_NOT_CONFIGURED') return { configured: false, profiles: [], installationSource: 'not_configured' }; throw e; }
 }

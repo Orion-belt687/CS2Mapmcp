@@ -35,6 +35,7 @@ function expandConfigPaths(raw: any) {
       if (typeof m.source?.gameAddonRoot === 'string') m.source.gameAddonRoot = expand(m.source.gameAddonRoot);
     }
     if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
+    for (const profile of Array.isArray(p.logProfiles) ? p.logProfiles : []) if (typeof profile.materialRoot === 'string') profile.materialRoot = expand(profile.materialRoot);
     for (const task of Array.isArray(p.buildTasks) ? p.buildTasks : []) {
       if (typeof task.executable === 'string') task.executable = expand(task.executable);
       for (const field of ['args', 'versionArgs']) if (Array.isArray(task[field])) task[field] = task[field].map((v: unknown) => typeof v === 'string' ? expand(v) : v);

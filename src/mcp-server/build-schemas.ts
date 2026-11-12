@@ -14,5 +14,5 @@ export const buildTask = z.object({ taskId: id, kind: z.enum(['script_bundle', '
   enabled: z.boolean().default(false)
 }).strict();
 export type BuildTask = z.infer<typeof buildTask>;
-export const buildStartInput = z.object({ projectId: id, taskId: id, candidatePlanId: guid.optional() }).strict();
+export const buildStartInput = z.object({ projectId: id, taskId: id, candidatePlanId: guid.optional(), candidateBatchId: guid.optional() }).strict();
 export const buildStatusInput = z.object({ projectId: id, buildId: guid }).strict();

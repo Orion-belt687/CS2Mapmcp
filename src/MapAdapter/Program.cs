@@ -16,7 +16,7 @@ try
     int exitCode;
     if (args is ["capabilities"])
     {
-        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections", "geometry" }, patches = new[] { "patch-plan", "patch-apply" }, edits = new[] { "edit-plan", "edit-apply" }, sourceWrites = new[] { "source-commit", "source-restore" }, textWrites = new[] { "text-commit", "text-restore" } };
+        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections", "geometry" }, patches = new[] { "patch-plan", "patch-apply" }, edits = new[] { "edit-plan", "edit-apply" }, sourceWrites = new[] { "source-commit", "source-restore" }, textWrites = new[] { "text-commit", "text-restore" }, textBatchWrites = new[] { "text-batch-commit", "text-batch-restore", "text-batch-recover" } };
         exitCode = 0;
     }
     else if (args is [var query, "--map", var mapPath, "--query", var queryJson] && query is "summary" or "find" or "get" or "connections" or "geometry")
@@ -32,6 +32,11 @@ try
     else if (args is [var writeAction, "--map", var writeMap, "--directory", var writeDirectory, "--query", var writeJson] && writeAction is "source-commit" or "source-restore" or "text-commit" or "text-restore")
     {
         result = SourceTransactions.Run(writeAction, writeMap, writeDirectory, writeJson);
+        exitCode = 0;
+    }
+    else if (args is [var batchAction, "--directory", var batchDirectory, "--query", var batchJson] && batchAction is "text-batch-commit" or "text-batch-restore" or "text-batch-recover")
+    {
+        result = TextBatchTransactions.Run(batchAction[11..], batchDirectory, batchJson);
         exitCode = 0;
     }
     else if (args is ["self-test"])

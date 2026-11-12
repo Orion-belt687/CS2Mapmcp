@@ -49,6 +49,7 @@ export const buildRecord = z.object({ schemaVersion: z.literal(1), projectId: z.
   executable: z.string(), executableSha256: z.string(), toolVersion: z.string().nullable(),
   dependencyVersions: z.array(z.object({ path: z.string(), name: z.string(), version: z.string() })).max(1000),
   candidate: z.object({ planId: guid, fileId: z.string(), sourceSnapshotId: z.string(), candidateSnapshotId: z.string() }).nullable(),
+  candidateBatch: z.object({ batchId: guid, batchSnapshotId: z.string(), planIds: z.array(guid).max(16) }).nullable().default(null),
   exitCode: z.number().int().nullable(), failureCode: z.string().nullable(),
   log: file.nullable(), artifacts: z.array(file).max(128), terminationConfirmed: z.boolean(),
   validation: z.object({ build: z.enum(['not_run', 'passed', 'failed']), deployment: z.literal('not_run'), gameplay: z.literal('not_run'), runtimeIdentity: z.literal('unknown') })

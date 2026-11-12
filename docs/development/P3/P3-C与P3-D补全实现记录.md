@@ -50,3 +50,7 @@ MG_HACHIMI 新确认的静态链是 `hachimi.ts:935 → SetProgressBar → Pulse
 临时证据位于 `.local/p3/completion-20261102/` 及测试输出标明的独立目录；最终组合验收为 `.local/p3/api-diff-smoke-bhSBgi/`、`.local/p3/bindings-extended-Ay994u/`，兼容记录为 `.local/p3/project-smoke-XxVDjQ/`；`.local/p3/api/` 既有历史保留，自制基线使用独立项目 ID。未编译地图或运行游戏。
 
 实现入口：[api-diff.ts](../../../src/mcp-server/api-diff.ts)、[script-project-worker.ts](../../../src/mcp-server/script-project-worker.ts)、[pulse-analysis.ts](../../../src/mcp-server/pulse-analysis.ts)、[script-bindings.ts](../../../src/mcp-server/script-bindings.ts)。
+
+## 2026-11-05：真实声明历史补验
+
+本机更新后的真实声明已捕获，与 10 月 31 日历史快照比较：14 新增、6 弃用标记、1 签名变化，0 删除，结构覆盖 complete。MG_HACHIMI 同捕获输入、同检查器双基线均 0 诊断；9 处变化符号引用均涉及新弃用接口；旧 expectedBaselineId 正确拒绝。当前 BuildID 单独留存，旧 BuildID 未捕获，不反推。具体哈希、版本、引用与调用结果见 [真实更新验收记录](真实API更新与客户端验收-2026-11-05.md)。没有迁移工程或验证新引擎下玩法。

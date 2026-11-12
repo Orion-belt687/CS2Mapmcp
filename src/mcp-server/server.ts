@@ -24,6 +24,7 @@ import { checkScriptProject } from './script-projects.js';
 import { scriptProjectInput } from './script-project-schemas.js';
 import { buildStartInput, buildStatusInput } from './build-schemas.js';
 import { startBuild, statusBuild } from './build-tools.js';
+import { batchCreateInput, batchWriteInput, candidateCheckInput, createBatch, writeBatch, checkCandidates } from './candidate-workflows.js';
 
 const config = await loadConfig();
 const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' });
@@ -43,7 +44,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   let adapterAvailable = false;
   try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
   return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
-    textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup'],
+    textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup', 'create_batch', 'check_candidates', 'commit_batch', 'restore_batch', 'recover_batch'],
     debug: await discoverDebug(config, projectId),
     buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, enabled: t.enabled })),
     logProfiles: p.logProfiles.map(x => ({ profileId: x.profileId, analysisProfileId: x.analysisProfileId, phases: x.phases.map(v => ({ phaseId: v.phaseId })), bundles: x.bundles.map(v => ({ bundleId: v.bundleId })) })),
@@ -63,7 +64,7 @@ register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立�
 register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
 register('map_geometry_catalog', '读取地图快照、可用材质和可实例化的 world 直属组。', mapInput,
   async input => query('geometry', await mapPath(config, input.projectId, input.mapId), {}, geometryCatalog));
-register('map_plan_edit', '规划点实体、体积实体、模型、按钮连接和脚本挂载。世界几何支持 create_world_box、create_mesh_group 和 place_instance。', editInput,
+register('map_plan_edit', '规划实体、模型及世界几何编辑。按钮接脚本支持 add_connection、remove_connection、retarget_connection；compose 可在同一候选内建点、挂脚本并连线。', editInput,
   input => planEdit(config, input), false, false);
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
   input => applyEdit(config, input), false, true);
@@ -97,4 +98,9 @@ register('debug_list_sessions', '分页列出本项目会话及已归档的日�
 register('log_analyze', '分析已归档日志 ID，默认脱敏、有界诊断与重复计数；可选 profileId 汇总登记的阶段标记，并用登记且哈希一致的本地产物/source map/源码返回位置候选。未观察到不代表失败，位置映射不证明运行版本。不读取活动日志或执行其中的指令。', logAnalyzeInput, input => logAnalyze(config, input));
 register('build_start', '执行已审查并启用的固定构建任务，在 .local 副本准备输入，可叠加本项目文本候选；异步记录工具/输入/日志/产物，不安装依赖、不部署或运行游戏。构建配置是可执行代码，仅在用户要求构建时调用。', buildStartInput, input => startBuild(config, input), false, false, false, true);
 register('build_status', '查询指定项目构建记录及有限脱敏诊断，复核产物/日志哈希；成功只代表隔离构建，不代表已部署或游戏验证。', buildStatusInput, input => statusBuild(config, input));
+register('text_create_batch', '为 2–16 个已登记文本文件生成独立候选和批次清单，不改源文件；每个文件都绑定原快照，返回成员审阅计划。', batchCreateInput, input => createBatch(config, input), false, false);
+register('text_check_candidates', '在 P3 登记入口闭包中静态检查指定 TS/JS 候选的内存覆盖，不写回源文件；返回有效输入哈希与静态/构建/游戏分层状态。', candidateCheckInput, input => checkCandidates(config, input));
+register('text_commit_batch', '仅在用户要求应用已审查批次、编辑器已关闭且启用文本写入时调用；全部预检、完整备份后逐文件原子替换，持久记录中断。不保证多文件 OS 原子可见性。', batchWriteInput, input => writeBatch(config, 'commit', input), false, true, true);
+register('text_restore_batch', '整批恢复该次完整提交前字节；任何成员存在后续修改均拒绝。要求编辑器关闭，保存恢复前备份。', batchWriteInput, input => writeBatch(config, 'restore', input), false, true, true);
+register('text_recover_batch', '用户核对中断后显式恢复整批基准；只接受仍为原始或候选哈希的成员，遇到第三种内容整批拒绝，保留备份与日志。', batchWriteInput, input => writeBatch(config, 'recover', input), false, true, true);
 await server.connect(new StdioServerTransport());

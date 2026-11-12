@@ -20,6 +20,7 @@ const sourceSchema = z.object({ logId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
 const sessionSchema = z.object({ schemaVersion: z.literal(1), sessionId: guid, profileId: z.string(), projectId: z.string(), addon: z.string(), map: z.string(),
   createdAtUtc: z.string(), state: z.enum(['prepared', 'launch_requested', 'launch_failed', 'archived', 'closed_without_archive']),
   executable: z.string(), args: z.array(z.string()), workingDirectory: z.string(), contentRoot: z.string(), outputRoot: z.string(),
+  launcher: z.object({ method: z.enum(['direct', 'steam']), executable: z.string(), args: z.array(z.string()), workingDirectory: z.string() }).strict().optional(),
   sources: z.array(sourceSchema).max(8),
   launch: z.object({ starterPid: z.number().int().nullable(), parametersObserved: z.boolean(), observedPids: z.array(z.number().int()),
     mapIdentity: z.literal('requested_not_verified'), error: z.string().nullable() }).strict(),
@@ -98,7 +99,7 @@ async function locked<T>(action: () => Promise<T>) {
 export async function previewDebug(config: DebugConfig, profileId: string, driver: ProcessDriver) {
   const p = await resolveProfile(config, profileId), running = await driver.inspect(), activeSessionId = await active();
   return { status: 'preview', profileId, projectId: p.profile.projectId, addon: p.profile.addon, map: p.profile.map,
-    executable: p.executable, args: p.args, workingDirectory: p.gameRoot, contentRoot: p.contentRoot, outputRoot: p.outputRoot,
+    executable: p.executable, args: p.args, launcher: p.launcher, workingDirectory: p.gameRoot, contentRoot: p.contentRoot, outputRoot: p.outputRoot,
     logs: await Promise.all(p.profile.logs.map(async log => ({ ...log, sourcePath: await resolveLog(p.gameRoot, log) }))),
     running: running.map(p => ({ pid: p.pid, name: p.name })), activeSessionId, canLaunch: running.length === 0 && activeSessionId === null,
     note: '只预览；启动参数来自本机 launcher 字符串与官方日志选项，地图加载和实际日志落点须现场确认。' };
@@ -115,14 +116,14 @@ export async function launchDebug(config: DebugConfig, profileId: string, driver
       sources.push({ logId: log.logId, sourceKind: log.sourceKind, origin: log.root === 'game' ? 'engine_file' as const : 'user_export' as const, sourcePath, before: before?.snapshot ?? null });
     }
     const s: Session = { schemaVersion: 1, sessionId, profileId, projectId: p.profile.projectId, addon: p.profile.addon, map: p.profile.map,
-      createdAtUtc: now(), state: 'prepared', executable: p.executable, args: p.args, workingDirectory: p.gameRoot,
+      createdAtUtc: now(), state: 'prepared', executable: p.executable, args: p.args, launcher: p.launcher, workingDirectory: p.gameRoot,
       contentRoot: p.contentRoot, outputRoot: p.outputRoot, sources,
       launch: { starterPid: null, parametersObserved: false, observedPids: [], mapIdentity: 'requested_not_verified', error: null }, finishedAtUtc: null, closeReason: null };
     await mkdir(directory); await atomicRecord(path.join(directory, 'session.json'), s);
     await writeNew(activePath, JSON.stringify({ sessionId }));
     try {
       await requireStopped(driver);
-      s.launch.starterPid = await driver.launch(p.executable, p.args, p.gameRoot);
+      s.launch.starterPid = await driver.launch(p.launcher.executable, p.launcher.args, p.launcher.workingDirectory);
     } catch (e) {
       s.state = 'launch_failed'; s.launch.error = e instanceof Error ? e.message : String(e);
       await atomicRecord(path.join(directory, 'session.json'), s); await clearActive(sessionId); throw e;
@@ -131,7 +132,10 @@ export async function launchDebug(config: DebugConfig, profileId: string, driver
     // Preserve a successful spawn before observation, so inspection failure cannot invite a duplicate launch.
     await atomicRecord(path.join(directory, 'session.json'), s);
     try {
-      const processes = await driver.inspect();
+      let processes = await driver.inspect();
+      if (p.launcher.method === 'steam') for (let attempt = 0; attempt < 2 && !processes.some(x => path.resolve(x.executablePath).toLowerCase() === p.executable.toLowerCase()); attempt++) {
+        await pause(500); processes = await driver.inspect();
+      }
       const matching = processes.filter(x => path.resolve(x.executablePath).toLowerCase() === p.executable.toLowerCase() &&
         /(?:^|\s)-tools(?:\s|$)/i.test(x.commandLine) && /(?:^|\s)-condebug(?:\s|$)/i.test(x.commandLine) &&
         new RegExp(`(?:^|\\s)-addon\\s+${p.profile.addon}(?:\\s|$)`, 'i').test(x.commandLine));

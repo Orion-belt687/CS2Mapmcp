@@ -56,3 +56,15 @@ stdout/stderr 合并捕获，最多 8 MiB；不承诺跨流严格时序，日志
 首轮沙箱内 taskkill 被 Windows 拒绝，正确保留 interrupted 与锁；沙箱外验收通过，报告 `.local/p4/builds/test-YDeSTo/report.json`（88 次 SDK 调用，含轮询，次数随调度变化）。P4-A 回归 21 次通过，报告 `.local/p4/mcp-smoke-5lm58t/report.json`。本机 resourcecompiler -help 只作参数核对，未编译真实 Valve 地图/资源，未运行 Rollup 工程，也未部署或启动游戏；三类 kind 的自动验收使用同一自制 Node fixture，不冒称为 Valve 编译成功。
 
 实现：[build-tools.ts](../../../src/mcp-server/build-tools.ts)、[build-worker.ts](../../../src/mcp-server/build-worker.ts)、[build-storage.ts](../../../src/mcp-server/build-storage.ts)、[build-schemas.ts](../../../src/mcp-server/build-schemas.ts)。
+
+## 2026-11-04：真实编译与多文件候选补验
+
+本节更新上文首轮自制验收的边界。真实 Rollup 生成 main.vjs/source map 成功；多文件候选批次隔离构建成功，text_check_candidates 可核对同候选/项目输入与产物，游戏证据独立。新增 candidateBatchId 与 candidatePlanId 互斥。最终 test:p4b 105 次 SDK 调用通过（含轮询，次数随调度变化），报告 .local/p4/builds/test-SXXx2r/report.json。
+
+直接在 SDK content 根外调用本机 RC 曾出现路径拆分失败。可选适配器 [compile-valve-staged.mjs](../../../scripts/compile-valve-staged.mjs)将固定输入复制到配置游戏安装的 content/csgo_addons/mcp_build_<随机ID>，调用本机 resourcecompiler，-outroot 保持在隔离构建目录，规范化随机 addon 输出层级。最终仅在规范路径、owner token、完整文件集合及哈希一致时删除本次独有暂存目录；外部改动则保留。强制中止可能遗留目录，须核对所有权和内容后人工清理。
+
+使用 [模板](../../../config/build-tasks.example.json)的 resource 项前，将适配器复制到登记工程 tools/compile.mjs，准备实际 materials/example.vmat，设置 CS2_GAME_ROOT（指向 game），审查 --allow-sdk-stage 后才启用任务。它需要在 SDK content 写入唯一暂存目录，不修改已有 addon；SDK 依赖挂载来自实际安装，不能视为完全自包含构建。地图模板仍是待适配示意，未取得 MCP 整图构建正例。
+
+本机 vmat 真实编译 4 compiled/0 failed，VJS 1 compiled/0 failed；.js 在该任务中被跳过，不能当作脚本资源编译成功。Pulse 缺 CompileKV3 类型登记，经用户单独批准临时登记后编译成功，立即恢复全局 SDK 文件；通用适配器不自动登记，仅可用 --expected-assettypes-sha 核对审查过的类型表。过程与游戏反馈见 [运行记录](../MG_HACHIMI/真实闭环验收与临时部署恢复-2026-11-04.md)。
+
+最终适配器补全暂存文件集合核对后，再次真实材质构建成功：`cab879a9-76e1-4019-be55-ef0813e8b852`，`materials/probe.vmat_c` 3,444 bytes；构建结束无 `mcp_build_*` 遗留目录。记录 `.local/closeout/material-final-status.json`，不提交该产物。

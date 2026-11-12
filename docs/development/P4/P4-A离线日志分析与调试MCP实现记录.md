@@ -117,3 +117,9 @@ gameRoot 指 CS2 安装中的 **game 目录**。在该根下拼接 bin/win64/cs2
 P4-A 的有限离线输入、诊断、阶段证据和登记源码关联范围已补齐。同日后续 [P4-B](P4-B受控构建实现与验证记录.md)增加固定构建及输入/产物记录，当前共 31 个工具；部署对应和实际游戏加载身份仍未知。
 
 补充回归：test:debug 自制进程驱动通过（4 次模拟启动，未执行游戏），报告 .local/p4/test-2V9JOp/report.json；对用户现有归档再次只读调用 log_analyze 通过，298799 bytes/2937 行/50 类/145 次，与历史结果一致，未启用额外 profile。报告 .local/p4/completion-real-report.json。
+
+## 2026-11-04：真实 Rollup 材料与运行正例
+
+logProfiles 可选 materialRoot 指向独立本机材料根（缺省项目根），继续拒绝链接/越界，逐文件核对哈希及大小。支持普通 v3 map 的 x_google_ignoreList/ignoreList 有界元数据，不据此过滤事件。真实 Rollup 材料已登记，历史栈可返回本地 TS 候选；当前磁盘一致不证明历史加载身份。最终 test:p4 21 次通过，报告 .local/p4/mcp-smoke-2gXrwQ/report.json。
+
+本轮临时补 Pulse/cfg 后用户确认主要玩法正常；新归档 5,261,438 bytes，观察到谱面阶段各 56 次。日志保留其他缺失项，不把有限分析当成全部问题已清零。来源、行号、材料与恢复边界见 [真实闭环记录](../MG_HACHIMI/真实闭环验收与临时部署恢复-2026-11-04.md)。

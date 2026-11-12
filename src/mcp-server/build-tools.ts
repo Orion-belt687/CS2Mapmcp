@@ -11,8 +11,10 @@ import { digest, within } from './script-project-fs.js';
 import { textPath } from './text-files.js';
 import { textPlan } from './text-schemas.js';
 import { analyzeLogText, redactLog } from './log-analysis.js';
+import { readCandidate, loadBatch } from './candidate-workflows.js';
 
 export async function startBuild(config: Config, input: z.infer<typeof buildStartInput>) {
+  if (input.candidatePlanId && input.candidateBatchId) throw new AppError('BUILD_CANDIDATE_INVALID', '单文件候选与批次不能同时指定。');
   const p = project(config, input.projectId), task = p.buildTasks.find(v => v.taskId === input.taskId);
   if (!task) throw new AppError('BUILD_TASK_NOT_FOUND', '固定构建任务未登记。');
   if (!task.enabled) throw new AppError('BUILD_DISABLED', '任务未启用；请先审查固定构建代码、参数及依赖。');
@@ -36,7 +38,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       state: 'preparing', createdAtUtc: new Date().toISOString(), finishedAtUtc: null, workerPid: null,
       sourceRoot, lockKey, inputs: [], inputsSha256: '', configSha256: digest(JSON.stringify(task)), executable,
       executableSha256: tool.sha256, toolVersion: null, dependencyVersions: [], candidate: null,
-      exitCode: null, failureCode: null, log: null, artifacts: [], terminationConfirmed: true,
+      candidateBatch: null, exitCode: null, failureCode: null, log: null, artifacts: [], terminationConfirmed: true,
       validation: { build: 'not_run', deployment: 'not_run', gameplay: 'not_run', runtimeIdentity: 'unknown' } };
     await saveRecord(directory, record);
     try {
@@ -69,13 +71,25 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       }
       for (const relative of task.inputs) await copy(relative);
       if (!record.inputs.length) throw new AppError('BUILD_INPUT_MISSING', '任务没有有效输入，或输入与输出重叠。');
-      if (input.candidatePlanId) {
-        const candidateDirectory = path.join(workspace, '.local/p2/text', input.candidatePlanId);
+      const planIds = input.candidatePlanId ? [input.candidatePlanId] : [];
+      let batchMembers: { planId: string; sourceSnapshotId: string; candidateSnapshotId: string }[] = [];
+      if (input.candidateBatchId) {
+        const batch = await loadBatch(config, input.projectId, input.candidateBatchId);
+        planIds.push(...batch.manifest.members.map(m => m.planId));
+        batchMembers = batch.manifest.members;
+        record.candidateBatch = { batchId: input.candidateBatchId, batchSnapshotId: batch.batchSnapshotId, planIds };
+      }
+      for (const planId of planIds) {
+        const checked = await readCandidate(config, input.projectId, planId, false);
+        const member = batchMembers.find(v => v.planId === planId);
+        if (input.candidateBatchId && (!member || member.sourceSnapshotId !== checked.plan.sourceSnapshotId || member.candidateSnapshotId !== checked.plan.candidateSnapshotId))
+          throw new AppError('BUILD_CANDIDATE_CHANGED', '批次与候选快照不符。');
+        const candidateDirectory = path.join(workspace, '.local/p2/text', planId);
         const plan = textPlan.parse(JSON.parse((await stableBytes(path.join(candidateDirectory, 'plan.json'))).bytes.toString('utf8')));
-        if (plan.planId !== input.candidatePlanId || plan.projectId !== input.projectId)
+        if (plan.planId !== planId || plan.projectId !== input.projectId)
           throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
         const source = await textPath(config, input.projectId, plan.fileId);
-        if (plan.planId !== input.candidatePlanId || plan.projectId !== input.projectId || plan.sourcePath !== source)
+        if (plan.planId !== planId || plan.projectId !== input.projectId || plan.sourcePath !== source)
           throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
         const relative = path.relative(sourceRoot, source).replaceAll('\\', '/'), entry = record.inputs.find(v => v.path === relative);
         const candidate = await stableBytes(path.join(candidateDirectory, `candidate${path.extname(source)}`));
@@ -83,7 +97,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
           throw new AppError('BUILD_CANDIDATE_CHANGED', '候选、原始快照或登记输入不符。');
         await writeFile(await safeChild(work, relative), candidate.bytes);
         entry.sha256 = candidate.sha256; entry.bytes = candidate.bytes.length;
-        record.candidate = { planId: plan.planId, fileId: plan.fileId, sourceSnapshotId: plan.sourceSnapshotId, candidateSnapshotId: plan.candidateSnapshotId };
+        if (!input.candidateBatchId) record.candidate = { planId: plan.planId, fileId: plan.fileId, sourceSnapshotId: plan.sourceSnapshotId, candidateSnapshotId: plan.candidateSnapshotId };
       }
       for (const [relative, hash] of originals) if ((await fileIdentity(await safeChild(sourceRoot, relative), 16 * 1024 * 1024)).sha256 !== hash)
         throw new AppError('BUILD_INPUT_CHANGED', '准备副本期间源输入变化；请重新构建。');
@@ -97,7 +111,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       await new Promise<void>((resolve, reject) => { worker.once('spawn', resolve); worker.once('error', reject); });
       worker.unref(); dispatched = true;
       return { projectId: input.projectId, taskId: input.taskId, buildId, state: 'queued', inputsSha256: record.inputsSha256,
-        candidate: record.candidate, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
+        candidate: record.candidate, candidateBatch: record.candidateBatch, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
     } catch (e) {
       record.state = 'failed'; record.failureCode = e instanceof AppError ? e.code : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'BUILD_INPUT_MISSING' : 'BUILD_PREPARE_FAILED';
       record.finishedAtUtc = new Date().toISOString(); record.validation.build = 'failed'; await saveRecord(directory, record);
@@ -129,7 +143,7 @@ export async function statusBuild(config: Config, input: z.infer<typeof buildSta
       version: record.task.executable === 'node' && record.task.versionArgs.length === 1 && record.task.versionArgs[0] === '--version' ? record.toolVersion : null,
       versionProbeOutput: record.toolVersion ? redactLog(record.toolVersion).slice(0, 2048) : null },
     dependencies: record.dependencyVersions.slice(0, 20).map(v => ({ ...v, path: redactLog(v.path), name: redactLog(v.name), version: redactLog(v.version) })),
-    dependencyCount: record.dependencyVersions.length, candidate: record.candidate, exitCode: record.exitCode, failureCode: record.failureCode,
+    dependencyCount: record.dependencyVersions.length, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode,
     artifacts: record.artifacts.slice(0, 32).map(v => ({ ...v, path: redactLog(v.path) })), artifactCount: record.artifacts.length,
     metadataTruncated: record.artifacts.length > 32 || record.dependencyVersions.length > 20, log: record.log,
     terminationConfirmed: record.terminationConfirmed, validation: record.validation, diagnostics,

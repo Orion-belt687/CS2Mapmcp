@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import path from 'node:path';
 import { id, snapshot, AppError } from './schemas.js';
 const relative = z.string().min(1).max(512).refine(s => !/^(?:[\\/]|[a-z]:)/i.test(s) && !s.includes(':') && !s.split(/[\\/]/).includes('..'));
 const pinned = z.object({ path: relative, sha256: snapshot }).strict();
 export const logProfile = z.object({ profileId: id, analysisProfileId: id.optional(),
+  materialRoot: z.string().refine(s => path.isAbsolute(s) && !/^(?:\\\\|\/\/)/.test(s)).optional(),
   phases: z.array(z.object({ phaseId: id, marker: z.string().min(1).max(128) }).strict()).max(32).default([]),
   bundles: z.array(z.object({ bundleId: id, logPath: relative, product: pinned, sourceMap: pinned,
     sources: z.array(pinned.extend({ mapSource: z.string().min(1).max(512) }).strict()).min(1).max(64) }).strict()).max(8).default([])

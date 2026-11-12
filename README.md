@@ -1,8 +1,8 @@
 # CS2Mapmcp
 
-本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划 v0.2](docs/development/planning/CS2地图编辑MCP总体规划.md)。
+本地 CS2 addon 诊断与受控修改 MCP 项目，目标是关联地图、脚本、资源及验证证据，支持有依据的小修改。统一定位与路线见 [总体规划](docs/development/planning/CS2地图编辑MCP总体规划.md)。
 
-截至 2026-11-03：P0 往返、P1 查询、P2-A/B 地图候选/提交恢复、P2-C 单文件文本候选/提交恢复、P3-A/B 脚本检查、P3-C API 历史与有限结构差异/工程影响、P3-D 有限实体/资源关联均已实现，共 29 个 MCP 工具。地图及文本写入分别默认关闭；P1 目标客户端及 P2 真实地图验收仍待完成，独立调试入口与显式日志归档已提供本地脚本；P4-A 有限离线分析及调试 MCP 已实现，受控构建尚未实现。最新日志接口与边界见 [P4-A 实现记录](docs/development/P4/P4-A离线日志分析与调试MCP实现记录.md)。后文日期段落保留当时交付状态。
+P0–P4 已交付 **36 个 MCP 工具**。地图与文本写入分别默认关闭。P1 原生客户端查询、P2 候选 Hammer 保存和 P3-C 真实 API 对比均已于 11 月 5 日验收。P5 当前规划聚焦 Valve 官方实体节点。各文档用途见[文档导航](docs/README.md)，验证结果见[收尾清单](docs/development/planning/剩余工作与验收清单-2026-11-04.md)。
 
 2026-10-18 实测 `mcp_lab.vmap`：761 个 DMX 元素、69 个实体、6 项前缀属性；往返比较 16,013 项记录，差异 0，源文件未变。2026-10-19 用户确认副本在 Hammer 打开和保存成功。
 
@@ -93,7 +93,7 @@ npm.cmd test
 
 每次操作保存到 `.local/p2/<planId>/`：`plan.json`、`baseline.vmap`、`candidate.vmap`、`semantic-diff.json`、`report.json`。成功计划重试会检查候选哈希后返回原记录；未完成操作保留 `failure.json` 或锁文件时应生成新计划，不自动覆盖已有文件。完成记录中的 `sourceUnchanged` 表示生成候选时的检查结果。
 
-程序验证已通过，**本次 P2 候选仍待 Hammer 打开和位置核对，目标 AI 客户端自然语言验收也尚未完成**。未执行地图编译或游戏加载。实际结果见 [P2-A 实现与验证记录](docs/development/P2/P2-A实现与验证记录.md)。
+P2 首版的程序验证见 [P2-A 实现与验证记录](docs/development/P2/P2-A实现与验证记录.md)。2026-11-04 已补真实地图提交/恢复及用户 Hammer 位置核对，证据和仍待验收项见 [收尾记录](docs/development/P2/候选验证与多文件事务收尾记录.md)。
 
 ## P2-B 提交与恢复
 
@@ -220,3 +220,11 @@ DMX 读写基于 [Datamodel.NET / KeyValues2](https://github.com/ValveResourceFo
 新增 `build_start` / `build_status`，合计 **31 个 MCP 工具**。项目 `buildTasks` 登记脚本/Valve 资源/地图的固定命令，默认禁用；`project_inspect` 可发现任务。输入复制到 `.local/p4/builds/<buildId>/work`，可用 `candidatePlanId` 叠加本项目单文件文本候选。异步 worker 记录输入、工具/依赖、日志与产物哈希；成功仅代表隔离构建，不自动部署或运行游戏。
 
 任务模板：[build-tasks.example.json](config/build-tasks.example.json)；调用、限制和实际验收见 [P4-B 实现记录](docs/development/P4/P4-B受控构建实现与验证记录.md)。`npm.cmd run build:ts` 后重连 MCP；`npm.cmd run test:p4b` 执行自制构建验收。Windows 超时进程树清理需要宿主允许 taskkill；查询/终止失败会保留中断锁。尚未完成的功能和现场验收见 [剩余清单](docs/development/planning/剩余工作与验收清单-2026-11-04.md)。
+
+## 2026-11-04：候选与真实验收收尾
+
+新增 5 个工具，合计 36 个：text_create_batch、text_check_candidates、text_commit_batch、text_restore_batch、text_recover_batch。调用流程、参数、恢复边界及最小测试见 [收尾记录](docs/development/P2/候选验证与多文件事务收尾记录.md)。build_start 可选 candidateBatchId；与 candidatePlanId 互斥。多文件提交逐文件原子替换，发生中断需显式恢复，不承诺全部文件同时可见。
+
+调试配置可选 launchVia: steam，并登记 steamExecutable 或设置 CS2_STEAM_EXE；默认 direct，不推断客户端盘符。真实资源固定任务可选 [SDK 暂存适配器](scripts/compile-valve-staged.mjs)，使用方式见 [P4-B](docs/development/P4/P4-B受控构建实现与验证记录.md)。新代码构建后重连 MCP。
+
+2026-11-05：原生 Codex MCP 查询、真实 API 历史对比及用户另存后的 Hammer 修改候选保存三项验收均通过。API 对比识别 21 项变化，同输入双基线均 0 诊断；Hammer 保存保留目标 CT (288,288,32)，完整引用图配对后只剩 3 项编辑器元数据差异。证据及边界见 [客户端与真实 API 验收](docs/development/P3/真实API更新与客户端验收-2026-11-05.md)。

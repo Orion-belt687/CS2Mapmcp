@@ -13,6 +13,7 @@ const run = await mkdtemp(path.join(buildRoot, 'test-')), root = path.join(run, 
 await mkdir(path.join(root, 'src'), { recursive: true });
 const original = 'export const value: number = 1;\n';
 await writeFile(path.join(root, 'src/main.ts'), original);
+await writeFile(path.join(root, 'src/helper.ts'), 'export const helper: number = 1;\n');
 await writeFile(path.join(root, 'runner.mjs'), await readFile(path.join(workspace, 'tests/fixtures/build/runner.mjs')));
 await writeFile(path.join(root, 'package.json'), JSON.stringify({ name: 'self-authored-build-fixture', version: '1.0.0', type: 'module' }));
 await writeFile(path.join(root, 'package-lock.json'), '{"lockfileVersion":3,"packages":{}}');
@@ -25,7 +26,7 @@ const tasks = [task('ok', 'ok'), task('slow', 'slow'), task('fail', 'fail'), tas
   task('map', 'ok', { kind: 'valve_map', outputDirectory: 'map-out' }), task('resource', 'ok', { kind: 'valve_resource', outputDirectory: 'resource-out' })];
 const configFile = path.join(run, 'config.json'), projectId = `build_${randomUUID()}`;
 await writeFile(configFile, JSON.stringify({ configVersion: 1, projects: [{ projectId, rootPath: root, maps: [], buildTasks: tasks,
-  textFiles: [{ fileId: 'main', path: 'src/main.ts' }] }, { projectId: 'other', rootPath: root, maps: [] }] }));
+  textFiles: [{ fileId: 'main', path: 'src/main.ts' }, { fileId: 'helper', path: 'src/helper.ts' }] }, { projectId: 'other', rootPath: root, maps: [] }] }));
 let client: Client;
 async function connect() {
   client = new Client({ name: 'p4-build-smoke', version: '1' });
@@ -76,6 +77,16 @@ try {
   const stale = await call('build_start', { taskId: 'ok', candidatePlanId: candidate.planId });
   assert.equal(stale.failureCode, 'BUILD_CANDIDATE_CHANGED');
   await writeFile(path.join(root, 'src/main.ts'), original);
+  const helperBefore = await call('text_read', { fileId: 'helper' });
+  const batch = await call('text_create_batch', { files: [
+    { fileId: 'main', snapshotId: before.snapshotId, edits: [{ oldText: '= 1', newText: '= 3' }] },
+    { fileId: 'helper', snapshotId: helperBefore.snapshotId, edits: [{ oldText: '= 1', newText: '= 4' }] }
+  ] });
+  const batchRun = await call('build_start', { taskId: 'ok', candidateBatchId: batch.batchId });
+  const batchResult = await finish(batchRun.buildId); assert.equal(batchResult.state, 'succeeded', JSON.stringify(batchResult));
+  assert.equal(batchResult.candidateBatch.batchSnapshotId, batch.batchSnapshotId);
+  assert.match(await readFile(path.join(buildDir(batchRun.buildId), 'work/src/helper.ts'), 'utf8'), /= 4/);
+  assert.match(await readFile(path.join(root, 'src/helper.ts'), 'utf8'), /= 1/);
   for (const [taskId, code] of [['fail', 'BUILD_EXIT_NONZERO'], ['missing', 'BUILD_REQUIRED_FILE_MISSING'], ['mutate', 'BUILD_INPUT_MUTATED'], ['timeout', 'BUILD_TIMEOUT'], ['flood', 'BUILD_OUTPUT_LIMIT'], ['deps', 'BUILD_INPUT_MISSING']]) {
     const started = await call('build_start', { taskId }), result = await finish(started.buildId);
     assert.equal(result.state, 'failed', JSON.stringify(result)); assert.equal(result.failureCode, code, JSON.stringify(result)); assert.equal(result.artifacts.length, 0);

@@ -73,12 +73,21 @@ async function allDiagnostics(p: Project) {
 
 type CapturedBaseline = { metadata: Awaited<ReturnType<typeof baseline>>['metadata']; text: string };
 async function run(config: Config, input: ReturnType<typeof scriptProjectInput.parse>, bindingMode = false,
-  saved?: CapturedBaseline, shared?: { host?: ProjectFS }): Promise<any> {
+  saved?: CapturedBaseline, shared?: { host?: ProjectFS }, overlays: { file: string; text: string; sha256: string; bytes: number; baseline: string }[] = []): Promise<any> {
   const base = saved ? { ...saved, p: project(config, input.projectId) } : await baseline(config, input.projectId);
   if (input.expectedBaselineId && input.expectedBaselineId !== base.metadata.baselineId) throw new AppError('API_BASELINE_CHANGED', 'API 基线已变化。');
   const settings = base.p.scripts!.projects.find(s => s.scriptProjectId === input.scriptProjectId)!;
   if (!settings) throw new AppError('SCRIPT_PROJECT_NOT_FOUND', '脚本工程未配置。');
   const host = shared?.host ?? new ProjectFS(base.p.rootPath, settings, libRoot);
+  for (const overlay of overlays) {
+    const file = slash(overlay.file);
+    if (!within(host.source, file) || !/\.(ts|js)$/i.test(file) || host.replaced.some(v => key(v) === key(file)))
+      throw new AppError('CANDIDATE_CHECK_UNSUPPORTED', '候选只能覆盖登记 TS/JS 源码。');
+    host.capture(file, host.source);
+    const captured = host.captured.get(key(file))!;
+    if (captured.sha256 !== overlay.baseline) throw new AppError('INPUT_CHANGED', '候选基准与实际检查源文件不符。');
+    host.overlay(file, overlay.text, overlay.sha256, overlay.bytes);
+  }
   if (shared) shared.host = host;
   const configFile = host.configured(settings.tsconfigPath);
   const original = rawOptions(host, configFile);
@@ -367,10 +376,10 @@ async function runDiff(request: any) {
 }
 
 let payload = '';
-for await (const chunk of process.stdin) { payload += chunk.toString(); if (Buffer.byteLength(payload) > 1024 * 1024) throw new Error('检查请求过大'); }
+for await (const chunk of process.stdin) { payload += chunk.toString(); if (Buffer.byteLength(payload) > 8 * 1024 * 1024) throw new Error('检查请求过大'); }
 try {
   const request = JSON.parse(payload);
-  const result = request.diffMode ? await runDiff(request) : await run(request.config as Config, scriptProjectInput.parse(request.input), request.bindingMode === true);
+  const result = request.diffMode ? await runDiff(request) : await run(request.config as Config, scriptProjectInput.parse(request.input), request.bindingMode === true, undefined, undefined, request.overlays ?? []);
   if (!processGuard.isCancelling()) process.stdout.write(JSON.stringify(result));
 } catch (e) {
   if (!processGuard.isCancelling()) process.stdout.write(JSON.stringify({ error: { code: e instanceof AppError ? e.code : 'SCRIPT_COMPILER_FAILED', message: e instanceof Error ? e.message : String(e) } }));

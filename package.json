@@ -15,6 +15,7 @@
     "test:debug": "node .local/dist/tests/debug-session-smoke.js",
     "test:p4": "node .local/dist/tests/p4-mcp-smoke.js",
     "test:p4b": "node .local/dist/tests/p4-build-smoke.js",
+    "test:workflows": "node .local/dist/tests/candidate-workflows-smoke.js",
     "test:p3": "node .local/dist/tests/p3-smoke.js",
     "test:p3b": "node .local/dist/tests/p3-project-smoke.js",
     "test:p3c": "node .local/dist/tests/p3-api-diff-smoke.js",

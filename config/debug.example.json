@@ -1,5 +1,6 @@
 {
   "configVersion": 1,
+  "launchVia": "direct",
   "profiles": [
     {
       "profileId": "my_addon_debug",

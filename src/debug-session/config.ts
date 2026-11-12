@@ -14,6 +14,7 @@ export const profileSchema = z.object({ profileId: debugId, projectId: debugId, 
     root: z.enum(['game', 'imports']), path: relative.refine(s => /\.(?:log|txt)$/i.test(s)) }).strict()).min(1).max(8)
 }).strict();
 export const configSchema = z.object({ configVersion: z.literal(1), gameRoot: z.string().refine(path.isAbsolute).optional(),
+  launchVia: z.enum(['direct', 'steam']).default('direct'), steamExecutable: z.string().refine(path.isAbsolute).optional(),
   profiles: z.array(profileSchema).min(1).max(32) }).strict();
 export type DebugConfig = z.infer<typeof configSchema>;
 export type DebugProfile = z.infer<typeof profileSchema>;
@@ -59,7 +60,17 @@ export async function resolveProfile(config: DebugConfig, profileId: string) {
   }
   if (!(await stat(executable)).isFile() || !(await stat(mapPath)).isFile()) throw new AppError('DEBUG_INPUT_INVALID', '缺少 CS2 可执行文件或登记源地图。');
   const args = ['-tools', '-addon', profile.addon, '-condebug'];
-  return { profile, gameRoot, executable, args, contentRoot, outputRoot, mapPath };
+  let launcher = { method: 'direct' as 'direct' | 'steam', executable, args, workingDirectory: gameRoot };
+  if (config.launchVia === 'steam') {
+    const client = process.env.CS2_STEAM_EXE || config.steamExecutable;
+    if (!client) throw new AppError('STEAM_CLIENT_NOT_CONFIGURED', 'Steam 启动方式需要 steamExecutable 或 CS2_STEAM_EXE；不从游戏库位置推断客户端路径。');
+    if (!path.isAbsolute(client) || /^(?:\\\\|\/\/)/.test(client) || path.basename(client).toLowerCase() !== 'steam.exe')
+      throw new AppError('PATH_NOT_ALLOWED', 'Steam 客户端必须是登记的本机 steam.exe 绝对路径。');
+    await noLinks(client); const actual = await resolveInput(client);
+    if (!(await stat(actual)).isFile()) throw new AppError('DEBUG_INPUT_INVALID', '登记的 Steam 客户端不是普通文件。');
+    launcher = { method: 'steam', executable: actual, args: ['-applaunch', '730', ...args], workingDirectory: path.dirname(actual) };
+  }
+  return { profile, gameRoot, executable, args, launcher, contentRoot, outputRoot, mapPath };
 }
 export async function resolveLog(gameRoot: string, log: DebugProfile['logs'][number]) {
   const base = log.root === 'game' ? gameRoot : path.join(debugRoot, 'imports');

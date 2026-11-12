@@ -55,11 +55,14 @@ internal static class SourceTransactions
         var changedCode = text ? "TEXT_CHANGED" : "MAP_CHANGED";
         var planId = input.GetProperty("planId").GetString()!;
         Require(Guid.TryParse(planId, out _), "INVALID_ARGUMENT", "planId 无效。");
+        var wiring = !text && input.TryGetProperty("editSchemaVersion", out var editVersion) && editVersion.GetInt32() == 9;
         var expectedDirectory = Path.GetFullPath(text
             ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "text", planId)
+            : wiring ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "edits", planId)
             : Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", planId));
         Require(string.Equals(directory, expectedDirectory, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "操作目录与计划编号不一致。");
         var extension = Path.GetExtension(source);
+        Require(!text || !File.Exists(Path.Combine(directory, "batch-membership.json")), "TEXT_BATCH_MEMBER", "批次成员不能使用单文件写入接口。");
         Require(text ? new[] { ".ts", ".js", ".cfg", ".json" }.Contains(extension, StringComparer.OrdinalIgnoreCase)
             : extension.Equals(".vmap", StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "文件扩展名不受当前操作支持。");
         Require(!source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "源图不能是该操作目录内的产物。");

@@ -72,8 +72,9 @@ function classify(line: string, sourceKind: string): { category: string; severit
   if (/trying to mount an addon.*different from the addon tools mode was launched with/i.test(line)) return { category: 'addon_mount_mismatch', severity: 'warning' };
   if (/Failed to initialize .*driver|\bNVAPI_ACCESS_DENIED\b/i.test(line)) return { category: 'engine_startup_failed', severity: 'error' };
   if (sourceKind === 'build') {
-    const summary = line.match(/\bOK:\s*(\d+) compiled,\s*(\d+) failed(?:,\s*(\d+) skipped)?/);
-    if (summary) return { category: 'build_summary', severity: Number(summary[2]) ? 'error' : 'info' };
+    const summary = line.match(/\b(OK|ERROR):\s*(\d+) compiled,\s*(\d+) failed(?:,\s*(\d+) skipped)?/);
+    if (summary) return { category: 'build_summary', severity: summary[1] === 'ERROR' || Number(summary[3]) ? 'error' : 'info' };
+    if (/Failed to find compiler for file|Failed to split full path|FATAL ERROR:/i.test(line)) return { category: 'build_error', severity: 'error' };
     if (/\bwarning\s*:/i.test(line)) return { category: 'build_warning', severity: 'warning' };
   }
   return null;

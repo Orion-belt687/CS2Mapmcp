@@ -13,13 +13,15 @@ import { type Profile } from './log-profile-schemas.js';
 type Parsed = ReturnType<typeof import('./log-analysis.js').analyzeLogText>;
 const mapSchema = z.object({ version: z.literal(3), file: z.string().optional(), sourceRoot: z.string().default(''),
   sources: z.array(z.string().max(512)).max(64), names: z.array(z.string().max(512)).max(10000).default([]),
-  sourcesContent: z.array(z.string().nullable()).max(64).optional(), mappings: z.string().max(256 * 1024)
+  sourcesContent: z.array(z.string().nullable()).max(64).optional(), mappings: z.string().max(256 * 1024),
+  x_google_ignoreList: z.array(z.number().int().nonnegative()).max(64).optional(), ignoreList: z.array(z.number().int().nonnegative()).max(64).optional()
 }).strict();
 
 export async function enrichLog(p: Config['projects'][number], profileId: string | undefined, bytes: Buffer, parsed: Parsed) {
   if (!profileId) return { profile: null, phaseEvidence: null, bundleEvidence: [], events: parsed.events };
   const profile = p.logProfiles.find(v => v.profileId === profileId);
   if (!profile) throw new AppError('LOG_PROFILE_NOT_FOUND', '日志分析 profile 未登记。');
+  const materialRoot = profile.materialRoot ?? p.rootPath;
   const { lines } = decodeLog(bytes), omitted = new Set(parsed.decoding.omittedLineNumbers);
   const observations = profile.phases.map(phase => {
     let count = 0; let firstLine: number | null = null, lastLine: number | null = null;
@@ -36,7 +38,8 @@ export async function enrichLog(p: Config['projects'][number], profileId: string
   let total = 0;
   const cache = new Map<string, Buffer>();
   async function readPinned(input: Profile['bundles'][number]['product']) {
-    const root = await realpath(p.rootPath);
+    await noLinks(materialRoot);
+    const root = await realpath(materialRoot);
     const requested = path.resolve(root, input.path);
     if (!within(root, requested)) throw new AppError('PATH_NOT_ALLOWED', '日志关联材料越过项目根目录。');
     await noLinks(requested);
@@ -57,6 +60,8 @@ export async function enrichLog(p: Config['projects'][number], profileId: string
     try {
       const product = await readPinned(bundle.product), mapBytes = await readPinned(bundle.sourceMap);
       const data = mapSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(mapBytes)));
+      if ([...(data.ignoreList ?? []), ...(data.x_google_ignoreList ?? [])].some(i => i >= data.sources.length))
+        throw new AppError('LOG_SOURCE_MAP_INVALID', 'source map ignoreList 索引越界。');
       // An explicit source key is an opaque map identifier, never a filesystem path to follow.
       if (data.sourceRoot || data.sources.length !== new Set(data.sources).size || !/^[A-Za-z0-9+/;,]*$/.test(data.mappings))
         throw new AppError('LOG_SOURCE_MAP_UNSUPPORTED', '只支持无 sourceRoot 的普通 v3 source map，sources 必须唯一。');
@@ -96,7 +101,7 @@ export async function enrichLog(p: Config['projects'][number], profileId: string
     return { ...candidate, reason: sourceMappings.length ? '已按登记的本地 source map 关联源码候选；当次游戏加载身份仍未知。' : candidate.reason, sourceMappings };
   }) }));
   const association = p.analysisProfiles.find(v => v.profileId === profile.analysisProfileId);
-  return { profile: { profileId, association: association ? { analysisProfileId: association.profileId, mapId: association.mapId,
+  return { profile: { profileId, materialRootKind: profile.materialRoot ? 'registered_secondary_root' : 'project_root', association: association ? { analysisProfileId: association.profileId, mapId: association.mapId,
     scriptProjectId: association.scriptProjectId, scriptEntityName: redactLog(association.scriptEntityName), basis: 'configured_not_runtime_verified' } : null },
     phaseEvidence, bundleEvidence, events };
 }

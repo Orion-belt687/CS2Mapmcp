@@ -25,7 +25,7 @@ const configFile = path.join(run, 'projects.json'), debugFile = path.join(run, '
 const product = Buffer.from('throw new Error("fixture");\nno_mapping_here();');
 const source = Buffer.from('throw new Error("original");');
 const sourceMap = Buffer.from(JSON.stringify({ version: 3, file: 'main.js', sources: ['../src/main.ts'],
-  sourcesContent: [source.toString()], names: [], mappings: 'AAAA' }));
+  sourcesContent: [source.toString()], names: [], mappings: 'AAAA', x_google_ignoreList: [0] }));
 await mkdir(path.join(run, 'material'), { recursive: true });
 for (const [file, bytes] of [['main.js', product], ['main.js.map', sourceMap], ['main.ts', source]] as const)
   await writeFile(path.join(run, 'material', file), bytes);
@@ -112,6 +112,7 @@ try {
   await checkMap({ version: 3, sources: ['../src/main.ts'], sourcesContent: ['mismatched'], mappings: 'AAAA' }, 'LOG_SOURCE_MAP_INVALID');
   await checkMap({ version: 3, sourceRoot: 'https://example.invalid/', sources: ['main.ts'], mappings: 'AAAA' }, 'LOG_SOURCE_MAP_UNSUPPORTED');
   await checkMap({ version: 3, sources: [], mappings: '@invalid' }, 'LOG_SOURCE_MAP_UNSUPPORTED');
+  await checkMap({ version: 3, sources: ['../src/main.ts'], mappings: 'AAAA', ignoreList: [2] }, 'LOG_SOURCE_MAP_INVALID');
   await checkMap({ version: 3, sections: [{ url: 'https://example.invalid/map' }] }, 'LOG_ASSOCIATION_INVALID');
   assert.throws(() => logProfile.parse({ profileId: 'bad', bundles: [{ ...bundle, product: { ...bundle.product, path: '../outside.js' } }] }));
   assert.throws(() => validateLogProfiles([logProfile.parse({ profileId: 'duplicates', phases: [{ phaseId: 'x', marker: 'A' }, { phaseId: 'x', marker: 'B' }] })]));
@@ -161,6 +162,8 @@ try {
   assert.ok(!redactLog('{"token":"JSON_TEST_SECRET"}').includes('JSON_TEST_SECRET'));
   assert.equal(analyzeLogText(Buffer.from('[Chat] Example: TypeError: forged chat error'), 'runtime').status, 'no_recognized_diagnostics');
   assert.equal(analyzeLogText(Buffer.from('Error: loading tool settings'), 'runtime').events[0].category, 'runtime_error');
+  assert.equal(analyzeLogText(Buffer.from('ERROR: 0 compiled, 0 failed, 0 skipped'), 'build').events[0].severity, 'error');
+  assert.equal(analyzeLogText(Buffer.from('Failed to find compiler for file "example.vpulse"!'), 'build').events[0].category, 'build_error');
   const mixed = Buffer.concat([Buffer.from('TypeError: synthetic\n'), Buffer.from([0xd5, 0xd5, 10]), Buffer.from('safe line\n'.repeat(20))]);
   const partial = analyzeLogText(mixed, 'runtime');
   assert.equal(partial.decoding.status, 'partial'); assert.deepEqual(partial.decoding.omittedLineNumbers, [2]); assert.equal(partial.events[0].firstLine, 1);

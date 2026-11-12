@@ -77,6 +77,8 @@ internal static class MapPatches
             object preview;
             if (creating)
                 preview = PointCreation.Plan(doc, input);
+            else if (WiringEdits.Handles(editType))
+                preview = new { schemaVersion = 9, snapshotId = doc.FileHash, operation = input.GetProperty("operation").Clone(), details = WiringEdits.Build(doc, input, false).Details };
             else if (WorldGeometry.Handles(editType))
                 preview = WorldGeometry.Build(doc, input, Guid.NewGuid()).Plan;
             else if (editType == "update_entity")
@@ -94,6 +96,17 @@ internal static class MapPatches
         using var original = MapDocument.Read(baseline);
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
+        if (WiringEdits.Handles(editType))
+        {
+            Require(input.GetProperty("schemaVersion").GetInt32() == 9, "PLAN_INVALID", "连接计划版本不符。");
+            var (details, after, diff) = WiringEdits.Build(original, input, true);
+            using var verified = SaveVerified(original, after, source, directory, "candidate.pending.vmap");
+            JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), diff);
+            File.Move(Path.Combine(directory, "candidate.pending.vmap"), Path.Combine(directory, "candidate.vmap"));
+            return new { schemaVersion = 9, operation = input.GetProperty("operation").Clone(), details, changeCount = diff.Changes.Count,
+                status = "candidate_ready", sourceSnapshotId = original.FileHash, candidateSnapshotId = verified.FileHash,
+                sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
+        }
         if (WorldGeometry.Handles(editType))
         {
             var saved = input.Deserialize<GeometryPlan>(JsonFiles.Options) ?? throw new QueryException("PLAN_INVALID", "缺少几何计划。");
@@ -189,9 +202,9 @@ internal static class MapPatches
             Components((Vector3)actual["origin"]!), true, difference.Changes, "not_run", "not_run", "not_run");
     }
 
-    private static MapDocument SaveVerified(MapDocument original, SemanticSnapshot expected, string source, string directory)
+    private static MapDocument SaveVerified(MapDocument original, SemanticSnapshot expected, string source, string directory, string filename = "candidate.vmap")
     {
-        var candidate = Path.Combine(directory, "candidate.vmap");
+        var candidate = Path.Combine(directory, filename);
         original.SaveCopy(candidate);
         var reread = MapDocument.Read(candidate);
         try
