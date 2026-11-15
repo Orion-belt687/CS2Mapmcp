@@ -15,7 +15,7 @@ export const commonTypes = [
   z.strictObject({ ...point, className: z.literal('point_soundevent'), soundName: event, startOnSpawn: z.boolean().optional() }),
   z.strictObject({ ...point, className: z.literal('env_soundscape'), soundscape: event, radius: z.number().positive().max(32768).optional() }),
   z.strictObject({ ...point, className: z.literal('light_omni2'), lumens: z.number().min(0).max(4000).optional(),
-    range: z.number().min(2).max(32768).optional(), color: z.tuple([rgb, rgb, rgb]).optional() })
+    range: z.number().min(2).max(32768).optional(), color: z.array(rgb).length(3).optional() })
 ] as const;
 const box = { ...base, size: patchVector.refine(v => v.every(n => n >= 0.125 && n <= 32768), '尺寸须在 0.125–32768 Hammer 单位内') };
 export const volumeTypes = [

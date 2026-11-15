@@ -22,7 +22,8 @@ const attribute = z.object({ type: z.string(), value: z.unknown(), overrideType:
 export const getOutput = base.extend({ entity, attributes: z.record(z.string(), attribute), properties: z.record(z.string(), attribute), limitations: z.array(z.string()) });
 export const errorOutput = z.object({ status: z.literal('error'), code: z.string(), message: z.string() });
 
-export const patchVector = z.tuple([z.number(), z.number(), z.number()]).refine(v => v.every(n => Number.isFinite(Math.fround(n))), '位置超出 float32 范围');
+// Homogeneous fixed-length arrays avoid tuple schemas with array-valued "items" in tools/list.
+export const patchVector = z.array(z.number()).length(3).refine(v => v.every(n => Number.isFinite(Math.fround(n))), '位置超出 float32 范围');
 export const planInput = getInput.extend({ coordinateSpace: z.literal('local'), newOrigin: patchVector });
 export const applyInput = mapInput.extend({ planId: z.string().uuid() });
 export const previewOutput = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, entityId: guid,
