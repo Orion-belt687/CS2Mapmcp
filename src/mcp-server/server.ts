@@ -65,7 +65,7 @@ register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立�
 register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
 register('map_geometry_catalog', '读取材质和可实例化组。传 spatial={} 分页查询网格、组和实例，可按 kind、世界区域或距离筛选。', spatialGeometry,
   async input => query<object>('geometry', await mapPath(config, input.projectId, input.mapId), input, input.spatial ? spatialPage : geometryCatalog));
-register('map_plan_edit', '规划实体、模型及世界几何编辑。按钮接脚本支持 add_connection、remove_connection、retarget_connection；compose 可在同一候选内建点、挂脚本并连线。', editInput,
+register('map_plan_edit', '规划实体、模型及几何编辑。compose.steps 支持 1–32 个 {operation, alias?} 步骤，在 ID 字段用 @别名引用前面创建的对象；建房、设父级、挂脚本和连线生成同一候选。兼容原三步连线。', editInput,
   input => planEdit(config, input), false, false);
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
   input => applyEdit(config, input), false, true);

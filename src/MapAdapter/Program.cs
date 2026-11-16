@@ -26,6 +26,11 @@ try
     }
     else if (args is [var patchAction, "--map", var patchMap, "--directory", var directory, "--query", var patchJson] && patchAction is "patch-plan" or "patch-apply" or "edit-plan" or "edit-apply")
     {
+        if (patchJson == "-" && patchAction is "edit-plan" or "edit-apply")
+        {
+            Console.InputEncoding = System.Text.Encoding.UTF8;
+            patchJson = Console.In.ReadToEnd();
+        }
         result = MapPatches.Run(patchAction, patchMap, directory, patchJson);
         exitCode = 0;
     }

@@ -14,6 +14,7 @@ import { modelHash } from './model-assets.js';
 import { createBox } from './extended-points.js';
 import { geometryFields, geometryOperation } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence, checkWiringScript } from './wiring-edits.js';
+import { batchOperation, batchFields, batchPreview, batchResources, inspectBatch } from './batch-edits.js';
 
 const root = path.join(patchRoot, 'edits');
 const param = z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/);
@@ -36,7 +37,7 @@ const updateFields = { schemaVersion: z.literal(5), operation: updateEntity,
   changes: z.array(candidateOutput.shape.changes.element).min(1) };
 const updatePreview = z.object({ ...updateFields, snapshotId: snapshot });
 export const editInput = mapInput.extend({ snapshotId: snapshot, profileId: id.optional(),
-  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel, createBox, geometryOperation, wiringOperation]) });
+  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel, createBox, geometryOperation, wiringOperation, batchOperation]) });
 const preview = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, operation, sourceName: z.string().nullable(),
   output: z.literal('OnPressed'), targetEntityId: guid, targetName: z.string(), scriptAsset: z.string(), input: z.literal('RunScriptInput') });
 const location = z.object({ file: z.string(), line: z.number().int().positive(), column: z.number().int().positive() });
@@ -55,7 +56,8 @@ const geometryPlan = geometryPreview.extend(pointIdentity).strict();
 const wiringFields = { schemaVersion: z.literal(9), operation: wiringOperation, details: wiringDetails.extend({point: pointPreview.nullable()}) };
 const wiringPreview = z.object({ ...wiringFields, snapshotId: snapshot });
 const wiringPlan = wiringPreview.extend({ ...pointIdentity, profileId: id.optional(), script: wiringEvidence.nullable() }).strict();
-const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan, pointPlan, createPlan, updatePlan, propPlan, boxPlan, geometryPlan, wiringPlan]);
+const batchPlan = batchPreview.extend({ ...pointIdentity, profileId: id.optional(), resources: batchResources }).strict();
+const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan, pointPlan, createPlan, updatePlan, propPlan, boxPlan, geometryPlan, wiringPlan, batchPlan]);
 const resultBase = candidateOutput.omit({ origin: true, entityId: true });
 const candidate = z.discriminatedUnion('schemaVersion', [resultBase.extend({ operation }),
   resultBase.extend({ schemaVersion: z.literal(2), operation: assetOperation }),
@@ -65,7 +67,8 @@ const candidate = z.discriminatedUnion('schemaVersion', [resultBase.extend({ ope
   resultBase.omit({ changes: true }).extend({ ...propFields, changeCount: z.number().int().positive() }),
   resultBase.omit({ changes: true }).extend({ ...boxFields, changeCount: z.number().int().positive() }),
   resultBase.omit({ changes: true }).extend({ ...geometryFields, changeCount: z.int().positive() }),
-  resultBase.omit({ changes: true }).extend({ ...wiringFields, changeCount: z.int().positive() })]);
+  resultBase.omit({ changes: true }).extend({ ...wiringFields, changeCount: z.int().positive() }),
+  resultBase.omit({ changes: true }).extend({ ...batchFields, changeCount: z.int().positive() })]);
 const reportRecord = z.intersection(candidate, z.object({ planHash: snapshot, planId: z.string().uuid(), candidatePath: z.string() }));
 
 async function registrationEvidence(config: Config, input: { projectId: string; profileId: string; mapId: string }, target: z.infer<typeof preview>) {
@@ -84,6 +87,8 @@ async function registrationEvidence(config: Config, input: { projectId: string; 
 }
 
 function invoke(action: 'edit-plan' | 'edit-apply', source: string, directory: string, input: unknown) {
+  if (batchOperation.safeParse((input as { operation: unknown }).operation).success)
+    return runProcess([action, '--map', source, '--directory', directory, '--query', '-'], 120000, undefined, JSON.stringify(input));
   return runProcess([action, '--map', source, '--directory', directory, '--query', JSON.stringify(input)]);
 }
 export async function planEdit(config: Config, input: z.infer<typeof editInput>) {
@@ -97,7 +102,10 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   const raw = await invoke('edit-plan', sourcePath, directory, input);
   const identity = { projectId: input.projectId, mapId: input.mapId, sourcePath, planId };
   let plan: z.infer<typeof planRecord>;
-  if (wiringOperation.safeParse(input.operation).success) {
+  if (batchOperation.safeParse(input.operation).success) {
+    const edit = batchPreview.parse(raw);
+    plan = batchPlan.parse({ ...edit, ...identity, profileId: input.profileId, resources: await inspectBatch(config, input, edit) });
+  } else if (wiringOperation.safeParse(input.operation).success) {
     const edit = wiringPreview.parse(raw);
     const script = await checkWiringScript(config, input, edit.details);
     plan = wiringPlan.parse({ ...edit, ...identity, profileId: input.profileId, script });
@@ -130,7 +138,7 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   await writeFile(path.join(directory, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   const { sourcePath: _, ...visible } = plan;
   if ('worldId' in plan || plan.schemaVersion === 8) return { ...visible, status: 'planned', parentArray: 'root.world.children' };
-  if (plan.schemaVersion === 5 || plan.schemaVersion === 9) return { ...visible, status: 'planned' };
+  if (plan.schemaVersion === 5 || plan.schemaVersion >= 9) return { ...visible, status: 'planned' };
   return { ...visible, status: 'planned', allowedField: plan.schemaVersion === 2 ? 'cs_script' : 'overrideParam' };
 }
 
@@ -141,6 +149,8 @@ async function readOptional(file: string) {
 }
 type EditPlan = z.infer<typeof planRecord>;
 async function checkResources(config: Config, plan: EditPlan, source: string) {
+  if (plan.schemaVersion === 10 && JSON.stringify(await inspectBatch(config, plan, plan)) !== JSON.stringify(plan.resources))
+    throw new AppError('RESOURCE_CHANGED', '批量计划的登记资源已变化。');
   if (plan.schemaVersion === 6 && await modelHash(config, plan.projectId, plan.operation.className, plan.operation.model) !== plan.modelSha256)
     throw new AppError('MODEL_CHANGED', '登记模型内容已变化，请重新生成计划。');
   if (plan.schemaVersion === 9 && JSON.stringify(await checkWiringScript(config, plan, plan.details)) !== JSON.stringify(plan.script))
@@ -174,6 +184,8 @@ function checkReport(plan: EditPlan, report: z.infer<typeof reportRecord>, planH
     throw new AppError('PLAN_INVALID', '组合候选身份与计划不符。');
   if (plan.schemaVersion === 5 && (report.schemaVersion !== 5 || JSON.stringify(report.changes) !== JSON.stringify(plan.changes)))
     throw new AppError('PLAN_INVALID', '实体字段差异与报告不符。');
+  if (plan.schemaVersion === 10 && (report.schemaVersion !== 10 || JSON.stringify(plan.steps) !== JSON.stringify(report.steps)
+      || JSON.stringify(plan.aliases) !== JSON.stringify(report.aliases))) throw new AppError('PLAN_INVALID', '批量操作身份与报告不符。');
 }
 
 export async function applyEdit(config: Config, input: z.infer<typeof applyInput>) {
@@ -204,6 +216,7 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   if (plan.schemaVersion === 9 && (result.schemaVersion !== 9 || JSON.stringify(result.details) !== JSON.stringify(plan.details)))
     throw new AppError('PLAN_INVALID', '组合候选身份与计划不符。');
   const report = reportRecord.parse({ ...result, planId: plan.planId, planHash, candidatePath });
+  if (plan.schemaVersion === 10) checkReport(plan, report, planHash, candidatePath);
   const temporary = path.join(directory, 'report.tmp');
   await writeFile(temporary, JSON.stringify(report, null, 2), { flag: 'wx' });
   await rename(temporary, reportPath);

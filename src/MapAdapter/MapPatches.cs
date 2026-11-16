@@ -43,6 +43,8 @@ internal static class MapPatches
             object preview;
             if (creating)
                 preview = PointCreation.Plan(doc, input);
+            else if (editType == "compose" && BatchEdits.Requested(input.GetProperty("operation")))
+                preview = BatchEdits.Build(doc, input, false);
             else if (WiringEdits.Handles(editType))
                 preview = new { schemaVersion = 9, snapshotId = doc.FileHash, operation = input.GetProperty("operation").Clone(), details = WiringEdits.Build(doc, input, false).Details };
             else if (WorldGeometry.Handles(editType))
@@ -62,6 +64,19 @@ internal static class MapPatches
         using var original = MapDocument.Read(baseline);
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
+        if (editType == "compose" && BatchEdits.Requested(input.GetProperty("operation")))
+        {
+            var batchBaseline = SemanticSnapshot.Capture(original.Data);
+            var batch = BatchEdits.Build(original, input, true);
+            var after = SemanticSnapshot.Capture(original.Data);
+            var diff = SemanticSnapshot.Compare(batchBaseline, after);
+            using var verified = SaveVerified(original, after, source, directory, "candidate.pending.vmap");
+            JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), diff);
+            File.Move(Path.Combine(directory, "candidate.pending.vmap"), Path.Combine(directory, "candidate.vmap"));
+            return new { batch.SchemaVersion, batch.Operation, batch.Steps, batch.Aliases, changeCount = diff.Changes.Count,
+                status = "candidate_ready", sourceSnapshotId = original.FileHash, candidateSnapshotId = verified.FileHash,
+                sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
+        }
         if (WiringEdits.Handles(editType))
         {
             Require(input.GetProperty("schemaVersion").GetInt32() == 9, "PLAN_INVALID", "连接计划版本不符。");

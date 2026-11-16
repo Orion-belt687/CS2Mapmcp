@@ -1,0 +1,66 @@
+import { z } from 'zod';
+import { guid, patchVector, AppError, snapshot } from './schemas.js';
+import { placeModel, createEntity } from './point-entities.js';
+import { createBox, buttonFields } from './extended-points.js';
+import { assetOperation, inspectRegisteredScript, scriptResource } from './script-asset-edits.js';
+import { geometryOperation } from './world-geometry.js';
+import { project, type Config } from './config.js';
+import { modelHash } from './model-assets.js';
+
+const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
+const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
+const create = z.union([geometryOperation.options[0], createEntity, createBox, placeModel,
+  z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
+    targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
+const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
+const edit = z.union([
+  z.strictObject({ ...update, className: z.literal('func_button'), ...buttonFields }),
+  z.strictObject({ ...update, className: z.literal('prop_dynamic'), origin: patchVector.optional(), angles: patchVector.optional(),
+    solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: ref.optional() }),
+  assetOperation.extend({ entityId: ref, oldAsset: z.literal('') }),
+  z.strictObject({ type: z.literal('add_connection'), sourceEntityId: ref, targetEntityId: ref,
+    parameter: z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/) }),
+]);
+export const batchOperation = z.strictObject({ type: z.literal('compose'), steps: z.array(z.union([
+  z.strictObject({ alias: alias.optional(), operation: create }), z.strictObject({ operation: edit }),
+])).min(1).max(32) });
+export const batchFields = { schemaVersion: z.literal(10), operation: batchOperation,
+  steps: z.array(z.object({ operation: z.record(z.string(), z.unknown()), objectId: guid,
+    // Adapter replays and compares the operation-specific allocation and field evidence.
+    detail: z.record(z.string(), z.unknown()) })).min(1).max(32), aliases: z.record(z.string(), guid) };
+export const batchResources = z.object({ models: z.record(z.string(), snapshot), scripts: z.record(z.string(),
+  scriptResource.extend({ scriptInputSnapshotId: snapshot })) });
+
+export const batchPreview = z.object({ ...batchFields, snapshotId: snapshot });
+export async function inspectBatch(config: Config, input: { projectId: string; mapId: string; profileId?: string },
+  batch: z.infer<typeof batchPreview>) {
+  const p = project(config, input.projectId);
+  const models: Record<string,string> = {};
+  const scripts: z.infer<typeof batchResources>['scripts'] = {};
+  const registrations = new Map<string, string[]>();
+  for (const [i, step] of batch.steps.entries()) {
+    const op = step.operation;
+    try {
+      if (op.type === 'create_entity' && op.model) {
+        const model = placeModel.parse(op);
+        const key = model.className + '/' + model.model;
+        models[key] ??= await modelHash(config, p.projectId, model.className, model.model);
+      }
+      const asset = op.type === 'set_script_asset' ? op.newAsset : step.detail.scriptAsset;
+      if (typeof asset !== 'string') continue;
+      if (!registrations.has(asset)) {
+        const profiles = p.analysisProfiles.filter(v => v.mapId === input.mapId && v.scriptAsset === asset &&
+          (!input.profileId || input.profileId === v.profileId));
+        if (profiles.length !== 1) throw new AppError('SCRIPT_MAPPING_MISMATCH', '脚本需要唯一的地图登记配置。');
+        const checked = await inspectRegisteredScript(config, p, profiles[0]);
+        scripts[asset] = { ...checked.newResource, scriptInputSnapshotId: checked.report.inputSnapshotId };
+        registrations.set(asset, checked.registrations.map(r => r.name));
+      }
+      if (op.type === 'add_connection' && registrations.get(asset)!.filter(n => n === op.parameter).length !== 1)
+        throw new AppError('SCRIPT_REGISTRATION_UNRESOLVED', '回调缺少唯一注册。');
+    } catch (e) {
+      throw new AppError(e instanceof AppError ? e.code : 'RESOURCE_CHECK_FAILED', `步骤 ${i+1} (${op.type})：${e instanceof Error ? e.message : e}`);
+    }
+  }
+  return { models, scripts };
+}
