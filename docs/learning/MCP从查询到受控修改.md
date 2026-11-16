@@ -110,3 +110,5 @@ document.SaveCopy(candidatePath);
 
 P2-A 的学习目标是能解释一条完整的“明确参数 → 检查前提 → 修改完整图 → 保存候选 → 返回可验证结果”调用链。已实现的源图替换和恢复见 [MCP 源图提交与恢复](MCP源图提交与恢复.md)，编译仍是后续阶段。
 
+
+CT 出生点的位置规则由 P5 的 PointFields 管理。新调用使用 map_plan_edit 的 update_entity；map_plan_patch 保留旧计划协议。P2 负责快照、候选、写回与恢复。

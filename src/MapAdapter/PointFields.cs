@@ -7,6 +7,33 @@ namespace Cs2MapAdapter;
 
 internal static class PointFields
 {
+    internal static Element LegacyCtPreview(MapDocument doc, JsonElement input, out PatchPreview preview)
+    {
+        static void Require(bool ok, string code, string message) { if (!ok) throw new QueryException(code, message); }
+        Require(input.GetProperty("snapshotId").GetString() == doc.FileHash, "MAP_CHANGED", "地图快照已变化，请重新生成计划。");
+        Require(doc.Header.CanWrite, "FORMAT_NOT_WRITABLE", "仅支持 binary 9 / vmap 40。");
+        Require(input.GetProperty("coordinateSpace").GetString() == "local", "INVALID_ARGUMENT", "仅支持 local 坐标。");
+        Require(Guid.TryParse(input.GetProperty("entityId").GetString(), out var id), "INVALID_ARGUMENT", "实体 ID 无效。");
+        var entity = MapQueries.Entities(doc).FirstOrDefault(e => e.ID == id)
+            ?? throw new QueryException("ENTITY_NOT_FOUND", "没有找到指定实体。");
+        var view = MapQueries.View(doc, entity);
+        Require(view.ClassName == "info_player_counterterrorist", "ENTITY_NOT_SUPPORTED", "仅支持 CT 出生点。");
+        Require(entity.TryGetValue("origin", out var origin) && origin is Vector3, "ENTITY_NOT_SUPPORTED", "origin 必须为已有 Vector3。");
+        // P2-A accepts only a direct child of the actual root.world, never nested groups or prefabs.
+        var root = doc.Data.Root;
+        var world = root is not null && !root.Stub && root.ClassName == "CMapRootElement" && root.TryGetValue("world", out var w) ? w as Element : null;
+        Require(world is not null && !world.Stub && world.ClassName == "CMapWorld"
+            && view.ParentIds.Length == 1 && view.ParentIds[0] == world.ID,
+            "HIERARCHY_NOT_SUPPORTED", "仅支持 root.world 的直接子实体；嵌套组和 prefab 暂不支持。");
+        var old = (Vector3)origin!;
+        var next = Vector(input.GetProperty("newOrigin"));
+        Require(new[] {old.X, old.Y, old.Z}.All(float.IsFinite), "ENTITY_NOT_SUPPORTED", "原位置包含非有限值。");
+        Require(old != next, "NO_CHANGE", "按 float32 精度存储后位置没有变化。");
+        try { MapDocument.ValidateGraphForSave(doc.Data); }
+        catch (NotSupportedException ex) { throw new QueryException("GRAPH_NOT_WRITABLE", ex.Message); }
+        preview = new(1, doc.FileHash, id, view.ClassName!, "local", view.ParentIds, new[] {old.X, old.Y, old.Z}, new[] {next.X, next.Y, next.Z});
+        return entity;
+    }
     internal const string WorldText = "point_worldtext";
     internal static bool IsSpawn(string? cls) => cls is "info_player_counterterrorist" or "info_player_terrorist";
     internal static bool IsProp(string? cls) => cls is "prop_static" or "prop_dynamic" or "prop_physics_multiplayer";
