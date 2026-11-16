@@ -18,8 +18,12 @@ export const commonTypes = [
     range: z.number().min(2).max(32768).optional(), color: z.array(rgb).length(3).optional() })
 ] as const;
 const box = { ...base, size: patchVector.refine(v => v.every(n => n >= 0.125 && n <= 32768), '尺寸须在 0.125–32768 Hammer 单位内') };
+export const buttonFields = { spawnflags: z.int().nonnegative().optional(), movedir: patchVector.optional(),
+  speed: z.number().positive().max(32768).optional(), lip: z.number().min(0).max(32768).optional(),
+  wait: z.number().min(0).max(3600).optional() };
 export const volumeTypes = [
-  z.strictObject({ ...box, className: z.enum(['func_button', 'trigger_multiple', 'func_brush']) }),
+  z.strictObject({ ...box, className: z.literal('func_button'), ...buttonFields }),
+  z.strictObject({ ...box, className: z.enum(['trigger_multiple', 'func_brush']) }),
   z.strictObject({ ...box, className: z.literal('trigger_hurt'), damage: z.int().min(0).max(10000).optional() }),
   z.strictObject({ ...box, className: z.literal('func_buyzone'), team: z.union([z.literal(2), z.literal(3)]) }),
   z.strictObject({ ...box, className: z.literal('func_bomb_target'), site: z.enum(['A', 'B']) })

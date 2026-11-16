@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { guid, id, patchVector } from './schemas.js';
 import { modelPath, propClass } from './model-schemas.js';
 import { project, type Config } from './config.js';
-import { commonTypes, extendedCatalog } from './extended-points.js';
+import { buttonFields, commonTypes, extendedCatalog } from './extended-points.js';
 
 const spawnClass = z.enum(['info_player_counterterrorist', 'info_player_terrorist']);
 const targetName = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
@@ -22,7 +22,10 @@ export const placeModel = z.discriminatedUnion('className', [
   z.strictObject({ ...create, className: z.literal('prop_dynamic'), model: modelPath }),
   z.strictObject({ ...create, className: z.literal('prop_physics_multiplayer'), model: modelPath,
     allowSharedName: z.literal(true).optional() }).refine(v => !v.allowSharedName || !!v.targetName, '同名组需要 targetName')]);
+const dynamicUpdate = { solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: guid.optional() };
 export const updateEntity = z.discriminatedUnion('className', [
+  z.strictObject({ ...update, className: z.literal('prop_dynamic'), ...dynamicUpdate }),
+  z.strictObject({ type: update.type, coordinateSpace: update.coordinateSpace, entityId: guid, className: z.literal('func_button'), ...buttonFields }),
   z.strictObject({ ...update, ...spawn }), z.strictObject({ ...update, ...worldText, message: message.optional() })]);
 
 const catalog = [
@@ -41,5 +44,5 @@ export async function entityCatalog(config: Config, { className, projectId }: z.
   const models = projectId ? project(config, projectId).modelAssets ?? [] : [];
   return { parent: 'root.world', coordinateSpace: 'local', delivery: 'candidate',
     models: models.filter(m => !className || m.classes.some(cls => cls === className)).map(({ model, classes }) => ({ model, classes })),
-    classes: catalog.filter(c => className === undefined || c.className === className) };
+    classes: catalog.map(c => c.className === 'func_button' ? {...c, update:Object.keys(buttonFields)} : c.className === 'prop_dynamic' ? {...c, update:['origin','angles',...Object.keys(dynamicUpdate)]} : c).filter(c => className === undefined || c.className === className) };
 }

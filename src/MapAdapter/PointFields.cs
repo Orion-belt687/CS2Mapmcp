@@ -56,6 +56,30 @@ internal static class PointFields
     // Game class properties are strings, including fields presented as numbers in Hammer.
     internal static Dictionary<string, string> Properties(JsonElement op, string cls, bool creating)
     {
+        if (cls == "func_button")
+        {
+            var button = creating ? CommonEntityFields.Create(op, cls)! : new Dictionary<string,string>();
+            foreach (var key in new[] { "speed", "lip", "wait" })
+                if (op.TryGetProperty(key, out var raw))
+                {
+                    var n = raw.GetSingle();
+                    if (!float.IsFinite(n) || n < 0 || n > (key == "wait" ? 3600 : 32768) || key == "speed" && n == 0) throw Invalid(key);
+                    button[key] = n.ToString("R", CultureInfo.InvariantCulture);
+                }
+            if (op.TryGetProperty("spawnflags", out var flags) && flags.GetInt32() >= 0)
+                button["spawnflags"] = flags.GetInt32().ToString(CultureInfo.InvariantCulture);
+            if (op.TryGetProperty("movedir", out var direction)) {
+                var v = Vector(direction);
+                button["movedir"] = FormattableString.Invariant($"{v.X:R} {v.Y:R} {v.Z:R}");
+            }
+            return button;
+        }
+        if (!creating && cls == "prop_dynamic") {
+            var fieldsToSet = new Dictionary<string,string>();
+            if (op.TryGetProperty("solid", out var solid))
+                fieldsToSet["solid"] = solid.GetInt32() switch { 0 => "0", 6 => "6", _ => throw Invalid("solid") };
+            return fieldsToSet;
+        }
         if (creating && CommonEntityFields.Create(op, cls) is { } common) return common;
         if (creating && IsProp(cls))
         {
@@ -126,6 +150,20 @@ internal static class PointFields
         if (view.ParentIds.Length != 1 || view.ParentIds[0] != PointCreation.World(doc).ID)
             throw new QueryException("HIERARCHY_NOT_SUPPORTED", "仅支持实际 world 的直接子实体。");
         var fields = Properties(op, cls, false);
+        if (op.TryGetProperty("parentButtonId", out var parentId))
+        {
+            var entities = MapQueries.Entities(doc);
+            var parent = entities.SingleOrDefault(e => e.ID == parentId.GetGuid()) ?? throw Invalid("parentButtonId");
+            var pv = MapQueries.View(doc, parent);
+            var parentProps = MapQueries.Properties(parent)!;
+            if (cls != "prop_dynamic" || pv.ClassName != "func_button" || pv.ParentIds.Length != 1 || pv.ParentIds[0] != PointCreation.World(doc).ID
+                || pv.TargetName is null || !System.Text.RegularExpressions.Regex.IsMatch(pv.TargetName, @"\A[A-Za-z0-9_-]+\z")
+                || parentProps.TryGetValue("parentname", out var ancestor) && !Equals(ancestor, "")
+                || entities.Count(e => MapQueries.Properties(e) is { } ep && ep.TryGetValue("targetname", out var name)
+                    && string.Equals(name as string, pv.TargetName, StringComparison.OrdinalIgnoreCase)) != 1) throw Invalid("parentButtonId");
+            fields["parentname"] = pv.TargetName;
+            fields["useLocalOffset"] = "0";
+        }
         var props = MapQueries.Properties(entity)!;
         if (fields.Count > 0 && !ConnectionEdits.HasSingleReference(doc, props.ID))
             throw new QueryException("SHARED_PROPERTIES", "实体属性存在共享引用。");
