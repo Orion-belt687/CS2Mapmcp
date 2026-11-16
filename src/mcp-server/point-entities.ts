@@ -42,7 +42,7 @@ const catalog = [
 export const catalogInput = z.strictObject({ className: z.string().optional(), projectId: id.optional() });
 export async function entityCatalog(config: Config, { className, projectId }: z.infer<typeof catalogInput>) {
   const models = projectId ? project(config, projectId).modelAssets ?? [] : [];
-  return { parent: 'root.world', coordinateSpace: 'local', delivery: 'candidate',
+  return { parent: 'root.world', coordinateSpace: 'local', delivery: 'candidate', sourceTransactions: ['commit', 'restore'],
     models: models.filter(m => !className || m.classes.some(cls => cls === className)).map(({ model, classes }) => ({ model, classes })),
     classes: catalog.map(c => c.className === 'func_button' ? {...c, update:Object.keys(buttonFields)} : c.className === 'prop_dynamic' ? {...c, update:['origin','angles',...Object.keys(dynamicUpdate)]} : c).filter(c => className === undefined || c.className === className) };
 }

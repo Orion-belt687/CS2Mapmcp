@@ -139,6 +139,43 @@ async function readOptional(file: string) {
   try { return await readFile(file, 'utf8'); }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
 }
+type EditPlan = z.infer<typeof planRecord>;
+async function checkResources(config: Config, plan: EditPlan, source: string) {
+  if (plan.schemaVersion === 6 && await modelHash(config, plan.projectId, plan.operation.className, plan.operation.model) !== plan.modelSha256)
+    throw new AppError('MODEL_CHANGED', '登记模型内容已变化，请重新生成计划。');
+  if (plan.schemaVersion === 9 && JSON.stringify(await checkWiringScript(config, plan, plan.details)) !== JSON.stringify(plan.script))
+    throw new AppError('SCRIPT_CHANGED', '目标脚本资源或注册在规划后变化。');
+  if (plan.schemaVersion === 2) {
+    const evidence = await inspectScriptChange(config, plan, plan, source);
+    if (JSON.stringify(evidence) !== JSON.stringify(plan.assets))
+      throw new AppError('SCRIPT_CHANGED', '脚本资源、产物或源码注册与计划不符。');
+  } else if (plan.schemaVersion === 1) {
+    const evidence = await registrationEvidence(config, plan, plan);
+    if (evidence.scriptInputSnapshotId !== plan.scriptInputSnapshotId)
+      throw new AppError('SCRIPT_CHANGED', '登记源码快照已变化，请重新生成计划。');
+  }
+}
+
+function checkReport(plan: EditPlan, report: z.infer<typeof reportRecord>, planHash: string, candidatePath: string) {
+  if (report.schemaVersion !== plan.schemaVersion || report.planHash !== planHash || report.planId !== plan.planId || report.candidatePath !== candidatePath
+      || report.sourceSnapshotId !== plan.snapshotId || JSON.stringify(report.operation) !== JSON.stringify(plan.operation))
+    throw new AppError('PLAN_INVALID', '候选报告与计划不符。');
+  if ('worldId' in plan && (report.schemaVersion !== plan.schemaVersion || JSON.stringify(report.ids) !== JSON.stringify(plan.ids)
+      || report.worldId !== plan.worldId || report.nodeId !== plan.nodeId || report.referenceId !== plan.referenceId))
+    throw new AppError('PLAN_INVALID', '新增实体身份与报告不符。');
+  if (plan.schemaVersion === 7 && (report.schemaVersion !== 7 || JSON.stringify(report.mesh) !== JSON.stringify(plan.mesh)))
+    throw new AppError('PLAN_INVALID', '体积网格身份与报告不符。');
+  if (plan.schemaVersion === 8 && (report.schemaVersion !== 8 || report.rootId !== plan.rootId
+      || report.parentId !== plan.parentId || report.seed !== plan.seed || report.originalInstanceId !== plan.originalInstanceId || report.targetMemberCount !== plan.targetMemberCount
+      || JSON.stringify(report.memberIds) !== JSON.stringify(plan.memberIds)
+      || JSON.stringify(report.targetMemberIds) !== JSON.stringify(plan.targetMemberIds)))
+    throw new AppError('PLAN_INVALID', '世界几何或组合件身份与报告不符。');
+  if (plan.schemaVersion === 9 && (report.schemaVersion !== 9 || JSON.stringify(report.details) !== JSON.stringify(plan.details)))
+    throw new AppError('PLAN_INVALID', '组合候选身份与计划不符。');
+  if (plan.schemaVersion === 5 && (report.schemaVersion !== 5 || JSON.stringify(report.changes) !== JSON.stringify(plan.changes)))
+    throw new AppError('PLAN_INVALID', '实体字段差异与报告不符。');
+}
+
 export async function applyEdit(config: Config, input: z.infer<typeof applyInput>) {
   const source = await mapPath(config, input.projectId, input.mapId);
   const directory = path.join(root, input.planId), candidatePath = path.join(directory, 'candidate.vmap');
@@ -149,42 +186,14 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   if (plan.projectId !== input.projectId || plan.mapId !== input.mapId || plan.planId !== input.planId || plan.sourcePath !== source)
     throw new AppError('PLAN_INVALID', '计划与项目、地图或源路径不匹配。');
   if (await hashFile(source) !== plan.snapshotId) throw new AppError('MAP_CHANGED', '源图已变化，请重新生成计划。');
-  if (plan.schemaVersion === 6 && await modelHash(config, input.projectId, plan.operation.className, plan.operation.model) !== plan.modelSha256)
-    throw new AppError('MODEL_CHANGED', '登记模型内容已变化，请重新生成计划。');
-  if (plan.schemaVersion === 9 && JSON.stringify(await checkWiringScript(config, plan, plan.details)) !== JSON.stringify(plan.script))
-    throw new AppError('SCRIPT_CHANGED', '目标脚本资源或注册在规划后变化。');
+  await checkResources(config, plan, source);
   const previous = await readOptional(reportPath);
   if (previous !== null) {
     const report = reportRecord.parse(JSON.parse(previous));
     await noLinks(candidatePath);
-    if (report.planHash !== planHash || report.planId !== plan.planId || report.candidatePath !== candidatePath
-        || report.sourceSnapshotId !== plan.snapshotId || JSON.stringify(report.operation) !== JSON.stringify(plan.operation))
-      throw new AppError('PLAN_INVALID', '候选报告与计划不符。');
-    if ('worldId' in plan && (report.schemaVersion !== plan.schemaVersion || JSON.stringify(report.ids) !== JSON.stringify(plan.ids)
-        || report.worldId !== plan.worldId || report.nodeId !== plan.nodeId || report.referenceId !== plan.referenceId))
-      throw new AppError('PLAN_INVALID', '新增实体身份与报告不符。');
-    if (plan.schemaVersion === 7 && (report.schemaVersion !== 7 || JSON.stringify(report.mesh) !== JSON.stringify(plan.mesh)))
-      throw new AppError('PLAN_INVALID', '体积网格身份与报告不符。');
-    if (plan.schemaVersion === 8 && (report.schemaVersion !== 8 || report.rootId !== plan.rootId
-        || report.parentId !== plan.parentId || report.seed !== plan.seed || report.originalInstanceId !== plan.originalInstanceId || report.targetMemberCount !== plan.targetMemberCount
-        || JSON.stringify(report.memberIds) !== JSON.stringify(plan.memberIds)
-        || JSON.stringify(report.targetMemberIds) !== JSON.stringify(plan.targetMemberIds)))
-      throw new AppError('PLAN_INVALID', '世界几何或组合件身份与报告不符。');
-    if (plan.schemaVersion === 9 && (report.schemaVersion !== 9 || JSON.stringify(report.details) !== JSON.stringify(plan.details)))
-      throw new AppError('PLAN_INVALID', '组合候选身份与计划不符。');
-    if (plan.schemaVersion === 5 && (report.schemaVersion !== 5 || JSON.stringify(report.changes) !== JSON.stringify(plan.changes)))
-      throw new AppError('PLAN_INVALID', '实体字段差异与报告不符。');
+    checkReport(plan, report, planHash, candidatePath);
     if (await hashFile(candidatePath) !== report.candidateSnapshotId) throw new AppError('CANDIDATE_CHANGED', '候选内容已变化。');
     return report;
-  }
-  if (plan.schemaVersion === 2) {
-    const evidence = await inspectScriptChange(config, plan, plan, source);
-    if (JSON.stringify(evidence) !== JSON.stringify(plan.assets))
-      throw new AppError('SCRIPT_CHANGED', '脚本资源、产物或源码注册与计划不符。');
-  } else if (plan.schemaVersion === 1) {
-    const evidence = await registrationEvidence(config, plan, plan);
-    if (evidence.scriptInputSnapshotId !== plan.scriptInputSnapshotId)
-      throw new AppError('SCRIPT_CHANGED', '登记源码快照已变化，请重新生成计划。');
   }
   // Exclusive claim stays on disk. A crash never causes a partial candidate to be reused.
   try { await mkdir(path.join(directory, 'apply.lock')); }
@@ -201,17 +210,19 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   return report;
 }
 
-export async function wiringWriteRecord(config: Config, input: z.infer<typeof applyInput>, source: string, directory: string, committing: boolean) {
+export async function editWriteRecord(config: Config, input: z.infer<typeof applyInput>, source: string, directory: string, committing: boolean) {
   const raw = await readOptional(path.join(directory, 'plan.json'));
   const reportRaw = await readOptional(path.join(directory, 'report.json'));
   if (!raw || !reportRaw) throw new AppError('PLAN_INVALID', '连接计划或候选报告缺失。');
-  const plan = wiringPlan.parse(JSON.parse(raw)), report = reportRecord.parse(JSON.parse(reportRaw));
-  if (plan.planId !== input.planId || plan.projectId !== input.projectId || plan.mapId !== input.mapId || plan.sourcePath !== source
-      || report.schemaVersion !== 9 || report.planId !== plan.planId || report.planHash !== digest(raw)
-      || report.candidatePath !== path.join(directory, 'candidate.vmap') || report.sourceSnapshotId !== plan.snapshotId
-      || JSON.stringify(report.operation) !== JSON.stringify(plan.operation) || JSON.stringify(report.details) !== JSON.stringify(plan.details))
-    throw new AppError('PLAN_INVALID', '组合计划、报告与当前地图身份不符。');
-  if (committing && JSON.stringify(await checkWiringScript(config, plan, plan.details)) !== JSON.stringify(plan.script))
-    throw new AppError('SCRIPT_CHANGED', '目标脚本在规划后变化。');
-  return { snapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId };
+  const plan = planRecord.parse(JSON.parse(raw)), report = reportRecord.parse(JSON.parse(reportRaw));
+  if (plan.planId !== input.planId || plan.projectId !== input.projectId || plan.mapId !== input.mapId || plan.sourcePath !== source)
+    throw new AppError('PLAN_INVALID', '编辑计划与地图身份不符。');
+  checkReport(plan, report, digest(raw), path.join(directory, 'candidate.vmap'));
+  if (committing) {
+    const baseline = path.join(directory, 'baseline.vmap');
+    await noLinks(baseline);
+    if (await hashFile(baseline) !== plan.snapshotId) throw new AppError('BASELINE_CHANGED', '计划基准文件已变化。');
+    await checkResources(config, plan, baseline);
+  }
+  return { schemaVersion: plan.schemaVersion, snapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId };
 }

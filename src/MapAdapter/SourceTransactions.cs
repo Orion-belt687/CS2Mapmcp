@@ -55,7 +55,7 @@ internal static class SourceTransactions
         var changedCode = text ? "TEXT_CHANGED" : "MAP_CHANGED";
         var planId = input.GetProperty("planId").GetString()!;
         Require(Guid.TryParse(planId, out _), "INVALID_ARGUMENT", "planId 无效。");
-        var wiring = !text && input.TryGetProperty("editSchemaVersion", out var editVersion) && editVersion.GetInt32() == 9;
+        var wiring = !text && input.TryGetProperty("editSchemaVersion", out var editVersion) && editVersion.GetInt32() is >= 1 and <= 9;
         var expectedDirectory = Path.GetFullPath(text
             ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "text", planId)
             : wiring ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "edits", planId)

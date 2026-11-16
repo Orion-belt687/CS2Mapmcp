@@ -7,7 +7,7 @@ import { noLinks, patchRoot, planSchema, reportSchema } from './patches.js';
 import { AppError, commitInput, restoreInput, sourceWriteOutput } from './schemas.js';
 import { runProcess } from './adapter.js';
 
-import { wiringWriteRecord } from './connection-edits.js';
+import { editWriteRecord } from './connection-edits.js';
 
 async function patchWriteRecord(input: z.infer<typeof restoreInput>, source: string, directory: string) {
   const planPath = path.join(directory, 'plan.json');
@@ -25,7 +25,7 @@ async function patchWriteRecord(input: z.infer<typeof restoreInput>, source: str
       || report.sourceSnapshotId !== plan.snapshotId || report.entityId !== plan.entityId
       || report.candidatePath !== candidatePath || report.baselinePath !== baselinePath)
     throw new AppError('PLAN_INVALID', '计划、报告与当前地图身份不一致。');
-  return { snapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId };
+  return { schemaVersion: 1, snapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId };
 }
 
 // One lock per canonical source, not per plan: two plans cannot replace the same map together.
@@ -44,7 +44,7 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
   }
   await noLinks(source);
   await noLinks(directory);
-  const record = edit ? await wiringWriteRecord(config, input, source, directory, action === 'commit')
+  const record = edit ? await editWriteRecord(config, input, source, directory, action === 'commit')
     : await patchWriteRecord(input, source, directory);
   if (action === 'commit' && input.candidateSnapshotId !== record.candidateSnapshotId)
     throw new AppError('CANDIDATE_CHANGED', '提交的候选哈希与报告不一致。');
@@ -65,7 +65,7 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
       }
     }
     const result = sourceWriteOutput.safeParse(await runProcess([`source-${action}`, '--map', source, '--directory', directory, '--query', JSON.stringify({
-      planId: input.planId, editSchemaVersion: edit ? 9 : undefined, expectedSourceSnapshotId: input.expectedSourceSnapshotId,
+      planId: input.planId, editSchemaVersion: edit ? record.schemaVersion : undefined, expectedSourceSnapshotId: input.expectedSourceSnapshotId,
       sourceSnapshotId: record.snapshotId, candidateSnapshotId: record.candidateSnapshotId, editorClosed: input.editorClosed
     })]));
     if (!result.success) throw new AppError('ADAPTER_INVALID_OUTPUT', '写入结果无效；请先检查操作记录，勿盲目重复写入。');
