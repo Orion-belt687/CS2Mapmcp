@@ -12,11 +12,12 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { loadConfig, mapPath, project } from './config.js';
 import { query, runProcess } from './adapter.js';
-import { AppError, id, mapInput, findInput, getInput, summaryOutput, findOutput, getOutput } from './schemas.js';
+import { AppError, id, mapInput, summaryOutput, findOutput, getOutput } from './schemas.js';
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planEdit, applyEdit, editInput } from './connection-edits.js';
 import { catalogInput, entityCatalog } from './point-entities.js';
 import { geometryCatalog } from './world-geometry.js';
+import { spatialFind, spatialGet, spatialGeometry, spatialPage } from './spatial.js';
 import { planPatch, applyPatch } from './patches.js';
 import { writeSource } from './source-writes.js';
 import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scripts.js';
@@ -53,17 +54,17 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
     scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
 });
 register('map_summary', '读取当前地图快照和统计，不包含实体列表。', mapInput, async input => query('summary', await mapPath(config, input.projectId, input.mapId), {}, summaryOutput));
-register('map_find_entities', '按 classname/targetname 精确匹配；局部坐标；翻页须保留筛选条件与 limit。', findInput,
-  async input => query('find', await mapPath(config, input.projectId, input.mapId), input, findOutput));
-register('map_get_entity', '按实体 UUID 和快照读取属性、局部朝向及直接父级。属性 float 使用 IEEE754 十六进制位模式。', getInput,
-  async input => query('get', await mapPath(config, input.projectId, input.mapId), input, getOutput));
+register('map_find_entities', '按实体类和名称筛选。传 spatial={} 返回世界摆放，可按世界 AABB 或距离筛选。翻页保留条件与 limit。', spatialFind,
+  async input => query<object>('find', await mapPath(config, input.projectId, input.mapId), input, input.spatial ? spatialPage : findOutput));
+register('map_get_entity', '按 UUID 和快照读取属性及直接父级。传 spatial={} 附加实体在各实例中的世界摆放。', spatialGet,
+  async input => query('get', await mapPath(config, input.projectId, input.mapId), input, getOutput.extend({ spatial: spatialPage.optional() })));
 register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存计划和基准副本，不生成候选、不覆盖源图。', planInput,
   input => planPatch(config, input), false, false);
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
 register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
-register('map_geometry_catalog', '读取地图快照、可用材质和可实例化的 world 直属组。', mapInput,
-  async input => query('geometry', await mapPath(config, input.projectId, input.mapId), {}, geometryCatalog));
+register('map_geometry_catalog', '读取材质和可实例化组。传 spatial={} 分页查询网格、组和实例，可按 kind、世界区域或距离筛选。', spatialGeometry,
+  async input => query<object>('geometry', await mapPath(config, input.projectId, input.mapId), input, input.spatial ? spatialPage : geometryCatalog));
 register('map_plan_edit', '规划实体、模型及世界几何编辑。按钮接脚本支持 add_connection、remove_connection、retarget_connection；compose 可在同一候选内建点、挂脚本并连线。', editInput,
   input => planEdit(config, input), false, false);
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,

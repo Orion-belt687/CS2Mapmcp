@@ -35,6 +35,8 @@ internal static class MapQueries
         {
             if (snapshot != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化，请重新查询。");
         }
+        bool spatial = input.TryGetProperty("spatial", out _);
+        if (spatial && action is "geometry" or "find") return SpatialQuery.Run(doc, path, action, input);
         if (action == "geometry") return WorldGeometry.Catalog(doc);
         var entities = Entities(doc);
         if (action == "summary")
@@ -53,7 +55,10 @@ internal static class MapQueries
                 value["overrideType"] = e.GetOverrideType(a.Key)?.ToString();
                 return value;
             });
-            return new EntityResult(1, doc.FileHash, View(doc, entity), Attributes(entity), Attributes(Properties(entity)), Limitations);
+            var detail = new EntityResult(1, doc.FileHash, View(doc, entity), Attributes(entity), Attributes(Properties(entity)), Limitations);
+            if (spatial) return new { detail.SchemaVersion, detail.SnapshotId, detail.Entity, detail.Attributes, detail.Properties,
+                limitations = new[] { "entity 保存局部值；spatial 按编辑器摆放计算，未应用运行时 parentname。" }, spatial = SpatialQuery.Run(doc, path, action, input) };
+            return detail;
         }
         if (action != "find") throw new QueryException("INVALID_ARGUMENT", "未知查询操作。");
         var className = Text("className");
