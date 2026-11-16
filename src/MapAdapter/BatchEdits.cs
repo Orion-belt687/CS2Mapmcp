@@ -42,6 +42,9 @@ internal static class BatchEdits
                 JsonElement detail;
                 switch (type)
                 {
+                    case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity": case "edit_world_box":
+                        (root, detail) = LayoutEdits.Apply(doc, resolved, saved);
+                        break;
                     case "create_entity":
                     case "create_point_entity":
                         var allocation = replay ? saved : Json(PointCreation.Plan(doc, request));

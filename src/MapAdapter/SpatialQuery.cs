@@ -6,7 +6,7 @@ namespace Cs2MapAdapter;
 
 internal static class SpatialQuery
 {
-    private sealed record Box(Vector3 Min, Vector3 Max)
+    internal sealed record Box(Vector3 Min, Vector3 Max)
     {
         public Box Union(Box other) => new(Vector3.Min(Min, other.Min), Vector3.Max(Max, other.Max));
     }
@@ -18,7 +18,7 @@ internal static class SpatialQuery
     private static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     private static float[] Values(Matrix4x4 m) => [m.M11,m.M12,m.M13,m.M14,m.M21,m.M22,m.M23,m.M24,
         m.M31,m.M32,m.M33,m.M34,m.M41,m.M42,m.M43,m.M44];
-    private static Matrix4x4? Transform(Element e)
+    internal static Matrix4x4? Transform(Element e)
     {
         if (Field(e, "origin") is not Vector3 origin || Field(e, "angles") is not QAngle angles)
             return null;
@@ -35,7 +35,7 @@ internal static class SpatialQuery
             0, 0, 0, 1);
         return Matrix4x4.CreateScale((Vector3?)scale ?? Vector3.One) * rotation * Matrix4x4.CreateTranslation(origin);
     }
-    private static Box? MeshBounds(Element mesh, Matrix4x4 transform)
+    internal static Box? MeshBounds(Element mesh, Matrix4x4 transform)
     {
         var data = Field(mesh, "meshData") as Element;
         var vertexData = Field(data, "vertexData") as Element;

@@ -14,7 +14,7 @@ internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonEl
 internal static class WorldGeometry
 {
     internal static bool Handles(string? type) => type is "create_world_box" or "create_mesh_group" or "place_instance";
-    private static HashSet<string> Materials(MapDocument doc)
+    internal static HashSet<string> Materials(MapDocument doc)
     {
         var materials = new HashSet<string>(StringComparer.Ordinal) { "materials/dev/reflectivity_30.vmat", "materials/dev/dev_measuregeneric01.vmat" };
         foreach (var mesh in doc.Data.AllElements.Where(e => !e.Stub && e.ClassName == "CDmePolygonMesh"))
@@ -32,7 +32,7 @@ internal static class WorldGeometry
     }
 
     // Hammer stores a grouped mesh in map space. CMapInstance applies instance * inverse(target pivot).
-    private static Quaternion Rotation(QAngle a)
+    internal static Quaternion Rotation(QAngle a)
     {
         const double rad = Math.PI / 180;
         return Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)(a.Yaw * rad)) *
@@ -48,12 +48,17 @@ internal static class WorldGeometry
             throw new QueryException("INVALID_ARGUMENT", "组合件子网格的地图坐标超出范围。");
         mesh["origin"] = origin;
         var rotation = Quaternion.Normalize(parent * Rotation((QAngle)mesh["angles"]!));
+        mesh["angles"] = Angles(rotation);
+    }
+
+    internal static QAngle Angles(Quaternion rotation)
+    {
         var forward = Vector3.Transform(Vector3.UnitX, rotation);
         var left = Vector3.Transform(Vector3.UnitY, rotation);
         var up = Vector3.Transform(Vector3.UnitZ, rotation);
         float xy = MathF.Sqrt(forward.X * forward.X + forward.Y * forward.Y);
         const float deg = 180 / MathF.PI;
-        mesh["angles"] = new QAngle {
+        return new QAngle {
             Pitch = MathF.Atan2(-forward.Z, xy) * deg,
             Yaw = (xy > 1e-5f ? MathF.Atan2(forward.Y, forward.X) : MathF.Atan2(-left.X, left.Y)) * deg,
             Roll = xy > 1e-5f ? MathF.Atan2(left.Z, up.Z) * deg : 0

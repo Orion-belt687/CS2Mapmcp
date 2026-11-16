@@ -13,7 +13,17 @@ const create = z.union([geometryOperation.options[0], createEntity, createBox, p
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
+const selection = z.array(guid).min(1).max(32).refine(ids => new Set(ids.map(id => id.toLowerCase())).size === ids.length);
+const placement = { objectIds: selection, coordinateSpace: z.literal('world'), pivot: patchVector,
+  angles: patchVector, translation: patchVector };
+const entityName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const edit = z.union([
+  z.strictObject({ type: z.literal('transform_objects'), ...placement }),
+  z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),
+  z.strictObject({ type: z.literal('delete_objects'), objectIds: selection }),
+  z.strictObject({ type: z.literal('rename_entity'), entityId: guid, newName: entityName }),
+  z.strictObject({ type: z.literal('edit_world_box'), objectId: guid, anchor: z.literal('center'),
+    size: patchVector.optional(), material: z.string().max(256).optional() }).refine(v => v.size || v.material),
   z.strictObject({ ...update, className: z.literal('func_button'), ...buttonFields }),
   z.strictObject({ ...update, className: z.literal('prop_dynamic'), origin: patchVector.optional(), angles: patchVector.optional(),
     solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: ref.optional() }),

@@ -70,6 +70,7 @@ internal static class MapPatches
             var batch = BatchEdits.Build(original, input, true);
             var after = SemanticSnapshot.Capture(original.Data);
             var diff = SemanticSnapshot.Compare(batchBaseline, after);
+            Require(!diff.Equal, "NO_CHANGE", "批量计划没有产生地图差异。");
             using var verified = SaveVerified(original, after, source, directory, "candidate.pending.vmap");
             JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), diff);
             File.Move(Path.Combine(directory, "candidate.pending.vmap"), Path.Combine(directory, "candidate.vmap"));
