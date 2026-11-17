@@ -238,13 +238,20 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   return report;
 }
 
+export async function publishedEdit(config: Config, input: z.infer<typeof applyInput>) {
+  const source = await mapPath(config, input.projectId, input.mapId);
+  const directory = path.join(root, guid.parse(input.planId));
+  const identity = await editWriteRecord(config, input, source, directory, false);
+  return { ...identity, source, candidatePath: path.join(directory, 'candidate.vmap') };
+}
+
 export async function editWriteRecord(config: Config, input: z.infer<typeof applyInput>, source: string, directory: string, committing: boolean) {
   const raw = await readOptional(path.join(directory, 'plan.json'));
   const reportRaw = await readOptional(path.join(directory, 'report.json'));
   if (!raw || !reportRaw) throw new AppError('PLAN_INVALID', '连接计划或候选报告缺失。');
   const plan = planRecord.parse(JSON.parse(raw)), report = reportRecord.parse(JSON.parse(reportRaw));
   if (plan.planId !== input.planId || plan.projectId !== input.projectId || plan.mapId !== input.mapId || plan.sourcePath !== source)
-    throw new AppError('PLAN_INVALID', '编辑计划与地图身份不符。');
+    throw new AppError('PLAN_INVALID', `计划 ${input.planId} 登记于 ${plan.projectId}/${plan.mapId}，请求为 ${input.projectId}/${input.mapId}；请核对地图和源路径。`);
   checkReport(plan, report, digest(raw), path.join(directory, 'candidate.vmap'));
   if (committing) {
     const baseline = path.join(directory, 'baseline.vmap');

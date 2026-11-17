@@ -48,8 +48,9 @@ try {
   console.log(`SDK stage ${path.basename(stage)}; output remains in registered build work.`);
   const compiler = path.join(game, 'bin/win64/resourcecompiler.exe'); await noLinks(compiler);
   console.log(`ResourceCompiler SHA256 ${hash(await readFile(compiler))}`);
+  console.log("SDK entry", entry, "SHA256", hash(await readFile(path.join(stage, entry))));
   exit = await new Promise((resolve, reject) => {
-    const child = spawn(compiler, ['-nop4', '-f', '-i', path.join(stage, entry), '-game', path.join(game, 'csgo'), '-outroot', output],
+    const child = spawn(compiler, ['-nop4', '-f', ...(entry.endsWith('.vmap') ? ['-vpk'] : []), '-i', path.join(stage, entry), '-game', path.join(game, 'csgo'), '-outroot', output],
       { shell: false, windowsHide: true, stdio: 'inherit' });
     child.once('error', reject); child.once('close', code => resolve(code ?? 1));
   });

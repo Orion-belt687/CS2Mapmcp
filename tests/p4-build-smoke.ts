@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, symlink, realpath } from 'node:fs/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { workspace } from '../src/mcp-server/config.js';
 import { buildRoot, buildDir } from '../src/mcp-server/build-storage.js';
+import { digest } from '../src/mcp-server/script-project-fs.js';
+import { patchRoot } from '../src/mcp-server/patches.js';
 import { buildTask } from '../src/mcp-server/build-schemas.js';
 
 await mkdir(buildRoot, { recursive: true });
@@ -24,8 +26,15 @@ const tasks = [task('ok', 'ok'), task('slow', 'slow'), task('fail', 'fail'), tas
   task('timeout', 'tree', { timeoutMs: 800 }), task('flood', 'flood'), task('disabled', 'ok', { enabled: false }),
   task('deps', 'ok', { inputs: ['node_modules/missing-dependency'] }),
   task('map', 'ok', { kind: 'valve_map', outputDirectory: 'map-out' }), task('resource', 'ok', { kind: 'valve_resource', outputDirectory: 'resource-out' })];
+const mapFile = 'fixture.vmap', mapId = 'fixture';
+const mapSource = path.join(root, mapFile);
+const baseline = Buffer.from([0, 1, 255]), edited = Buffer.from([0, 2, 255]);
+await writeFile(mapSource, baseline);
+tasks.push(task('overlay_map', 'ok', { kind: 'valve_map', mapId, inputs: [mapFile, 'src'],
+  args: ['-e', "require('fs').copyFileSync(process.argv[1], process.argv[2])", mapFile, '{output}/copy.bin'],
+  artifacts: ['copy.bin'] }));
 const configFile = path.join(run, 'config.json'), projectId = `build_${randomUUID()}`;
-await writeFile(configFile, JSON.stringify({ configVersion: 1, projects: [{ projectId, rootPath: root, maps: [], buildTasks: tasks,
+await writeFile(configFile, JSON.stringify({ configVersion: 1, projects: [{ projectId, rootPath: root, maps: [{ mapId, path: mapFile }], buildTasks: tasks,
   textFiles: [{ fileId: 'main', path: 'src/main.ts' }, { fileId: 'helper', path: 'src/helper.ts' }] }, { projectId: 'other', rootPath: root, maps: [] }] }));
 let client: Client;
 async function connect() {
@@ -68,6 +77,34 @@ try {
   await call('build_status', { projectId: 'other', buildId: slow.buildId }, 'BUILD_PROJECT_MISMATCH');
   const before = await call('text_read', { fileId: 'main' });
   const candidate = await call('text_create_candidate', { fileId: 'main', snapshotId: before.snapshotId, edits: [{ oldText: '= 1', newText: '= 2' }] });
+  // Exercise the build boundary with a synthetic published edit record and binary input.
+  const planId = randomUUID(), editDir = path.join(patchRoot, 'edits', planId);
+  await mkdir(editDir, { recursive: true });
+  const operation = { type: 'update_entity', className: 'point_worldtext', coordinateSpace: 'local', entityId: randomUUID(), message: 'new' };
+  const changes = [{ path: 'message', before: 'old', after: 'new' }];
+  const plan = { schemaVersion: 5, operation, changes, snapshotId: digest(baseline), planId, projectId, mapId, sourcePath: await realpath(mapSource) };
+  const candidatePath = path.join(editDir, 'candidate.vmap');
+  const report = { schemaVersion: 5, operation, changes, status: 'candidate_ready', sourceUnchanged: true,
+    sourceSnapshotId: plan.snapshotId, candidateSnapshotId: digest(edited), hammer: 'not_run', compile: 'not_run', gameplay: 'not_run',
+    planId, planHash: digest(JSON.stringify(plan)), candidatePath };
+  await writeFile(path.join(editDir, 'plan.json'), JSON.stringify(plan));
+  await writeFile(path.join(editDir, 'report.json'), JSON.stringify(report));
+  await writeFile(candidatePath, edited);
+  const mapArgs = { taskId: 'overlay_map', mapCandidate: { mapId, planId }, candidatePlanId: candidate.planId };
+  await call('build_start', { ...mapArgs, taskId: 'ok' }, 'BUILD_MAP_TASK_MISMATCH');
+  const otherPlan = { ...plan, mapId: 'other_map' };
+  await writeFile(path.join(editDir, 'plan.json'), JSON.stringify(otherPlan));
+  const mismatch = await call('build_start', mapArgs, 'PLAN_INVALID');
+  assert.ok(mismatch.message.includes('other_map') && mismatch.message.includes(mapId));
+  await writeFile(path.join(editDir, 'plan.json'), JSON.stringify(plan));
+  const mapped = await finish((await call('build_start', mapArgs)).buildId);
+  assert.equal(mapped.state, 'succeeded', JSON.stringify(mapped));
+  assert.equal(mapped.mapCandidate.planId, planId);
+  assert.equal(mapped.candidate.planId, candidate.planId);
+  assert.equal(mapped.artifacts[0].sha256, digest(edited));
+  assert.deepEqual(await readFile(mapSource), baseline);
+  await writeFile(candidatePath, baseline);
+  assert.equal((await call('build_start', mapArgs)).failureCode, 'CANDIDATE_CHANGED');
   const overlay = await call('build_start', { taskId: 'ok', candidatePlanId: candidate.planId });
   const over = await finish(overlay.buildId); assert.equal(over.state, 'succeeded', JSON.stringify(over));
   assert.equal(over.candidate.planId, candidate.planId);

@@ -12,6 +12,7 @@ import { digest, within, key } from './script-project-fs.js';
 
 import { analyzeLogText, redactLog } from './log-analysis.js';
 import { readCandidate, loadBatch } from './candidate-workflows.js';
+import { publishedEdit } from './connection-edits.js';
 
 export async function startBuild(config: Config, input: z.infer<typeof buildStartInput>) {
   if (input.candidatePlanId && input.candidateBatchId) throw new AppError('BUILD_CANDIDATE_INVALID', '单文件候选与批次不能同时指定。');
@@ -22,6 +23,13 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
   if (process.platform === 'win32' && !/\.exe$/i.test(executable)) throw new AppError('BUILD_EXECUTABLE_NOT_ALLOWED', 'Windows 构建只接受直接 .exe；npm/rollup 请使用 node.exe 加登记 CLI 脚本，不经过 shell。');
   if (/\{[^}]*\}/.test(executable) || task.args.some(v => /\{(?!work\}|output\})[^}]*\}/.test(v)))
     throw new AppError('BUILD_TEMPLATE_INVALID', '只支持固定参数中的 {work}/{output} 占位符。');
+  const selection = input.mapCandidate;
+  if (selection && (task.kind !== 'valve_map' || task.mapId !== selection.mapId))
+    throw new AppError('BUILD_MAP_TASK_MISMATCH', `任务 ${task.taskId} 的地图为 ${task.mapId ?? '未登记'}，请求地图为 ${selection.mapId}，计划为 ${selection.planId}。`);
+  const map = selection && await publishedEdit(config, { projectId: input.projectId, ...selection });
+  const mapEntry = map && path.relative(sourceRoot, map.source).replaceAll('\\', '/');
+  if (mapEntry && !task.args.some(arg => [mapEntry, `{work}/${mapEntry}`].includes(arg.replaceAll('\\', '/'))))
+    throw new AppError('BUILD_MAP_INPUT_MISMATCH', `固定任务参数须引用登记的地图输入 ${mapEntry}。`);
   const tool = await fileIdentity(executable);
   const outputKey = path.resolve(sourceRoot, task.outputDirectory);
   const lockKey = digest(process.platform === 'win32' ? outputKey.toLowerCase() : outputKey), buildId = randomUUID(), directory = buildDir(buildId);
@@ -38,7 +46,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       state: 'preparing', createdAtUtc: new Date().toISOString(), finishedAtUtc: null, workerPid: null,
       sourceRoot, lockKey, inputs: [], inputsSha256: '', configSha256: digest(JSON.stringify(task)), executable,
       executableSha256: tool.sha256, toolVersion: null, dependencyVersions: [], candidate: null,
-      candidateBatch: null, exitCode: null, failureCode: null, log: null, artifacts: [], terminationConfirmed: true,
+      mapCandidate: null, candidateBatch: null, exitCode: null, failureCode: null, log: null, artifacts: [], terminationConfirmed: true,
       validation: { build: 'not_run', deployment: 'not_run', gameplay: 'not_run', runtimeIdentity: 'unknown' } };
     await saveRecord(directory, record);
     try {
@@ -108,6 +116,20 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         }
         if (!input.candidateBatchId) record.candidate = { planId: plan.planId, fileId: plan.fileId, sourceSnapshotId: plan.sourceSnapshotId, candidateSnapshotId: plan.candidateSnapshotId };
       }
+      if (map && mapEntry && selection) {
+        const entry = record.inputs.find(v => key(path.resolve(sourceRoot, v.path)) === key(map.source));
+        if (!entry || entry.sha256 !== map.snapshotId)
+          throw new AppError('BUILD_MAP_INPUT_MISMATCH', '隔离输入缺少登记源图或源图快照已变化。');
+        const candidate = await stableBytes(map.candidatePath);
+        if (candidate.sha256 !== map.candidateSnapshotId)
+          throw new AppError('CANDIDATE_CHANGED', '地图候选内容与复读报告不符。');
+        if (record.inputs.reduce((sum, v) => sum + v.bytes, 0) - entry.bytes + candidate.bytes.length > 256 * 1024 * 1024)
+          throw new AppError('BUILD_INPUT_LIMIT', '叠加地图后输入超过 256 MiB。');
+        await writeFile(await safeChild(work, entry.path), candidate.bytes);
+        entry.sha256 = candidate.sha256;
+        entry.bytes = candidate.bytes.length;
+        record.mapCandidate = { ...selection, inputPath: entry.path, sourceSnapshotId: map.snapshotId, candidateSnapshotId: candidate.sha256 };
+      }
       for (const [relative, hash] of originals) if ((await fileIdentity(await safeChild(sourceRoot, relative), 16 * 1024 * 1024)).sha256 !== hash)
         throw new AppError('BUILD_INPUT_CHANGED', '准备副本期间源输入变化；请重新构建。');
       record.inputs.sort((a, b) => a.path.localeCompare(b.path)); record.inputsSha256 = digest(JSON.stringify(record.inputs));
@@ -120,7 +142,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       await new Promise<void>((resolve, reject) => { worker.once('spawn', resolve); worker.once('error', reject); });
       worker.unref(); dispatched = true;
       return { projectId: input.projectId, taskId: input.taskId, buildId, state: 'queued', inputsSha256: record.inputsSha256,
-        candidate: record.candidate, candidateBatch: record.candidateBatch, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
+        mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
     } catch (e) {
       record.state = 'failed'; record.failureCode = e instanceof AppError ? e.code : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'BUILD_INPUT_MISSING' : 'BUILD_PREPARE_FAILED';
       record.finishedAtUtc = new Date().toISOString(); record.validation.build = 'failed'; await saveRecord(directory, record);
@@ -152,7 +174,7 @@ export async function statusBuild(config: Config, input: z.infer<typeof buildSta
       version: record.task.executable === 'node' && record.task.versionArgs.length === 1 && record.task.versionArgs[0] === '--version' ? record.toolVersion : null,
       versionProbeOutput: record.toolVersion ? redactLog(record.toolVersion).slice(0, 2048) : null },
     dependencies: record.dependencyVersions.slice(0, 20).map(v => ({ ...v, path: redactLog(v.path), name: redactLog(v.name), version: redactLog(v.version) })),
-    dependencyCount: record.dependencyVersions.length, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode,
+    dependencyCount: record.dependencyVersions.length, mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode,
     artifacts: record.artifacts.slice(0, 32).map(v => ({ ...v, path: redactLog(v.path) })), artifactCount: record.artifacts.length,
     metadataTruncated: record.artifacts.length > 32 || record.dependencyVersions.length > 20, log: record.log,
     terminationConfirmed: record.terminationConfirmed, validation: record.validation, diagnostics,

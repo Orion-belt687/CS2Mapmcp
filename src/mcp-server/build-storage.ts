@@ -47,6 +47,7 @@ export const buildRecord = z.object({ schemaVersion: z.literal(1), projectId: z.
   sourceRoot: z.string(), lockKey: z.string().regex(/^[A-F0-9]{64}$/),
   inputs: z.array(file).max(10000), inputsSha256: z.string(), configSha256: z.string(),
   executable: z.string(), executableSha256: z.string(), toolVersion: z.string().nullable(),
+  mapCandidate: z.object({ mapId: z.string(), planId: guid, inputPath: z.string(), sourceSnapshotId: z.string(), candidateSnapshotId: z.string() }).nullable().default(null),
   dependencyVersions: z.array(z.object({ path: z.string(), name: z.string(), version: z.string() })).max(1000),
   candidate: z.object({ planId: guid, fileId: z.string(), sourceSnapshotId: z.string(), candidateSnapshotId: z.string() }).nullable(),
   candidateBatch: z.object({ batchId: guid, batchSnapshotId: z.string(), planIds: z.array(guid).max(16) }).nullable().default(null),
