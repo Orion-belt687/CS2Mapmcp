@@ -6,12 +6,13 @@ import { windowsDriver } from '../debug-session/processes.js';
 import { launchDebug, archiveDebug, closeDebug, previewDebug, statusDebug, loadSession, listDebugSessions, readArchivedLog } from '../debug-session/sessions.js';
 import { analyzeLogText, redactLog } from './log-analysis.js';
 import { enrichLog } from './log-profile.js';
+import { analyzePlaytest, playtestInput } from './playtest-log.js';
 
 export const debugProfileInput = z.object({ projectId: id, profileId: debugId }).strict();
 export const debugStatusInput = z.object({ projectId: id, sessionId: guid.optional() }).strict();
 export const debugSessionInput = z.object({ projectId: id, sessionId: guid, confirmEnded: z.literal(true) }).strict();
 export const debugListInput = z.object({ projectId: id, limit: z.number().int().min(1).max(20).default(10), after: guid.optional() }).strict();
-export const logAnalyzeInput = z.object({ projectId: id, sessionId: guid, logId: debugId, profileId: id.optional() }).strict();
+export const logAnalyzeInput = z.object({ projectId: id, sessionId: guid, logId: debugId, profileId: id.optional(), playtest: playtestInput.optional() }).strict();
 
 async function configuredProfile(config: Config, projectId: string, profileId: string) {
   project(config, projectId); const debug = await loadDebugConfig(), profile = debug.profiles.find(p => p.profileId === profileId);
@@ -59,6 +60,7 @@ export async function debugList(config: Config, input: z.infer<typeof debugListI
 }
 export async function logAnalyze(config: Config, input: z.infer<typeof logAnalyzeInput>) {
   const p = project(config, input.projectId), archive = await readArchivedLog(input.projectId, input.sessionId, input.logId);
+  if (input.playtest && archive.entry.sourceKind !== 'runtime') throw new AppError('PLAYTEST_LOG_KIND', '试玩事件需要运行日志。');
   const parsed = analyzeLogText(archive.bytes, archive.entry.sourceKind);
   const enriched = await enrichLog(p, input.profileId, archive.bytes, parsed);
   // Only exact registered path matches become candidates. Never read a path/URL from log text.
@@ -76,6 +78,7 @@ export async function logAnalyze(config: Config, input: z.infer<typeof logAnalyz
     provenance: { archivedAtUtc: archive.manifest.archivedAtUtc, eventTimeRange: archive.entry.eventTimeRange, collectionTimeSource: 'archive_manifest',
       addon: redactLog(archive.session.addon), map: redactLog(archive.session.map), identity: 'requested_target_not_runtime_verified' },
     ...parsed, profile: enriched.profile, phaseEvidence: enriched.phaseEvidence, bundleEvidence: enriched.bundleEvidence,
+    ...(input.playtest && { playtest: analyzePlaytest(archive.bytes, input.playtest) }),
     events, returnedEvents: events.length, untrustedLogContent: true };
   while (Buffer.byteLength(JSON.stringify(output)) > 64 * 1024 && output.events.length) {
     output.events.pop(); output.returnedEvents = output.events.length; output.truncated = true;
