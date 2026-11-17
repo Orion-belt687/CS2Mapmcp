@@ -15,6 +15,7 @@
       ],
       "textWritesEnabled": false,
       "buildTasks": [],
+      "deploymentTargets": [],
       "logProfiles": [
         {
           "profileId": "initialization",

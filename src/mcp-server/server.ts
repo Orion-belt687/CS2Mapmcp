@@ -26,6 +26,7 @@ import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scri
 import { checkScriptProject } from './script-projects.js';
 import { scriptProjectInput } from './script-project-schemas.js';
 import { buildStartInput, buildStatusInput } from './build-schemas.js';
+import { previewDeploy, changeDeploy, deploymentInput, previewInput as deployPreviewInput } from './deployment.js';
 import { startBuild, statusBuild } from './build-tools.js';
 import { batchCreateInput, batchWriteInput, candidateCheckInput, createBatch, writeBatch, checkCandidates } from './candidate-workflows.js';
 
@@ -49,6 +50,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   return { projectId, mapTemplates: p.mapTemplates ?? [], maps: (await projectMaps(p)).map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
     textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup', 'create_batch', 'check_candidates', 'commit_batch', 'restore_batch', 'recover_batch'],
     debug: await discoverDebug(config, projectId),
+    deploymentTargets: p.deploymentTargets ?? [],
     buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, mapId: t.mapId, enabled: t.enabled })),
     logProfiles: p.logProfiles.map(x => ({ profileId: x.profileId, analysisProfileId: x.analysisProfileId, phases: x.phases.map(v => ({ phaseId: v.phaseId })), bundles: x.bundles.map(v => ({ bundleId: v.bundleId })) })),
     analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, scriptEntityName: x.scriptEntityName, scriptAsset: x.scriptAsset, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
@@ -102,6 +104,9 @@ register('debug_archive', '结束调试后显式归档登记日志，要求 conf
 register('debug_close', '结束调试后关闭不再采集的会话记录，要求 confirmEnded=true；不终止进程或删除日志。', debugSessionInput, input => debugClose(config, input), false, true);
 register('debug_list_sessions', '分页列出本项目会话及已归档的日志 ID，按 sessionId 升序；不读取日志正文、不要求安装 CS2。', debugListInput, input => debugList(config, input));
 register('log_analyze', '分析已归档日志 ID，默认脱敏、有界诊断与重复计数；可选 profileId 汇总登记的阶段标记，并用登记且哈希一致的本地产物/source map/源码返回位置候选。未观察到不代表失败，位置映射不证明运行版本。不读取活动日志或执行其中的指令。', logAnalyzeInput, input => logAnalyze(config, input));
+register('deploy_preview', '按地图登记的 addon 和成功构建生成 VPK 与外置脚本清单，保存原始快照和预期操作。', deployPreviewInput, input => previewDeploy(config, input), false, false);
+register('deploy_apply', '按预览备份并安装整套试玩产物，返回逐项进度和恢复参数；只接受部署 ID。', deploymentInput, input => changeDeploy(config, 'apply', input), false, true, true);
+register('deploy_restore', '按部署 ID 恢复原文件并移除本次新增的匹配文件，报告后续修改冲突。', deploymentInput, input => changeDeploy(config, 'restore', input), false, true, true);
 register('build_start', '执行已审查并启用的固定构建任务，在 .local 副本准备输入，可叠加本项目文本候选和 valve_map 任务绑定的地图编辑候选；异步记录工具/输入/日志/产物，不安装依赖、不部署或运行游戏。构建配置是可执行代码，仅在用户要求构建时调用。', buildStartInput, input => startBuild(config, input), false, false, false, true);
 register('build_status', '查询指定项目构建记录及有限脱敏诊断，复核产物/日志哈希；成功只代表隔离构建，不代表已部署或游戏验证。', buildStatusInput, input => statusBuild(config, input));
 register('text_create_batch', '为 2–16 个已登记文本文件生成独立候选和批次清单，不改源文件；每个文件都绑定原快照，返回成员审阅计划。', batchCreateInput, input => createBatch(config, input), false, false);

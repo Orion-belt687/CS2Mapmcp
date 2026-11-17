@@ -1,0 +1,168 @@
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { type Config, project, projectMaps, workspace } from './config.js';
+import { AppError, guid, mapInput, snapshot } from './schemas.js';
+import { fileIdentity, loadBuild, makeDirectory, projectRoot, safeChild, saveRecord, stableBytes } from './build-storage.js';
+import { digest, key } from './script-project-fs.js';
+import { noLinks } from './patches.js';
+
+export const previewInput = mapInput.extend({ mapBuildId: guid, scriptBuildId: guid });
+export const deploymentInput = z.strictObject({ deploymentId: guid });
+const root = path.join(workspace, '.local/p8/deployments');
+const itemSchema = z.strictObject({
+  taskId: z.string(), buildId: guid, artifact: z.string(), sha256: snapshot, bytes: z.int().nonnegative(),
+  original: snapshot.nullable(), action: z.enum(['create', 'replace', 'reuse']),
+  phase: z.enum(['pending', 'writing', 'installed', 'restored'])
+});
+const manifest = z.strictObject({
+  version: z.literal(1), deploymentId: guid, projectId: z.string(), mapId: z.string(), gameAddonRoot: z.string(),
+  state: z.enum(['preview', 'applying', 'installed', 'restoring', 'restored']),
+  items: z.array(itemSchema).length(2)
+});
+type Record = z.infer<typeof manifest>;
+type Item = z.infer<typeof itemSchema>;
+
+function conflict(message: string): never { throw new AppError('DEPLOY_CONFLICT', message); }
+async function hashOrAbsent(file: string) {
+  try { return (await fileIdentity(file)).sha256; }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
+}
+async function installTarget(item: Item, target: string) {
+  const current = await hashOrAbsent(target);
+  const originalAllowed = item.phase !== 'installed' && current === item.original;
+  const installedAllowed = item.phase !== 'pending' && current === item.sha256;
+  if (!originalAllowed && !installedAllowed) conflict(`游戏目标已变化：${item.artifact}`);
+  return current;
+}
+async function mapping(config: Config, projectId: string, mapId: string) {
+  const p = project(config, projectId), target = p.deploymentTargets?.find(t => t.mapId === mapId);
+  const map = (await projectMaps(p)).find(m => m.mapId === mapId);
+  if (!target || !map) throw new AppError('DEPLOY_TARGET_MISSING', '地图或 game addon 部署映射未登记。');
+  const relative = map.path.replaceAll('\\', '/');
+  if (!/^maps\/(?:[\w-]+\/)*[\w-]+\.vmap$/i.test(relative)) throw new AppError('DEPLOY_PATH_INVALID', '地图需要登记 maps/ 下的 VMAP 资源路径。');
+  const gameAddonRoot = await projectRoot(target.gameAddonRoot);
+  if (!(await fs.stat(gameAddonRoot)).isDirectory()) throw new AppError('DEPLOY_PATH_INVALID', 'game addon 根目录无效。');
+  return { gameAddonRoot, slots: [
+    { taskId: target.mapTaskId, kind: 'valve_map', artifact: relative.replace(/\.vmap$/i, '.vpk') },
+    { taskId: target.scriptTaskId, kind: 'valve_resource', artifact: target.scriptArtifact }
+  ] };
+}
+async function buildArtifact(projectId: string, mapId: string, buildId: string, slot: {taskId: string; artifact: string; kind: string}) {
+  const { directory, record } = await loadBuild(buildId);
+  if (record.projectId !== projectId || record.taskId !== slot.taskId || record.task.kind !== slot.kind ||
+      record.state !== 'succeeded' || record.validation.build !== 'passed' ||
+      ((slot.kind === 'valve_map' || record.task.mapId !== undefined) && record.task.mapId !== mapId))
+    throw new AppError('DEPLOY_BUILD_MISMATCH', `构建 ${buildId} 与 ${projectId}/${mapId}/${slot.taskId} 不符或尚未成功。`);
+  const entry = record.artifacts.find(a => a.path === slot.artifact);
+  if (!entry) throw new AppError('DEPLOY_ARTIFACT_MISSING', `构建缺少 ${slot.artifact}。`);
+  const out = await safeChild(path.join(directory, 'work'), record.task.outputDirectory);
+  const file = await safeChild(out, slot.artifact), actual = await fileIdentity(file);
+  if (actual.sha256 !== entry.sha256 || actual.bytes !== entry.bytes) conflict(`构建产物已变化：${slot.artifact}`);
+  return { file, ...actual };
+}
+function result(r: Record, errors: string[] = []) {
+  return { ...r, items: r.items.map(i => ({ ...i, target: path.join(r.gameAddonRoot, i.artifact) })),
+    readyToLoad: r.state === 'installed' && !errors.length, errors,
+    recovery: errors.length ? { tool: 'deploy_restore', arguments: { deploymentId: r.deploymentId } } : null };
+}
+export async function previewDeploy(config: Config, input: z.infer<typeof previewInput>) {
+  const { projectId, mapId } = input, { gameAddonRoot, slots } = await mapping(config, projectId, mapId);
+  const deploymentId = randomUUID(), items: Item[] = [];
+  for (const [n, slot] of slots.entries()) {
+    const buildId = [input.mapBuildId, input.scriptBuildId][n];
+    const { sha256, bytes } = await buildArtifact(projectId, mapId, buildId, slot);
+    const original = await hashOrAbsent(await safeChild(gameAddonRoot, slot.artifact));
+    items.push({ taskId: slot.taskId, buildId, artifact: slot.artifact, bytes, sha256, original,
+      action: original === null ? 'create' : original === sha256 ? 'reuse' : 'replace', phase: 'pending' });
+  }
+  const r: Record = { version: 1, deploymentId, projectId, mapId, gameAddonRoot, state: 'preview', items };
+  const dir = path.join(root, deploymentId); await makeDirectory(dir); await saveRecord(dir, r);
+  return result(r);
+}
+
+// Prepare a complete sibling before publishing. A new file may never overwrite a racing creator.
+async function publish(source: string, target: string, before: string | null, after: string) {
+  await makeDirectory(path.dirname(target));
+  const temp = await safeChild(path.dirname(target), `.mcp-deploy-${randomUUID()}.tmp`);
+  await noLinks(source);
+  await fs.copyFile(source, temp, fs.constants.COPYFILE_EXCL);
+  try {
+    if (await hashOrAbsent(temp) !== after || await hashOrAbsent(target) !== before) conflict(`发布前文件已变化：${target}`);
+    if (before === null) await fs.link(temp, target);
+    else await fs.rename(temp, target);
+  } finally { await fs.rm(temp, { force: true }); }
+}
+async function readRecord(dir: string, deploymentId: string) {
+  const r = manifest.parse(JSON.parse((await stableBytes(await safeChild(dir, 'record.json'), 65536)).bytes.toString('utf8')));
+  if (r.deploymentId !== deploymentId) conflict('部署记录 ID 不匹配。');
+  return r;
+}
+export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { deploymentId }: z.infer<typeof deploymentInput>) {
+  const dir = await safeChild(root, guid.parse(deploymentId)), initial = await readRecord(dir, deploymentId);
+  const { gameAddonRoot, slots } = await mapping(config, initial.projectId, initial.mapId);
+  const lockPath = await safeChild(root, digest(key(gameAddonRoot)) + '.lock');
+  let lock;
+  try { lock = await fs.open(lockPath, 'wx'); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError('DEPLOY_BUSY', '该 addon 有部署操作锁：' + lockPath); throw e; }
+  try {
+    await lock.writeFile(JSON.stringify({ deploymentId, pid: process.pid }));
+    const r = await readRecord(dir, deploymentId);
+    if (key(r.gameAddonRoot) !== key(gameAddonRoot) || r.items.some((i,n) => i.taskId !== slots[n].taskId || i.artifact !== slots[n].artifact ||
+        i.action !== (i.original === null ? 'create' : i.original === i.sha256 ? 'reuse' : 'replace'))) conflict('部署记录与登记目标不符。');
+    const save = () => saveRecord(dir, r);
+    // Item paths matched the registered slots above. Check links when touching each file so
+    // a conflict on one target cannot prevent restoration of the remaining targets.
+    const targets = r.items.map(i => path.join(gameAddonRoot, i.artifact));
+    const backups = r.items.map((_,n) => path.join(dir, `before-${n}.bin`));
+    const errors: string[] = [];
+    if (mode === 'apply') {
+      if (r.state === 'restored' || r.state === 'restoring') conflict('该部署已进入恢复流程，重新安装需生成新预览。');
+      r.state = 'applying'; await save();
+      try {
+        const sources: string[] = [];
+        for (const [n,i] of r.items.entries()) {
+          const built = await buildArtifact(r.projectId, r.mapId, i.buildId, slots[n]);
+          if (built.sha256 !== i.sha256 || built.bytes !== i.bytes) conflict(`预览后产物已变化：${i.artifact}`);
+          sources.push(built.file);
+          await installTarget(i, targets[n]);
+          if (i.action === 'replace') {
+            if (await hashOrAbsent(backups[n]) === null) await publish(targets[n], backups[n], null, i.original!);
+            if (await hashOrAbsent(backups[n]) !== i.original) conflict(`备份校验失败：${i.artifact}`);
+          }
+        }
+        for (const [n,i] of r.items.entries()) {
+          const current = await installTarget(i, targets[n]);
+          if (current !== i.sha256) {
+            i.phase = 'writing'; await save();
+            await publish(sources[n], targets[n], i.original, i.sha256);
+          }
+          i.phase = 'installed'; await save();
+        }
+        for (const [n,i] of r.items.entries()) if (await hashOrAbsent(targets[n]) !== i.sha256) conflict(`安装复核失败：${i.artifact}`);
+        r.state = 'installed';
+      } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
+    } else {
+      r.state = 'restoring'; await save();
+      for (const [n,i] of r.items.entries()) {
+        try {
+          if (i.phase === 'installed' && i.action === 'reuse' && await hashOrAbsent(targets[n]) !== i.original)
+            conflict(`保留后续修改：${i.artifact}`);
+          if (i.phase !== 'pending' && i.phase !== 'restored' && i.action !== 'reuse') {
+            const current = await hashOrAbsent(targets[n]);
+            if (current !== i.original) {
+              if (current !== i.sha256) conflict(`保留后续修改：${i.artifact}`);
+              if (i.original === null) await fs.unlink(targets[n]);
+              else await publish(backups[n], targets[n], i.sha256, i.original);
+            }
+            if (await hashOrAbsent(targets[n]) !== i.original) conflict(`恢复复核失败：${i.artifact}`);
+          }
+          i.phase = 'restored'; await save();
+        } catch (e) { errors.push(`${i.artifact}: ${e instanceof Error ? e.message : String(e)}`); }
+      }
+      if (!errors.length) r.state = 'restored';
+    }
+    await save(); return result(r, errors);
+  } finally { await lock.close(); await fs.unlink(lockPath); }
+}

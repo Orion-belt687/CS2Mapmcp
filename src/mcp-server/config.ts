@@ -21,6 +21,8 @@ const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.objec
   assetSources: z.array(assetSource).max(16).optional(),
   modelAssets: z.array(modelRegistration).max(256).optional(),
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
+  deploymentTargets: z.array(z.strictObject({ mapId: id, gameAddonRoot: absolute, mapTaskId: id,
+    scriptTaskId: id, scriptArtifact: z.string().regex(/^maps\/scripts\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.vjs_c$/i) })).max(32).optional(),
   logProfiles: z.array(logProfile).max(16).default([]),
   buildTasks: z.array(buildTask).max(32).default([]),
   maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
@@ -38,6 +40,7 @@ function expandConfigPaths(raw: any) {
       if (typeof source?.contentAddonRoot === 'string') source.contentAddonRoot = expand(source.contentAddonRoot);
       if (typeof source?.gameAddonRoot === 'string') source.gameAddonRoot = expand(source.gameAddonRoot);
     }
+    for (const target of p.deploymentTargets ?? []) if (typeof target.gameAddonRoot === 'string') target.gameAddonRoot = expand(target.gameAddonRoot);
     if (p.mapScriptEntries !== undefined) {
       const entries = z.array(z.strictObject({ name: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), mapId: id,
         scriptEntityName: id, tsconfigPath: scriptProjectConfig.shape.tsconfigPath, gameAddonRoot: absolute.optional() })).max(32).parse(p.mapScriptEntries);
@@ -75,6 +78,8 @@ export async function loadConfig(): Promise<Config> {
       throw new AppError('CONFIG_INVALID', '模型资源登记重复。');
     if (new Set(p.buildTasks.map(v => v.taskId)).size !== p.buildTasks.length)
       throw new AppError('CONFIG_INVALID', '构建 taskId 重复。');
+    if (new Set(p.deploymentTargets?.map(t => t.mapId)).size !== (p.deploymentTargets?.length ?? 0))
+      throw new AppError('CONFIG_INVALID', '部署地图登记重复。');
     validateLogProfiles(p.logProfiles);
     if (new Set(p.logProfiles.map(v => v.profileId)).size !== p.logProfiles.length || p.logProfiles.some(v => v.analysisProfileId && !p.analysisProfiles.some(a => a.profileId === v.analysisProfileId)))
       throw new AppError('CONFIG_INVALID', '日志 profile ID 重复或关联 profile 未登记。');
