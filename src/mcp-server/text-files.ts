@@ -6,7 +6,7 @@ import { digest, within } from './script-project-fs.js';
 import { AppError } from './schemas.js';
 
 export const textMaxBytes = 256 * 1024;
-export async function textPath(config: Config, projectId: string, fileId: string) {
+export async function textPath(config: Config, projectId: string, fileId: string, allowAbsent = false) {
   const p = project(config, projectId), configured = p.textFiles.find(f => f.fileId === fileId);
   if (!configured) throw new AppError('TEXT_FILE_NOT_CONFIGURED', '文本文件未登记；工具不接受任意路径。');
   const root = await realpath(p.rootPath), requested = path.resolve(root, configured.path);
@@ -14,7 +14,11 @@ export async function textPath(config: Config, projectId: string, fileId: string
   await noLinks(requested);
   let actual: string;
   try { actual = await realpath(requested); }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError('TEXT_FILE_NOT_FOUND', '登记的文本文件不存在。'); throw e; }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    if (!allowAbsent) throw new AppError('TEXT_FILE_NOT_FOUND', '登记的文本文件不存在。');
+    actual = path.join(await realpath(path.dirname(requested)),path.basename(requested));
+  }
   if (!within(root, actual)) throw new AppError('PATH_NOT_ALLOWED', '文本文件真实路径越界。');
   return actual;
 }

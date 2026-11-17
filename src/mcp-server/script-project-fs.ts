@@ -67,11 +67,11 @@ export class ProjectFS {
   }
   overlay(file: string, text: string, sha256: string, bytes: number) {
     const captured = this.captured.get(key(file));
-    if (!captured) throw new AppError('INPUT_CHANGED', '候选基准尚未捕获。');
-    const nextTotal = this.total - captured.bytes + bytes;
+    if (!captured && !this.absent.has(key(file))) throw new AppError('INPUT_CHANGED', '候选基准尚未捕获。');
+    const nextTotal = this.total - (captured?.bytes ?? 0) + bytes;
     if (bytes > 1024 * 1024 || nextTotal > 16 * 1024 * 1024) throw new AppError('SCRIPT_INPUT_LIMIT', '候选覆盖后工程输入超限。');
     this.total = nextTotal;
-    this.virtual.set(key(file), text); this.captured.set(key(file), { ...captured, text, sha256, bytes });
+    this.virtual.set(key(file), text); this.captured.set(key(file), { file, text, sha256, bytes });
   }
   issue(code: string, file: string, detail: string) {
     if (!this.issues.some(i => i.code === code && i.file === file && i.detail === detail)) this.issues.push({ code, file, detail });

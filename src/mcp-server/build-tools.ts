@@ -7,9 +7,9 @@ import { type Config, project, workspace } from './config.js';
 import { AppError } from './schemas.js';
 import { buildStartInput, buildStatusInput } from './build-schemas.js';
 import { buildRoot, buildDir, safeChild, stableBytes, fileIdentity, makeDirectory, projectRoot, saveRecord, loadBuild, type BuildRecord } from './build-storage.js';
-import { digest, within } from './script-project-fs.js';
-import { textPath } from './text-files.js';
-import { textPlan } from './text-schemas.js';
+import { digest, within, key } from './script-project-fs.js';
+
+
 import { analyzeLogText, redactLog } from './log-analysis.js';
 import { readCandidate, loadBatch } from './candidate-workflows.js';
 
@@ -69,8 +69,6 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
             record.dependencyVersions.push({ path: portable, name: pkg.name.slice(0, 256), version: pkg.version.slice(0, 128) }); } catch { /* Hash remains in manifest. */ }
         }
       }
-      for (const relative of task.inputs) await copy(relative);
-      if (!record.inputs.length) throw new AppError('BUILD_INPUT_MISSING', '任务没有有效输入，或输入与输出重叠。');
       const planIds = input.candidatePlanId ? [input.candidatePlanId] : [];
       let batchMembers: { planId: string; sourceSnapshotId: string; candidateSnapshotId: string }[] = [];
       if (input.candidateBatchId) {
@@ -79,24 +77,35 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         batchMembers = batch.manifest.members;
         record.candidateBatch = { batchId: input.candidateBatchId, batchSnapshotId: batch.batchSnapshotId, planIds };
       }
-      for (const planId of planIds) {
-        const checked = await readCandidate(config, input.projectId, planId, false);
+      const candidates = await Promise.all(planIds.map(planId => readCandidate(config,input.projectId,planId,false)));
+      const newPaths = new Set(candidates.filter(c => c.plan.sourceSnapshotId === 'absent').map(c => key(c.source)));
+      for (const relative of task.inputs) {
+        if (newPaths.has(key(path.resolve(sourceRoot, relative)))) continue;
+        await copy(relative);
+      }
+      if (!record.inputs.length && !newPaths.size) throw new AppError('BUILD_INPUT_MISSING', '任务没有有效输入，或输入与输出重叠。');
+      for (const { plan, source, bytes } of candidates) {
+        const planId = plan.planId;
         const member = batchMembers.find(v => v.planId === planId);
-        if (input.candidateBatchId && (!member || member.sourceSnapshotId !== checked.plan.sourceSnapshotId || member.candidateSnapshotId !== checked.plan.candidateSnapshotId))
+        if (input.candidateBatchId && (!member || member.sourceSnapshotId !== plan.sourceSnapshotId || member.candidateSnapshotId !== plan.candidateSnapshotId))
           throw new AppError('BUILD_CANDIDATE_CHANGED', '批次与候选快照不符。');
-        const candidateDirectory = path.join(workspace, '.local/p2/text', planId);
-        const plan = textPlan.parse(JSON.parse((await stableBytes(path.join(candidateDirectory, 'plan.json'))).bytes.toString('utf8')));
-        if (plan.planId !== planId || plan.projectId !== input.projectId)
-          throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
-        const source = await textPath(config, input.projectId, plan.fileId);
-        if (plan.planId !== planId || plan.projectId !== input.projectId || plan.sourcePath !== source)
-          throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
         const relative = path.relative(sourceRoot, source).replaceAll('\\', '/'), entry = record.inputs.find(v => v.path === relative);
-        const candidate = await stableBytes(path.join(candidateDirectory, `candidate${path.extname(source)}`));
-        if (!entry || entry.sha256 !== plan.sourceSnapshotId || candidate.sha256 !== plan.candidateSnapshotId)
+
+        if ((entry?.sha256 ?? 'absent') !== plan.sourceSnapshotId)
           throw new AppError('BUILD_CANDIDATE_CHANGED', '候选、原始快照或登记输入不符。');
-        await writeFile(await safeChild(work, relative), candidate.bytes);
-        entry.sha256 = candidate.sha256; entry.bytes = candidate.bytes.length;
+        if (!entry) {
+          if (within(output, source) || !task.inputs.some(dir => within(path.resolve(sourceRoot,dir),source)))
+            throw new AppError('BUILD_CANDIDATE_INVALID', '新增文件须位于登记构建输入内。');
+          await readCandidate(config,input.projectId,planId);
+          total += bytes.length;
+          if (record.inputs.length >= 10000 || total > 256 * 1024 * 1024) throw new AppError('BUILD_INPUT_LIMIT','新增候选超过构建输入上限。');
+          await makeDirectory(path.dirname(await safeChild(work,relative)));
+          await writeFile(await safeChild(work,relative),bytes,{flag:'wx'});
+          record.inputs.push({path:relative,sha256:plan.candidateSnapshotId,bytes:bytes.length});
+        } else {
+          await writeFile(await safeChild(work, relative), bytes);
+          entry.sha256 = plan.candidateSnapshotId; entry.bytes = bytes.length;
+        }
         if (!input.candidateBatchId) record.candidate = { planId: plan.planId, fileId: plan.fileId, sourceSnapshotId: plan.sourceSnapshotId, candidateSnapshotId: plan.candidateSnapshotId };
       }
       for (const [relative, hash] of originals) if ((await fileIdentity(await safeChild(sourceRoot, relative), 16 * 1024 * 1024)).sha256 !== hash)

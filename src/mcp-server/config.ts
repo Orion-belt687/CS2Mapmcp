@@ -38,6 +38,20 @@ function expandConfigPaths(raw: any) {
       if (typeof source?.contentAddonRoot === 'string') source.contentAddonRoot = expand(source.contentAddonRoot);
       if (typeof source?.gameAddonRoot === 'string') source.gameAddonRoot = expand(source.gameAddonRoot);
     }
+    if (p.mapScriptEntries !== undefined) {
+      const entries = z.array(z.strictObject({ name: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), mapId: id,
+        scriptEntityName: id, tsconfigPath: scriptProjectConfig.shape.tsconfigPath, gameAddonRoot: absolute.optional() })).max(32).parse(p.mapScriptEntries);
+      if (!p.scripts) throw new AppError('CONFIG_INVALID','地图脚本入口需要本机脚本 API 配置。');
+      for (const entry of entries) {
+        const name = entry.name, file = 'maps/scripts/' + name + '.js';
+        (p.textFiles ??= []).push({fileId:name,path:file});
+        (p.scripts.files ??= []).push({scriptId:name,path:file});
+        (p.scripts.projects ??= []).push({scriptProjectId:name,sourceRoot:'maps/scripts',entry:file,tsconfigPath:entry.tsconfigPath});
+        (p.analysisProfiles ??= []).push({profileId:name,scriptProjectId:name,mapId:entry.mapId,scriptEntityName:entry.scriptEntityName,
+          scriptAsset:'maps/scripts/' + name + '.vjs',scriptArtifactRoot:entry.gameAddonRoot});
+      }
+      delete p.mapScriptEntries;
+    }
     if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
     for (const profile of Array.isArray(p.logProfiles) ? p.logProfiles : []) if (typeof profile.materialRoot === 'string') profile.materialRoot = expand(profile.materialRoot);
     for (const task of Array.isArray(p.buildTasks) ? p.buildTasks : []) {

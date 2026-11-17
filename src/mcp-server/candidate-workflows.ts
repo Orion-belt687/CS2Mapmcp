@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { type Config, project, workspace } from './config.js';
 import { guid, id, snapshot, AppError } from './schemas.js';
-import { textCandidateInput, textPlan } from './text-schemas.js';
-import { createTextCandidate } from './text-candidates.js';
+import { textCandidateInput, textSnapshot, textPlan } from './text-schemas.js';
+import { createTextCandidate, optionalBytes } from './text-candidates.js';
 import { textPath, readTextBytes, decodeText } from './text-files.js';
 import { digest, within } from './script-project-fs.js';
 import { noLinks } from './patches.js';
@@ -19,20 +19,21 @@ export const batchWriteInput = z.object({ projectId: id, batchId: guid, batchSna
 export const candidateCheckInput = z.object({ projectId: id, scriptProjectId: id, planIds: z.array(guid).min(1).max(16), buildId: guid.optional() }).strict();
 const batchSchema = z.object({ schemaVersion: z.literal(1), projectId: id, batchId: guid, createdAtUtc: z.string(),
   membershipRequired: z.boolean().default(false),
-  members: z.array(z.object({ fileId: id, planId: guid, sourcePath: z.string(), sourceSnapshotId: snapshot, candidateSnapshotId: snapshot, diffSha256: snapshot.optional() }).strict()).min(2).max(16) }).strict();
+  members: z.array(z.object({ fileId: id, planId: guid, sourcePath: z.string(), sourceSnapshotId: textSnapshot, candidateSnapshotId: snapshot, diffSha256: snapshot.optional() }).strict()).min(2).max(16) }).strict();
 const batchRoot = path.join(workspace, '.local/p2/text-batches');
 
 export async function readCandidate(config: Config, projectId: string, planId: string, requireSource = true) {
   guid.parse(planId); const directory = path.join(workspace, '.local/p2/text', planId);
   const plan = textPlan.parse(JSON.parse((await readTextBytes(path.join(directory, 'plan.json'))).toString('utf8')));
   if (plan.projectId !== projectId || plan.planId !== planId) throw new AppError('CANDIDATE_PROJECT_MISMATCH', '候选不属于请求项目。');
-  const source = await textPath(config, projectId, plan.fileId);
+  const source = await textPath(config, projectId, plan.fileId, plan.sourceSnapshotId === 'absent');
   if (source !== plan.sourcePath) throw new AppError('TEXT_PLAN_INVALID', '候选源路径与登记不符。');
   const bytes = await readTextBytes(path.join(directory, `candidate${path.extname(source)}`)); decodeText(bytes);
-  if (digest(bytes) !== plan.candidateSnapshotId || digest(await readTextBytes(path.join(directory, `baseline${path.extname(source)}`))) !== plan.sourceSnapshotId ||
+  if (digest(bytes) !== plan.candidateSnapshotId || plan.sourceSnapshotId !== 'absent' && digest(await readTextBytes(path.join(directory, `baseline${path.extname(source)}`))) !== plan.sourceSnapshotId ||
       digest(await readTextBytes(path.join(directory, 'changes.patch'))) !== plan.diffSha256)
     throw new AppError('CANDIDATE_CHANGED', '候选、原始副本或审阅差异已变化。');
-  if (requireSource && digest(await readTextBytes(source)) !== plan.sourceSnapshotId) throw new AppError('TEXT_CHANGED', '源文件变化，拒绝验证或写入旧候选。');
+  const current = requireSource ? await optionalBytes(source) : null;
+  if (requireSource && (current === null ? 'absent' : digest(current)) !== plan.sourceSnapshotId) throw new AppError('TEXT_CHANGED', '源文件变化，拒绝验证或写入旧候选。');
   return { plan, source, bytes };
 }
 export async function loadBatch(config: Config, projectId: string, batchId: string, expectedHash?: string, checkMembership = true) {
@@ -43,7 +44,7 @@ export async function loadBatch(config: Config, projectId: string, batchId: stri
   if (manifest.projectId !== projectId || manifest.batchId !== batchId) throw new AppError('CANDIDATE_PROJECT_MISMATCH', '批次归属不符。');
   if (new Set(manifest.members.map(m => m.fileId)).size !== manifest.members.length || new Set(manifest.members.map(m => m.planId)).size !== manifest.members.length)
     throw new AppError('BATCH_INVALID', '批次文件或计划重复。');
-  for (const member of manifest.members) if (await textPath(config, projectId, member.fileId) !== member.sourcePath)
+  for (const member of manifest.members) if (await textPath(config, projectId, member.fileId, member.sourceSnapshotId === 'absent') !== member.sourcePath)
     throw new AppError('BATCH_INVALID', '批次源路径与登记不符。');
   if (manifest.membershipRequired && checkMembership) for (const member of manifest.members) {
     const membership = JSON.parse((await readTextBytes(path.join(workspace, '.local/p2/text', member.planId, 'batch-membership.json'))).toString('utf8'));
