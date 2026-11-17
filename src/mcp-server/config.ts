@@ -1,3 +1,4 @@
+import { registeredCreations } from './map-registry.js';
 import { analysisProfile } from './binding-schemas.js';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,6 +17,7 @@ const scripts = z.object({ apiDirectory: absolute,
   files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()), projects: z.array(scriptProjectConfig).default([]) }).strict();
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
   rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
+  mapTemplates: z.array(z.strictObject({ templateId: id, mapId: id, snapshotId: z.string().regex(/^[A-F0-9]{64}$/), description: z.string().min(1) })).max(32).optional(),
   assetSources: z.array(assetSource).max(16).optional(),
   modelAssets: z.array(modelRegistration).max(256).optional(),
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
@@ -52,6 +54,9 @@ export async function loadConfig(): Promise<Config> {
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))
     throw new AppError('CONFIG_INVALID', '脚本 ID 重复。');
   for (const p of config.projects) {
+    if (new Set(p.mapTemplates?.map(t => t.templateId)).size !== (p.mapTemplates?.length ?? 0)
+      || p.mapTemplates?.some(t => !p.maps.some(m => m.mapId === t.mapId)))
+      throw new AppError('CONFIG_INVALID', '模板 ID 重复或模板源图未登记。');
     if (p.modelAssets && new Set(p.modelAssets.map(m => m.model)).size !== p.modelAssets.length)
       throw new AppError('CONFIG_INVALID', '模型资源登记重复。');
     if (new Set(p.buildTasks.map(v => v.taskId)).size !== p.buildTasks.length)
@@ -62,7 +67,8 @@ export async function loadConfig(): Promise<Config> {
     if (new Set(p.textFiles.map(f => f.fileId)).size !== p.textFiles.length || new Set(p.textFiles.map(f => f.path.replaceAll('\\', '/').toLowerCase())).size !== p.textFiles.length)
       throw new AppError('CONFIG_INVALID', '文本文件 ID 或路径重复。');
     const projects = p.scripts?.projects ?? [];
-    if (new Set(p.analysisProfiles.map(x => x.profileId)).size !== p.analysisProfiles.length || p.analysisProfiles.some(x => !p.maps.some(m => m.mapId === x.mapId) || !projects.some(s => s.scriptProjectId === x.scriptProjectId) || new Set(x.resources.map(r => r.resourceId)).size !== x.resources.length)) throw new AppError('CONFIG_INVALID', '关联配置 ID、地图、脚本或资源登记无效。');
+    const maps = p.analysisProfiles.length ? await projectMaps(p) : p.maps;
+    if (new Set(p.analysisProfiles.map(x => x.profileId)).size !== p.analysisProfiles.length || p.analysisProfiles.some(x => !maps.some(m => m.mapId === x.mapId) || !projects.some(s => s.scriptProjectId === x.scriptProjectId) || new Set(x.resources.map(r => r.resourceId)).size !== x.resources.length)) throw new AppError('CONFIG_INVALID', '关联配置 ID、地图、脚本或资源登记无效。');
     if (new Set(projects.map(s => s.scriptProjectId)).size !== projects.length || projects.some(s => new Set(s.allowedPackages.map(p => p.name)).size !== s.allowedPackages.length))
       throw new AppError('CONFIG_INVALID', '脚本工程 ID 或允许的包名重复。');
   }
@@ -73,9 +79,18 @@ export function project(config: Config, projectId: string) {
   if (!result) throw new AppError('PROJECT_NOT_FOUND', '项目未配置。');
   return result;
 }
+export async function projectMaps(p: Config['projects'][number]) {
+  const maps = [...p.maps];
+  for (const m of await registeredCreations(p.rootPath, p.projectId)) {
+    if (maps.some(v => v.mapId.toLowerCase() === m.mapId.toLowerCase()))
+      throw new AppError('CONFIG_INVALID', '生成的地图与已有登记冲突：' + m.mapId);
+    maps.push(m);
+  }
+  return maps;
+}
 export async function mapPath(config: Config, projectId: string, mapId: string) {
   const p = project(config, projectId);
-  const m = p.maps.find(m => m.mapId === mapId);
+  const m = (await projectMaps(p)).find(m => m.mapId === mapId);
   if (!m) throw new AppError('MAP_NOT_FOUND', '地图未配置。');
   try {
     const root = await realpath(p.rootPath);

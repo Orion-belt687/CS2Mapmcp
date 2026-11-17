@@ -35,6 +35,8 @@ internal static class MapQueries
         {
             if (snapshot != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化，请重新查询。");
         }
+        if (action == "summary" && input.TryGetProperty("validateForCreation", out var validate) && validate.ValueKind == JsonValueKind.True)
+            ConnectionEdits.ValidateDocument(doc, input);
         bool spatial = input.TryGetProperty("spatial", out _);
         if (spatial && action is "geometry" or "find") return SpatialQuery.Run(doc, path, action, input);
         if (action == "geometry") return WorldGeometry.Catalog(doc);

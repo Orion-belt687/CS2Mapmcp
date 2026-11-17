@@ -10,12 +10,13 @@ import { debugProfileInput, debugStatusInput, debugSessionInput, debugListInput,
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { loadConfig, mapPath, project } from './config.js';
+import { loadConfig, mapPath, projectMaps, project } from './config.js';
 import { query, runProcess } from './adapter.js';
 import { AppError, id, mapInput, summaryOutput, findOutput, getOutput } from './schemas.js';
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planEdit, applyEdit, editInput } from './connection-edits.js';
 import { catalogInput, entityCatalog } from './point-entities.js';
+import { planCreation, createMap, creationInput, publishInput } from './map-creation.js';
 import { searchAssets, searchInput } from './model-assets.js';
 import { geometryCatalog } from './world-geometry.js';
 import { spatialFind, spatialGet, spatialGeometry, spatialPage } from './spatial.js';
@@ -45,7 +46,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   const p = project(config, projectId);
   let adapterAvailable = false;
   try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
-  return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
+  return { projectId, mapTemplates: p.mapTemplates ?? [], maps: (await projectMaps(p)).map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
     textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup', 'create_batch', 'check_candidates', 'commit_batch', 'restore_batch', 'recover_batch'],
     debug: await discoverDebug(config, projectId),
     buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, enabled: t.enabled })),
@@ -54,6 +55,8 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
     scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read', 'api_diff'] : [],
     scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
 });
+register('map_plan_create', '从指定版本的模板准备独立新图，预览源文件、登记和构建目标。', creationInput, input => planCreation(config,input), false, false);
+register('map_create_from_template', '发布已预览的新图和持久登记；目标必须空闲。', publishInput, input => createMap(config,input), false, true);
 register('map_summary', '读取当前地图快照和统计，不包含实体列表。', mapInput, async input => query('summary', await mapPath(config, input.projectId, input.mapId), {}, summaryOutput));
 register('map_find_entities', '按实体类和名称筛选。传 spatial={} 返回世界摆放，可按世界 AABB 或距离筛选。翻页保留条件与 limit。', spatialFind,
   async input => query<object>('find', await mapPath(config, input.projectId, input.mapId), input, input.spatial ? spatialPage : findOutput));
