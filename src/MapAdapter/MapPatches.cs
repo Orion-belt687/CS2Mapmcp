@@ -33,6 +33,11 @@ internal static class MapPatches
         CheckDirectory(directory);
         using var request = JsonDocument.Parse(json);
         var input = request.RootElement;
+        void IncludeSelectedMaterials(MapDocument map)
+        {
+            if (input.TryGetProperty("materialHashes", out var hashes))
+                foreach (var entry in hashes.EnumerateObject()) map.SelectedMaterials.Add(entry.Name);
+        }
         var editType = action is "edit-plan" or "edit-apply"
             ? input.GetProperty("operation").GetProperty("type").GetString() : null;
         bool creating = editType is "create_point_entity" or "create_entity";
@@ -40,6 +45,7 @@ internal static class MapPatches
         if (action is "patch-plan" or "edit-plan")
         {
             using var doc = MapDocument.Read(source);
+            IncludeSelectedMaterials(doc);
             object preview;
             if (creating)
                 preview = PointCreation.Plan(doc, input);
@@ -62,6 +68,7 @@ internal static class MapPatches
             return preview;
         }
         using var original = MapDocument.Read(baseline);
+        IncludeSelectedMaterials(original);
         Require(original.FileHash == input.GetProperty("snapshotId").GetString(), "BASELINE_CHANGED", "基准副本与计划不符。");
         Require(Hash(source) == original.FileHash, "MAP_CHANGED", "源图已变化，请重新生成计划。");
         if (editType == "compose" && BatchEdits.Requested(input.GetProperty("operation")))

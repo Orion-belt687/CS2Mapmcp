@@ -10,7 +10,7 @@ import { analyzeBindingSources } from './script-projects.js';
 import { assetEvidence, assetOperation, assetPreview, inspectScriptChange } from './script-asset-edits.js';
 import { digest } from './script-project-fs.js';
 import { createEntity, placeModel, updateEntity } from './point-entities.js';
-import { modelHash } from './model-assets.js';
+import { discoveredHash, modelHash } from './model-assets.js';
 import { createBox } from './extended-points.js';
 import { geometryFields, geometryOperation } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence, checkWiringScript } from './wiring-edits.js';
@@ -37,6 +37,7 @@ const updateFields = { schemaVersion: z.literal(5), operation: updateEntity,
   changes: z.array(candidateOutput.shape.changes.element).min(1) };
 const updatePreview = z.object({ ...updateFields, snapshotId: snapshot });
 export const editInput = mapInput.extend({ snapshotId: snapshot, profileId: id.optional(),
+  selectedMaterials: z.array(z.string().regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).max(256)).max(32).optional(),
   operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel, createBox, geometryOperation, wiringOperation, batchOperation]) });
 const preview = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, operation, sourceName: z.string().nullable(),
   output: z.literal('OnPressed'), targetEntityId: guid, targetName: z.string(), scriptAsset: z.string(), input: z.literal('RunScriptInput') });
@@ -52,11 +53,12 @@ const updatePlan = updatePreview.extend(pointIdentity).strict();
 const propPlan = propPreview.extend({ ...pointIdentity, modelSha256: snapshot }).strict();
 const boxPlan = boxPreview.extend(pointIdentity).strict();
 const geometryPreview = z.object({ ...geometryFields, snapshotId: snapshot });
-const geometryPlan = geometryPreview.extend(pointIdentity).strict();
+const materialEvidence = z.record(z.string(), snapshot).optional();
+const geometryPlan = geometryPreview.extend({ ...pointIdentity, materialHashes: materialEvidence }).strict();
 const wiringFields = { schemaVersion: z.literal(9), operation: wiringOperation, details: wiringDetails.extend({point: pointPreview.nullable()}) };
 const wiringPreview = z.object({ ...wiringFields, snapshotId: snapshot });
 const wiringPlan = wiringPreview.extend({ ...pointIdentity, profileId: id.optional(), script: wiringEvidence.nullable() }).strict();
-const batchPlan = batchPreview.extend({ ...pointIdentity, profileId: id.optional(), resources: batchResources }).strict();
+const batchPlan = batchPreview.extend({ ...pointIdentity, profileId: id.optional(), resources: batchResources, materialHashes: materialEvidence }).strict();
 const planRecord = z.discriminatedUnion('schemaVersion', [connectionPlan, assetPlan, pointPlan, createPlan, updatePlan, propPlan, boxPlan, geometryPlan, wiringPlan, batchPlan]);
 const resultBase = candidateOutput.omit({ origin: true, entityId: true });
 const candidate = z.discriminatedUnion('schemaVersion', [resultBase.extend({ operation }),
@@ -99,18 +101,26 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   await noLinks(directory);
   await mkdir(root, { recursive: true });
   await mkdir(directory);
-  const raw = await invoke('edit-plan', sourcePath, directory, input);
+  let materialHashes: Record<string,string> | undefined;
+  if (input.selectedMaterials?.length) {
+    if (!geometryOperation.safeParse(input.operation).success && !batchOperation.safeParse(input.operation).success)
+      throw new AppError('INVALID_ARGUMENT', 'selectedMaterials 需要几何或批量操作。');
+    materialHashes = {};
+    for (const name of new Set(input.selectedMaterials))
+      materialHashes[name] = await discoveredHash(config, input.projectId, name);
+  }
+  const raw = await invoke('edit-plan', sourcePath, directory, { ...input, materialHashes });
   const identity = { projectId: input.projectId, mapId: input.mapId, sourcePath, planId };
   let plan: z.infer<typeof planRecord>;
   if (batchOperation.safeParse(input.operation).success) {
     const edit = batchPreview.parse(raw);
-    plan = batchPlan.parse({ ...edit, ...identity, profileId: input.profileId, resources: await inspectBatch(config, input, edit) });
+    plan = batchPlan.parse({ ...edit, ...identity, materialHashes, profileId: input.profileId, resources: await inspectBatch(config, input, edit) });
   } else if (wiringOperation.safeParse(input.operation).success) {
     const edit = wiringPreview.parse(raw);
     const script = await checkWiringScript(config, input, edit.details);
     plan = wiringPlan.parse({ ...edit, ...identity, profileId: input.profileId, script });
   } else if (input.operation.type === 'create_world_box' || input.operation.type === 'create_mesh_group' || input.operation.type === 'place_instance') {
-    plan = geometryPlan.parse({ ...geometryPreview.parse(raw), ...identity });
+    plan = geometryPlan.parse({ ...geometryPreview.parse(raw), ...identity, materialHashes });
   } else if (input.operation.type === 'create_point_entity') {
     plan = pointPlan.parse({ ...pointPreview.parse(raw), ...identity });
   } else if (input.operation.type === 'create_entity' && 'model' in input.operation) {
@@ -149,6 +159,11 @@ async function readOptional(file: string) {
 }
 type EditPlan = z.infer<typeof planRecord>;
 async function checkResources(config: Config, plan: EditPlan, source: string) {
+  if ('materialHashes' in plan && plan.materialHashes) {
+    for (const [name, expected] of Object.entries(plan.materialHashes))
+      if (await discoveredHash(config, plan.projectId, name) !== expected)
+        throw new AppError('RESOURCE_CHANGED', '材质已变化：' + name);
+  }
   if (plan.schemaVersion === 10 && JSON.stringify(await inspectBatch(config, plan, plan)) !== JSON.stringify(plan.resources))
     throw new AppError('RESOURCE_CHANGED', '批量计划的登记资源已变化。');
   if (plan.schemaVersion === 6 && await modelHash(config, plan.projectId, plan.operation.className, plan.operation.model) !== plan.modelSha256)

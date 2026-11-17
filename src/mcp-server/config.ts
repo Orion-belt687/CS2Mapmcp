@@ -8,7 +8,7 @@ import { scriptProjectConfig } from './script-project-schemas.js';
 import { textFileConfig } from './text-schemas.js';
 import { logProfile, validateLogProfiles } from './log-profile-schemas.js';
 import { buildTask } from './build-schemas.js';
-import { modelRegistration } from './model-schemas.js';
+import { assetSource, modelRegistration } from './model-schemas.js';
 
 export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
@@ -16,6 +16,7 @@ const scripts = z.object({ apiDirectory: absolute,
   files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()), projects: z.array(scriptProjectConfig).default([]) }).strict();
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
   rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
+  assetSources: z.array(assetSource).max(16).optional(),
   modelAssets: z.array(modelRegistration).max(256).optional(),
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
   logProfiles: z.array(logProfile).max(16).default([]),
@@ -30,9 +31,10 @@ function expandConfigPaths(raw: any) {
   });
   for (const p of Array.isArray(raw?.projects) ? raw.projects : []) {
     if (typeof p.rootPath === 'string') p.rootPath = expand(p.rootPath);
-    for (const m of p.modelAssets ?? []) {
-      if (typeof m.source?.directory === 'string') m.source.directory = expand(m.source.directory);
-      if (typeof m.source?.gameAddonRoot === 'string') m.source.gameAddonRoot = expand(m.source.gameAddonRoot);
+    for (const source of [...(p.assetSources ?? []), ...(p.modelAssets ?? []).map((m: { source: unknown }) => m.source)]) {
+      if (typeof source?.directory === 'string') source.directory = expand(source.directory);
+      if (typeof source?.contentAddonRoot === 'string') source.contentAddonRoot = expand(source.contentAddonRoot);
+      if (typeof source?.gameAddonRoot === 'string') source.gameAddonRoot = expand(source.gameAddonRoot);
     }
     if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
     for (const profile of Array.isArray(p.logProfiles) ? p.logProfiles : []) if (typeof profile.materialRoot === 'string') profile.materialRoot = expand(profile.materialRoot);

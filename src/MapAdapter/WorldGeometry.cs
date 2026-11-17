@@ -16,7 +16,7 @@ internal static class WorldGeometry
     internal static bool Handles(string? type) => type is "create_world_box" or "create_mesh_group" or "place_instance";
     internal static HashSet<string> Materials(MapDocument doc)
     {
-        var materials = new HashSet<string>(StringComparer.Ordinal) { "materials/dev/reflectivity_30.vmat", "materials/dev/dev_measuregeneric01.vmat" };
+        var materials = new HashSet<string>(doc.SelectedMaterials, StringComparer.Ordinal) { "materials/dev/reflectivity_30.vmat", "materials/dev/dev_measuregeneric01.vmat" };
         foreach (var mesh in doc.Data.AllElements.Where(e => !e.Stub && e.ClassName == "CDmePolygonMesh"))
             if (mesh.TryGetValue("materials", out var raw) && raw is IEnumerable<string> names)
                 foreach (var name in names)
