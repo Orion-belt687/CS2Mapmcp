@@ -8,13 +8,25 @@
 
 旧会话 `02ca5e97-5f36-42d5-9e7e-d529badac441` 的归档在 `.local/p4/logs/<sessionId>/archive/console.log`。第 619 行记录 Hammer 加载展厅，第 690–693 行记录 Workshop 因 JS 依赖 CRC 不同而重新编译脚本，第 822–823 行记录旧脚本 `[p7c] SpawnChicken returned 1` 和按钮被按下。正式分析结果为 `boundary_missing`。这是可以直接复测的**版本识别问题**。用户没有要求移动标牌，也没有报告刷鸡失效。[第一次试玩记录](P8-B展厅试玩.md)
 
-## 建议执行的一轮
+## 本轮用户指定的改动
 
-1. **确定只比较一件事。** 默认以“同一展厅按一次 E，新脚本在本轮留下可归属的回调，玩家仍看到新增小鸡”为判据。如果用户另指定可见变化，例如把提示牌移到按钮旁，先记下原位置、目标位置和同一观察点，以该反馈作为本轮判据。只读核对 `git status --short --branch`、`project_inspect` 和 `build_status`。当前展厅地图构建 ID 为 `33a1ae3d-3179-4959-86df-a9c0c2fb7dcc`；只改脚本时可直接复用。旧部署和旧会话 ID 仅用作基线。
-2. **准备第二版及轮次标记。** 用 `text_read` 读取 `fileId=p7c_chicken`，以当前快照调用 `text_create_candidate`，再用 `text_check_candidates` 检查 `scriptProjectId=p7c_chicken`。选择新的脚本短码和独有的 `P8B_RUN_...`。一个低操作量方案是在本轮第一次按钮回调里单独打印轮次编号，再打印 `[p8b:<脚本短码>] SpawnChicken returned <数量>`；后续按键继续打印回调，避免重复边界。若采用此方案，先让分析器接受真实的 `[cs_script] P8B_RUN_...` 单独输出行，用旧成功行、错误短码和重复按键覆盖定向测试。每次重新试玩都要区分轮次。当前实现对边界行接受裸编号和 `[Console]` 前缀。[分析器](../../../src/mcp-server/playtest-log.ts) · [定向用例](../../../tests/p8-playtest-log.ts)
-3. **对齐 Workshop 使用的源码。** 上次只安装候选 `.vjs_c`，引擎从 `content/csgo_addons/mcp_lab/maps/scripts/p7c_chicken.js` 重新编译，覆盖了 `game/csgo_addons/mcp_lab/maps/scripts/p7c_chicken.vjs_c`。本轮要让可见源码与脚本构建输入来自同一候选，并记录两个哈希。可在用户同意临时写入后，使用已有 `text_commit_candidate` 和备份恢复流程；核实实际编辑器状态和项目写入配置。如果使用独立测试 addon，先核对其地图、脚本映射及调试 profile。单独重新部署同一份脚本包不能解决已实测的 CRC 问题。
-4. **构建并部署。** 脚本尚为候选时用 `build_start(taskId=p8_hall_script,candidatePlanId=...)`；若候选已经写入登记源码，以当前源码启动任务，并核对构建输入哈希等于刚才的候选哈希。仅在地图也变更时用 `map_summary → map_find_entities → map_plan_edit → map_apply_edit`，复读候选后用 `p8_hall_map` 和 `mapCandidate` 构建。用 `build_status` 取得成功记录。以两份 buildId 调用 `deploy_preview`，检查目标 VPK 和外置脚本，再用**新** deploymentId 调用 `deploy_apply`；记录 `readyToLoad` 和两项哈希。[A1 构建调用](P8-A1展厅候选构建验收.md) · [A2 部署和恢复](P8-A2展厅部署与恢复验收.md)
-5. **把一次操作交给用户。** 用 `debug_preview`、`debug_launch` 登记 `p8_hall_playtest` 和新 sessionId。请用户沿已成功的 Hammer Run 入口打开展厅，到相同按钮前按一次 E，反馈标牌实际所见和有没有新增小鸡；如本轮改标牌，再问目标位置能否读清。硬件加载可能较慢，等用户确认退出后归档。记录 Hammer 是否触发重编译；若改了地图，尤其要核对 Run 实际使用的 VMAP/VPK 版本。
-6. **用证据判定，再收尾。** 用 `debug_archive(confirmEnded=true)`、`log_analyze(logId=console,playtest={boundary,scriptVersion})` 取得归档边界、回调行号、实际短码和返回数量。再读 game addon 的两个文件核对哈希。报告分别填写“玩家看到什么”“运行脚本是哪版”“回调返回多少”“反馈是否解决”。缺失、版本不符、返回零按实际结果保留。若触发重编译，记录原因和新哈希。按与用户约定的最终状态保留试玩版，或退出后用本轮 `deploy_restore` 及相应源码备份恢复，逐项检查冲突。旧部署恢复到它自己的基线，新部署恢复到本轮预览时的状态，两者可能不同。
+把展厅刷鸡按钮做成用户在 Hammer 坐标约 `(440,480,50)` 手工制作的按钮形状，按下后停留 1 秒再开始复位。该坐标用于找外形样本；目标仍是展厅原位置的刷鸡按钮。第一版按 E 能刷鸡已经通过，本轮按用户指定的可见变更验收。
 
-在本目录新建本轮验收记录，以第一轮和第二轮为两列，填写用户反馈、实际改动、map/script buildId、deploymentId、sessionId、标牌观察、脚本短码、回调行号与数量、可见结果和最终文件状态。复用的地图显式记为同一 buildId。只改文档时检查内容与链接；修改分析器时运行 `npm.cmd run build:ts` 和 `node .local/dist/tests/p8-playtest-log.js`。提交由用户处理。
+### 先认准样本
+
+只读查询当前展厅源 VMAP 得到以下实体原点（局部坐标）。原始 `mcp_lab` 源图里也有这组参考实体。用户给出的点与已查到的实体原点有偏差，可能是按钮上选中的位置；仅凭距离无法唯一识别样本。
+
+| 对象 | 源图实测 | 接手时怎样使用 |
+| --- | --- | --- |
+| 目标 `p7c_button` | `func_button`，`(512,1152,32)`，`wait=0.5`，`spawnflags=17408` | 记录当前实体 ID、刷体、朝向及现有刷鸡连接，作为版本一基准 |
+| 有模型的参考组件 | `lab_demo_press` 在 `(448,440,50)`；`lab_demo_head` 和 `lab_button` 均在 `(448,448,50)` | 按钮头使用 `conveyor_emergency_button_01.vmdl` 并挂在 press 下；固定底座使用对应的 `_base.vmdl`。参考 press 当前 `wait=5`、`speed=12`、`lip=12`、`movedir="0 90 0"` |
+
+用户已确认参考样本为带独立按钮头和底座的急停按钮。旁边的未命名刷体是早期试作。候选制作和试玩结果见 [P8-C 修订与复测](P8-C修订与复测.md)。
+
+### 制作与验证
+
+1. **生成候选。** 用 `map_get_connections` 记下目标的 `OnPressed → p7c_script.RunScriptInput("SpawnChicken")`。把确认的样本外形按局部相对偏移布置到刷鸡位置：模型按钮需有固定底座、随 press 移动的按钮头及匹配的碰撞；刷体样本需保留实际轮廓和朝向。检查是否能用现有模型放置、父级绑定或受支持的对象复制操作实现；若接口不支持精确复现该刷体，列明缺口，避免把包围盒当成成品。优先保留目标的实体和原连接；若必须替换目标，复核最终只有一个可按的刷鸡按钮和一条刷鸡输出，避免复制参考样本的 LabA 回调。
+2. **核对回弹语义。** 目标按钮用 `update_entity` 设置 `wait=1`。本机 `game/core/base.fgd` 第 3030 行定义的是按下后开始复位前的等待秒数；实际返回行程另受速度、方向和 Lip 影响。登记当前值、校验有效行程和可按标志；第一版日志第 823 行曾将按钮记作 `non-moveable`。只改 wait 无法证明玩家看得到回弹。模型头须随动、底座须固定。[现有按钮字段](../../../src/mcp-server/extended-points.ts) · [模型按钮装配记录](../P5/P5-E模型按钮验收.md)
+3. **构建第二版。** `map_plan_edit → map_apply_edit` 后复读候选，核对形状、位置、`wait=1`、父级、碰撞和 I/O。将新计划交给 `build_start(taskId=p8_hall_map,mapCandidate={mapId,planId})`，记录新 buildId。旧地图构建 `33a1ae3d-3179-4959-86df-a9c0c2fb7dcc` 仅供对照。刷鸡逻辑沿用已验证版本。选择脚本构建前核对其 JS 输入与 Workshop 当前可见源码相符；上轮发生过因 CRC 不同而自动重编译。若额外使用脚本短码，需记录它实际运行的版本。
+4. **部署与试玩。** 检查 `build_status` 后，以新版地图和所选脚本调用 `deploy_preview → deploy_apply`，记录 buildId、deploymentId 和两个哈希。为本轮新建调试会话，请用户沿已成功的 Hammer Run 进入展厅。提醒确认加载的是已装的候选包；如 Hammer 重新编译，退出后核对实际 VPK。让用户在原刷鸡位置回答三件事：外形是否像指定样本；按 E 后是否看到按钮运动、停留约 1 秒再回弹；完全复位后再按一次，两次是否各生成一只新鸡。把操作一次讲清，给用户充足加载时间。[A1 构建](P8-A1展厅候选构建验收.md) · [A2 部署与恢复](P8-A2展厅部署与恢复验收.md)
+5. **按同一标准对照。** 写下第一版与第二版的实体、形状、wait、构建/部署/会话 ID，分别记录候选字段实值、玩家观察和每次回调的原始日志行。玩家目测可证明约 1 秒的停留；精确的设置值由候选复读证明。退出后用 `debug_archive` 归档，复核磁盘产物。现有 P8-B 分析器针对单次按键，两个刻意触发的回调要按各自操作核对，可分别使用两个一次性编号；同一边界下的 `multiple_callbacks` 不能直接当作一次按键重复刷鸡。版本证据不足或回弹不可见时如实记为待验证。依约保留或恢复部署，用户负责 Git 提交。

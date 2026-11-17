@@ -22,7 +22,8 @@ export const buttonFields = { spawnflags: z.int().nonnegative().optional(), move
   speed: z.number().positive().max(32768).optional(), lip: z.number().min(0).max(32768).optional(),
   wait: z.number().min(0).max(3600).optional() };
 export const volumeTypes = [
-  z.strictObject({ ...box, className: z.literal('func_button'), ...buttonFields }),
+  z.strictObject({ ...box, className: z.literal('func_button'), ...buttonFields,
+    material: z.literal('materials/tools/toolsinvisible.vmat').optional() }),
   z.strictObject({ ...box, className: z.enum(['trigger_multiple', 'func_brush']) }),
   z.strictObject({ ...box, className: z.literal('trigger_hurt'), damage: z.int().min(0).max(10000).optional() }),
   z.strictObject({ ...box, className: z.literal('func_buyzone'), team: z.union([z.literal(2), z.literal(3)]) }),

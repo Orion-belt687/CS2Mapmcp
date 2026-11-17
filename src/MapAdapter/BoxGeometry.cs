@@ -29,6 +29,14 @@ internal static class BoxGeometry
         var op = plan.Operation;
         var material = op.GetProperty("className").GetString() is "func_button" or "func_brush"
             ? "materials/dev/reflectivity_30.vmat" : "materials/tools/toolstrigger.vmat";
+        if (op.TryGetProperty("material", out var requested))
+        {
+            if (op.GetProperty("className").GetString() != "func_button" ||
+                requested.GetString() != "materials/tools/toolsinvisible.vmat" ||
+                !WorldGeometry.Materials(doc).Contains(requested.GetString()!))
+                throw new QueryException("MATERIAL_NOT_FOUND", "按钮仅支持使用地图中已有的 toolsinvisible 材质。");
+            material = requested.GetString()!;
+        }
         return Create(doc, plan.Mesh!, op, material, plan.RandomSeed, new QAngle());
     }
 
