@@ -11,7 +11,7 @@ internal static class BoxGeometry
 {
     internal const int ElementCount = 20;
     internal static bool Supports(string? cls) => cls is "func_button" or "trigger_multiple" or "trigger_hurt"
-        or "func_brush" or "func_buyzone" or "func_bomb_target";
+        or "func_brush" or "func_buyzone" or "func_bomb_target" or "post_processing_volume";
 
     internal static Vector3 Size(JsonElement op)
     {
@@ -29,6 +29,8 @@ internal static class BoxGeometry
         var op = plan.Operation;
         var material = op.GetProperty("className").GetString() is "func_button" or "func_brush"
             ? "materials/dev/reflectivity_30.vmat" : "materials/tools/toolstrigger.vmat";
+        if (op.GetProperty("className").GetString() == "post_processing_volume")
+            material = "materials/tools_postprocess_volume.vmat";
         if (op.TryGetProperty("material", out var requested))
         {
             if (op.GetProperty("className").GetString() != "func_button" ||

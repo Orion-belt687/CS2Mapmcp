@@ -56,6 +56,7 @@ internal static class PointFields
     // Game class properties are strings, including fields presented as numbers in Hammer.
     internal static Dictionary<string, string> Properties(JsonElement op, string cls, bool creating)
     {
+        if (EnvironmentFields.Requested(op, cls)) return EnvironmentFields.Properties(op, cls, creating);
         if (cls == "func_button")
         {
             var button = creating ? CommonEntityFields.Create(op, cls)! : new Dictionary<string,string>();
@@ -150,6 +151,7 @@ internal static class PointFields
         if (view.ParentIds.Length != 1 || view.ParentIds[0] != PointCreation.World(doc).ID)
             throw new QueryException("HIERARCHY_NOT_SUPPORTED", "仅支持实际 world 的直接子实体。");
         var fields = Properties(op, cls, false);
+        EnvironmentFields.Validate(doc, op, cls, MapQueries.Properties(entity));
         if (op.TryGetProperty("parentButtonId", out var parentId))
         {
             var entities = MapQueries.Entities(doc);

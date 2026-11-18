@@ -47,7 +47,7 @@ async function* packedEntries(directory: string) {
         const offset = tree.readUInt32LE(i + 8), size = tree.readUInt32LE(i + 12);
         i += 18 + preload;
         if (i > tree.length) throw invalid();
-        if (ext !== 'vmdl_c' && ext !== 'vmat_c') continue;
+        if (ext !== 'vmdl_c' && ext !== 'vmat_c' && ext !== 'vpost_c') continue;
         const inline = archive === 0x7fff;
         const file = inline ? directory : directory.replace(/_dir\.vpk$/i, '_' + String(archive).padStart(3, '0') + '.vpk');
         yield { resource: folder + '/' + name + '.' + ext, file, size,
@@ -62,8 +62,10 @@ function location(source: Source) {
   return path.resolve(source.kind === 'vpk' ? source.directory : source.gameAddonRoot);
 }
 const materialPath = /^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/;
-function validName(name: string, kind: 'model' | 'material') {
-  return kind === 'model' ? modelPath.safeParse(name).success : name.length <= 256 && materialPath.test(name);
+function validName(name: string, kind: 'model' | 'material' | 'postprocessing') {
+  if (kind === 'model') return modelPath.safeParse(name).success;
+  if (kind === 'postprocessing') return name.length <= 256 && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.vpost$/.test(name);
+  return name.length <= 256 && materialPath.test(name);
 }
 async function* looseNames(root: string, relative: string): AsyncGenerator<string> {
   const dir = path.join(root, relative);
@@ -72,13 +74,13 @@ async function* looseNames(root: string, relative: string): AsyncGenerator<strin
   try { entries = await readdir(dir, { withFileTypes: true }); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
   for (const entry of entries) {
-    const name = relative + '/' + entry.name;
+    const name = relative ? relative + '/' + entry.name : entry.name;
     if (entry.isDirectory()) yield* looseNames(root, name);
     else if (entry.isFile()) yield name;
   }
 }
 
-export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: z.enum(['model','material']),
+export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: z.enum(['model','material','postprocessing']),
   mapId: z.string().min(1).optional(), query: z.string().trim().min(1).max(256), offset: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).default(20) });
 export async function searchAssets(config: Config, input: z.infer<typeof searchInput>) {
   const p = project(config, input.projectId);
@@ -94,7 +96,7 @@ export async function searchAssets(config: Config, input: z.infer<typeof searchI
   const needle = input.query.toLowerCase();
   for (const source of sources.values()) {
     const root = location(source);
-    const entries = source.kind === 'vpk' ? packedEntries(root) : looseNames(root, input.kind === 'model' ? 'models' : 'materials');
+    const entries = source.kind === 'vpk' ? packedEntries(root) : looseNames(root, input.kind === 'model' ? 'models' : input.kind === 'material' ? 'materials' : '');
     for await (const entry of entries) {
       const compiled = typeof entry === 'string' ? entry : entry.resource;
       if (!compiled.endsWith('_c') || !compiled.toLowerCase().includes(needle)) continue;
@@ -147,6 +149,14 @@ async function resourceHash(source: Source, name: string): Promise<string | unde
 
 export async function discoveredHash(config: Config, projectId: string, name: string) {
   if (!validName(name, 'material') && !validName(name, 'model')) throw invalid();
+  return configuredResourceHash(config, projectId, name);
+}
+export async function environmentResourceHash(config: Config, projectId: string, name: string) {
+  if (!validName(name, 'material') && !(name.length <= 256 && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.vpost$/.test(name)))
+    throw new AppError('ENVIRONMENT_RESOURCE_INVALID', '环境资源名无效。');
+  return configuredResourceHash(config, projectId, name);
+}
+async function configuredResourceHash(config: Config, projectId: string, name: string) {
   let found: string | undefined;
   for (const source of project(config, projectId).assetSources ?? []) {
     const hash = await resourceHash(source, name);

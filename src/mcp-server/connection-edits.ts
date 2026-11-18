@@ -10,7 +10,8 @@ import { analyzeBindingSources } from './script-projects.js';
 import { assetEvidence, assetOperation, assetPreview, inspectScriptChange } from './script-asset-edits.js';
 import { digest } from './script-project-fs.js';
 import { createEntity, placeModel, updateEntity } from './point-entities.js';
-import { discoveredHash, modelHash } from './model-assets.js';
+import { discoveredHash, modelHash, environmentResourceHash } from './model-assets.js';
+import { environmentResourceNames } from './environment.js';
 import { createBox } from './extended-points.js';
 import { geometryFields, geometryOperation } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence, checkWiringScript } from './wiring-edits.js';
@@ -46,7 +47,8 @@ const planIdentity = { planId: z.string().uuid(), projectId: id, mapId: id, prof
 const connectionPlan = preview.extend({ ...planIdentity,
   scriptInputSnapshotId: snapshot, oldRegistration: location, newRegistration: location }).strict();
 const assetPlan = assetPreview.extend({ ...planIdentity, assets: assetEvidence }).strict();
-const pointIdentity = { ...mapInput.shape, planId: planIdentity.planId, sourcePath: planIdentity.sourcePath };
+const pointIdentity = { ...mapInput.shape, planId: planIdentity.planId, sourcePath: planIdentity.sourcePath,
+  environmentResources: z.record(z.string(), snapshot).optional() };
 const pointPlan = pointPreview.extend(pointIdentity).strict();
 const createPlan = createPreview.extend(pointIdentity).strict();
 const updatePlan = updatePreview.extend(pointIdentity).strict();
@@ -110,7 +112,11 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
       materialHashes[name] = await discoveredHash(config, input.projectId, name);
   }
   const raw = await invoke('edit-plan', sourcePath, directory, { ...input, materialHashes });
-  const identity = { projectId: input.projectId, mapId: input.mapId, sourcePath, planId };
+  const environmentResources: Record<string,string> = {};
+  for (const name of environmentResourceNames(input.operation))
+    environmentResources[name] = await environmentResourceHash(config, input.projectId, name);
+  const identity = { projectId: input.projectId, mapId: input.mapId, sourcePath, planId,
+    ...(Object.keys(environmentResources).length ? { environmentResources } : {}) };
   let plan: z.infer<typeof planRecord>;
   if (batchOperation.safeParse(input.operation).success) {
     const edit = batchPreview.parse(raw);
@@ -159,6 +165,11 @@ async function readOptional(file: string) {
 }
 type EditPlan = z.infer<typeof planRecord>;
 async function checkResources(config: Config, plan: EditPlan, source: string) {
+  if ('environmentResources' in plan && plan.environmentResources) {
+    for (const [name, expected] of Object.entries(plan.environmentResources))
+      if (await environmentResourceHash(config, plan.projectId, name) !== expected)
+        throw new AppError('RESOURCE_CHANGED', '环境资源已变化：' + name);
+  }
   if ('materialHashes' in plan && plan.materialHashes) {
     for (const [name, expected] of Object.entries(plan.materialHashes))
       if (await discoveredHash(config, plan.projectId, name) !== expected)

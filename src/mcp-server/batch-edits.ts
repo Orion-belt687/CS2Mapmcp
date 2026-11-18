@@ -6,6 +6,7 @@ import { assetOperation, inspectRegisteredScript, scriptResource } from './scrip
 import { geometryOperation } from './world-geometry.js';
 import { project, type Config } from './config.js';
 import { modelHash } from './model-assets.js';
+import { updateEnvironment } from './environment.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
@@ -18,6 +19,7 @@ const placement = { objectIds: selection, coordinateSpace: z.literal('world'), p
   angles: patchVector, translation: patchVector };
 const entityName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const edit = z.union([
+  updateEnvironment.safeExtend({ entityId: ref }),
   z.strictObject({ type: z.literal('transform_objects'), ...placement }),
   z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),
   z.strictObject({ type: z.literal('delete_objects'), objectIds: selection }),

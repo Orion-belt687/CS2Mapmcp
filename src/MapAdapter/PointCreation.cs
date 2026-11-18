@@ -47,6 +47,7 @@ internal static class PointCreation
         if (!legacy)
         {
             PointFields.Properties(op, cls, true);
+            EnvironmentFields.Validate(doc, op, cls, null);
             if (op.TryGetProperty("angles", out var angles)) PointFields.Angles(angles);
         }
         var world = World(doc);

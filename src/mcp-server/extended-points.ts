@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { patchVector } from './schemas.js';
+import { createEnvironmentVolume } from './environment.js';
 
 const name = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const event = z.string().regex(/^[A-Za-z0-9_.-]{1,160}$/);
@@ -29,7 +30,7 @@ export const volumeTypes = [
   z.strictObject({ ...box, className: z.literal('func_buyzone'), team: z.union([z.literal(2), z.literal(3)]) }),
   z.strictObject({ ...box, className: z.literal('func_bomb_target'), site: z.enum(['A', 'B']) })
 ] as const;
-export const createBox = z.discriminatedUnion('className', volumeTypes);
+export const createBox = z.union([createEnvironmentVolume, z.discriminatedUnion('className', volumeTypes)]);
 
 export function extendedCatalog() {
   return [...commonTypes, ...volumeTypes].flatMap(schema => {
