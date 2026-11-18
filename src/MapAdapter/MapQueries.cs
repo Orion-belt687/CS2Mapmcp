@@ -31,6 +31,7 @@ internal static class MapQueries
         if (input.ValueKind != JsonValueKind.Object) throw new QueryException("INVALID_ARGUMENT", "查询参数必须为 JSON 对象。");
         string? Text(string key) => input.TryGetProperty(key, out var v) ? v.GetString() : null;
         using var doc = Read(path);
+        if (action == "mesh") return MeshInspection.Read(doc, input);
         void CheckSnapshot(string? snapshot)
         {
             if (snapshot != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化，请重新查询。");

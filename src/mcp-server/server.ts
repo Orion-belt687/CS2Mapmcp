@@ -12,7 +12,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { loadConfig, mapPath, projectMaps, project } from './config.js';
 import { query, runProcess } from './adapter.js';
-import { AppError, id, mapInput, summaryOutput, findOutput, getOutput } from './schemas.js';
+import { AppError, id, guid, snapshot, mapInput, summaryOutput, findOutput, getOutput } from './schemas.js';
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planEdit, applyEdit, editInput } from './connection-edits.js';
 import { catalogInput, entityCatalog } from './point-entities.js';
@@ -47,7 +47,7 @@ register('project_inspect', '列出项目配置的地图及 adapter 可用状态
   const p = project(config, projectId);
   let adapterAvailable = false;
   try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
-  return { projectId, mapTemplates: p.mapTemplates ?? [], maps: (await projectMaps(p)).map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
+  return { projectId, mapTemplates: p.mapTemplates ?? [], maps: (await projectMaps(p)).map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry', 'mesh'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
     textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup', 'create_batch', 'check_candidates', 'commit_batch', 'restore_batch', 'recover_batch'],
     debug: await discoverDebug(config, projectId),
     deploymentTargets: p.deploymentTargets ?? [],
@@ -72,6 +72,9 @@ register('asset_search', '按路径片段分页搜索工程 VPK 或 addon 的模
 register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
 register('map_geometry_catalog', '读取材质和可实例化组。传 spatial={} 分页查询网格、组和实例，可按 kind、世界区域或距离筛选。', spatialGeometry,
   async input => query<object>('geometry', await mapPath(config, input.projectId, input.mapId), input, input.spatial ? spatialPage : geometryCatalog));
+register('map_inspect_mesh', '绑定快照只读检查小型闭合网格的顶点、面环、法线、材质和面角 UV；返回原始数据流证据，不代表支持写入。',
+  mapInput.extend({ snapshotId: snapshot, meshId: guid }).strict(),
+  async input => query('mesh', await mapPath(config, input.projectId, input.mapId), input, z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, meshId: guid, topologyHash: snapshot }).passthrough()));
 register('map_plan_edit', '规划实体、模型及几何编辑。compose.steps 接受 1–32 个 {operation, alias?} 步骤。支持批量搭建、transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects。返工选集使用 world 直属对象 UUID。', editInput,
   input => planEdit(config, input), false, false);
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
