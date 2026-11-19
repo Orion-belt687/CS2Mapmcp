@@ -13,7 +13,14 @@ import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, splitMesh
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
-const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, placeSmartProp, placePropOnFace, placePropRow, createEntity, createBox, placeModel,
+const curved = { coordinateSpace: z.literal('local'), origin: patchVector, angles: patchVector.optional(),
+  material: z.enum(['materials/dev/reflectivity_30.vmat', 'materials/dev/dev_measuregeneric01.vmat']),
+  segments: z.int().min(3).max(24) };
+const size = z.number().min(1).max(8192);
+const cylinder = z.strictObject({ ...curved, type: z.literal('create_world_cylinder'), radius: size, height: size });
+const arch = z.strictObject({ ...curved, type: z.literal('create_world_arch'), innerRadius: size, outerRadius: size,
+  depth: size, sweepDegrees: z.number().min(15).max(180) }).refine(v => v.outerRadius - v.innerRadius >= 1);
+const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, placeSmartProp, placePropOnFace, placePropRow, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };

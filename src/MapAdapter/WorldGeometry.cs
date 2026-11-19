@@ -155,6 +155,12 @@ internal static class WorldGeometry
                 MeshInspection.ReadMesh(doc, root, out _, allowOpen: true);
                 face = polygon.Preview;
                 break;
+            case "create_world_cylinder":
+            case "create_world_arch":
+                var curved = CurvedGeometry.Parse(op, Material(op));
+                root = curved.Create(doc, AllocateMesh(), serial);
+                MeshInspection.ReadMesh(doc, root, out _);
+                break;
             case "place_linear_smartprop":
                 var line = LinearSmartProp.Placement(op);
                 root = NewNode("CMapSmartProp", line.Start, line.Angles);

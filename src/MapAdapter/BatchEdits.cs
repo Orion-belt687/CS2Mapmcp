@@ -73,6 +73,8 @@ internal static class BatchEdits
                     case "create_world_wedge":
                     case "create_world_face":
                     case "create_stairs":
+                    case "create_world_cylinder":
+                    case "create_world_arch":
                     case "place_linear_smartprop":
                         var seed = replay ? saved.GetProperty("seed").GetGuid() : Guid.NewGuid();
                         var geometry = WorldGeometry.Build(doc, request, seed).Plan;
