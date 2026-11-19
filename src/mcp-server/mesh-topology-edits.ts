@@ -21,6 +21,6 @@ export const cutRectangularOpening = z.strictObject({
 });
 export const bridgeMeshBoundaries = z.strictObject({
   type: z.literal('bridge_mesh_boundaries'),
-  objectIds: z.array(guid).length(2).refine(ids => ids[0].toLowerCase() !== ids[1].toLowerCase()),
+  objectIds: z.tuple([guid, guid]).refine(ids => ids[0].toLowerCase() !== ids[1].toLowerCase()),
   topologyHashes: z.array(snapshot).length(2), material,
 });

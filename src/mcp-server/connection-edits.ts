@@ -279,8 +279,11 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
     if (plan.schemaVersion === 10 && plan.steps.some(step => step.operation.type === 'sculpt_ground'))
       throw new AppError('CANDIDATE_ONLY', '局部地形目前只生成候选，等待 Hammer 另存、编译和通行验收。');
     if (plan.schemaVersion === 10 && plan.steps.some(step =>
+      ['mirror_meshes', 'place_props_along_path', 'create_world_cable'].includes(String(step.operation.type))))
+      throw new AppError('CANDIDATE_ONLY', '镜像、沿路径摆件和连续管线目前只生成候选，等待 Hammer 和游戏验收。');
+    if (plan.schemaVersion === 10 && plan.steps.some(step =>
       step.operation.type === 'place_linear_smartprop' || step.operation.type === 'resize_linear_smartprop'))
-      throw new AppError('CANDIDATE_ONLY', '檐沟 SmartProp 目前只生成候选，等待 Hammer 控件验收。');
+      throw new AppError('CANDIDATE_ONLY', '直段 SmartProp 目前只生成候选，等待 Hammer 控件验收。');
     if (plan.schemaVersion === 10 && plan.steps.some(step =>
       step.operation.type === 'place_prop_row' || step.operation.type === 'place_prop_on_face'))
       throw new AppError('CANDIDATE_ONLY', '贴面与等距摆放目前只生成候选，等待 Hammer 和游戏验收。');

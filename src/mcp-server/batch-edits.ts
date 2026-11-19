@@ -10,6 +10,7 @@ import { updateEnvironment } from './environment.js';
 import { placeSmartProp, resizeSmartProp, verifiedSmartProp } from './smart-props.js';
 import { placePropOnFace, placePropRow } from './anchored-placement.js';
 import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, splitMeshFace } from './mesh-topology-edits.js';
+import { createWorldCable, placePropsAlongPath } from './path-geometry.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
@@ -20,12 +21,13 @@ const size = z.number().min(1).max(8192);
 const cylinder = z.strictObject({ ...curved, type: z.literal('create_world_cylinder'), radius: size, height: size });
 const arch = z.strictObject({ ...curved, type: z.literal('create_world_arch'), innerRadius: size, outerRadius: size,
   depth: size, sweepDegrees: z.number().min(15).max(180) }).refine(v => v.outerRadius - v.innerRadius >= 1);
-const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, placeSmartProp, placePropOnFace, placePropRow, createEntity, createBox, placeModel,
+const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, createWorldCable,
+  placeSmartProp, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
 const selection = z.array(guid).min(1).max(32).refine(ids => new Set(ids.map(id => id.toLowerCase())).size === ids.length);
-export const meshPair = z.array(guid).length(2).refine(ids => ids[0].toLowerCase() !== ids[1].toLowerCase());
+export const meshPair = z.tuple([guid, guid]).refine(ids => ids[0].toLowerCase() !== ids[1].toLowerCase());
 const placement = { objectIds: selection, coordinateSpace: z.literal('world'), pivot: patchVector,
   angles: patchVector, translation: patchVector };
 const entityName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -71,6 +73,10 @@ const edit = z.union([
   z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),
   z.strictObject({ type: z.literal('delete_objects'), objectIds: selection }),
   z.strictObject({ type: z.literal('join_static_meshes'), objectIds: meshPair }),
+  z.strictObject({ type: z.literal('mirror_meshes'), coordinateSpace: z.literal('world'), objectIds: selection.max(8),
+    topologyHashes: z.array(snapshot).min(1).max(8),
+    plane: z.strictObject({ axis: z.enum(['x', 'y', 'z']), offset: z.number().min(-32768).max(32768) }),
+  }).refine(op => op.objectIds.length === op.topologyHashes.length),
   z.strictObject({ type: z.literal('sculpt_ground'), objectId: guid, topologyHash: snapshot, coordinateSpace: z.literal('local'),
     center: z.array(z.number().min(-32768).max(32768)).length(2),
     radius: z.number().min(48).max(512), heightDelta: z.number().min(-64).max(64),
@@ -114,6 +120,10 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
       if (op.type === 'place_prop_row' || op.type === 'place_prop_on_face') {
         const placement = (op.type === 'place_prop_row' ? placePropRow : placePropOnFace).parse(op);
         const model = placement.model;
+        models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
+      }
+      if (op.type === 'place_props_along_path') {
+        const { model } = placePropsAlongPath.parse(op);
         models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
       }
       if (op.type === 'place_linear_smartprop' || op.type === 'resize_linear_smartprop') {

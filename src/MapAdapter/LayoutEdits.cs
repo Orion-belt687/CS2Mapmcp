@@ -118,6 +118,17 @@ internal static class LayoutEdits
             return (roots[0].ID, JsonSerializer.SerializeToElement(joinDetail, JsonFiles.Options));
         }
 
+        if (type == "mirror_meshes")
+        {
+            var seedValue = saved.ValueKind == JsonValueKind.Undefined ? Guid.NewGuid() : saved.GetProperty("seed").GetGuid();
+            var prepared = MirrorMeshes.Prepare(doc, roots, children, op);
+            var mirrored = Copy(doc, members, seedValue);
+            var actionsForMirror = prepared.Select(item => MirrorMeshes.Write(doc, mirrored[item.Source.Mesh.ID], item)).ToArray();
+            foreach (var root in roots) children.Add(mirrored[root.ID]);
+            return (mirrored[roots[0].ID].ID, JsonSerializer.SerializeToElement(
+                new { seed = seedValue, copies = roots.ToDictionary(e => e.ID, e => mirrored[e.ID].ID), actions = actionsForMirror }, JsonFiles.Options));
+        }
+
         if (type == "sculpt_ground")
         {
             var terrain = TerrainGeometry.Sculpt(doc, roots.Single(), op);

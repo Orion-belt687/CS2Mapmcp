@@ -246,7 +246,7 @@ internal static class MeshContact
         return new(ra == rb ? "full_face" : "partial_face", axis, plane, region, faceA, faceB, ra, rb);
     }
 
-    internal static Solid ReadSolid(MapDocument doc, Element mesh, Element template)
+    internal static Solid ReadSolid(MapDocument doc, Element mesh, Element template, bool allowGeneral = false)
     {
         if (mesh.ClassName != "CMapMesh" || mesh["origin"] is not Vector3 origin || !Finite(origin))
             throw Unsupported("需要未旋转、未缩放的独立盒体或楔体。");
@@ -254,15 +254,15 @@ internal static class MeshContact
         MeshInspection.ReadMesh(doc, mesh, out var decoded, out var topologyHash);
         var data = (Element)mesh["meshData"]!;
         var positions = BoxGeometry.Stream<Vector3>(data, "vertexData", "position:0");
-        if (!(positions.Count == 8 && decoded.Count == 6 && decoded.All(f => f.Vertices.Length == 4) ||
+        if (!allowGeneral && !(positions.Count == 8 && decoded.Count == 6 && decoded.All(f => f.Vertices.Length == 4) ||
             positions.Count == 6 && decoded.Count == 5 && decoded.Count(f => f.Vertices.Length == 3) == 2 && decoded.Count(f => f.Vertices.Length == 4) == 3))
             throw Unsupported("只支持尚未拼接的简单盒体和楔体。");
         if (positions.Distinct().Count() != positions.Count) throw Unsupported("输入含重复顶点。");
         foreach (var face in decoded)
             if (face.Vertices.Distinct().Count() != face.Vertices.Length ||
                 face.Vertices.Any(p => MathF.Abs(Vector3.Dot(p - face.Vertices[0], face.Normal)) > NearTolerance) ||
-                positions.Any(p => Vector3.Dot(p - face.Vertices[0], face.Normal) > NearTolerance))
-                throw Unsupported("输入须为凸体且每面平整、朝外。");
+                !allowGeneral && positions.Any(p => Vector3.Dot(p - face.Vertices[0], face.Normal) > NearTolerance))
+                throw Unsupported("输入须有平整、有效的面环。该操作可能另要求凸体。");
         var points = positions.Select(p => p + origin).ToArray();
         if (points.Where((p, i) => !Finite(p) || p - origin != positions[i]).Any())
             throw Unsupported("源网格转换到地图坐标时出现精度损失。");

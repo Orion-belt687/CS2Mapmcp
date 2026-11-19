@@ -43,7 +43,7 @@ internal static class BatchEdits
                 switch (type)
                 {
                     case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity":
-                    case "edit_world_box": case "join_static_meshes": case "sculpt_ground":
+                    case "edit_world_box": case "join_static_meshes": case "sculpt_ground": case "mirror_meshes":
                     case "extrude_mesh_face": case "split_mesh_face": case "bridge_mesh_boundaries": case "cut_rectangular_opening":
                         (root, detail) = LayoutEdits.Apply(doc, resolved, saved);
                         break;
@@ -64,6 +64,9 @@ internal static class BatchEdits
                     case "place_prop_row":
                         (root, detail) = AnchoredPlacement.Apply(doc, resolved, saved);
                         break;
+                    case "place_props_along_path":
+                        (root, detail) = PathPlacement.Apply(doc, resolved, saved);
+                        break;
                     case "create_entity":
                     case "create_point_entity":
                         var allocation = replay ? saved : Json(PointCreation.Plan(doc, request));
@@ -79,6 +82,7 @@ internal static class BatchEdits
                     case "create_stairs":
                     case "create_world_cylinder":
                     case "create_world_arch":
+                    case "create_world_cable":
                     case "place_linear_smartprop":
                         var seed = replay ? saved.GetProperty("seed").GetGuid() : Guid.NewGuid();
                         var geometry = WorldGeometry.Build(doc, request, seed).Plan;

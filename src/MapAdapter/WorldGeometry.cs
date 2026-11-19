@@ -14,7 +14,8 @@ internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonEl
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WedgePreview[]? Wedges,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StairPreview? Stairs,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FacePreview? Face,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPropPreview? SmartProp);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPropPreview? SmartProp,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CablePreview? Cable);
 
 internal static class WorldGeometry
 {
@@ -75,7 +76,8 @@ internal static class WorldGeometry
     {
         ConnectionEdits.ValidateDocument(doc, input);
         var op = input.GetProperty("operation").Clone();
-        if (op.GetProperty("coordinateSpace").GetString() != "local") throw new QueryException("INVALID_ARGUMENT", "仅支持局部坐标。");
+        var space = op.GetProperty("type").GetString() == "create_world_cable" ? "world" : "local";
+        if (op.GetProperty("coordinateSpace").GetString() != space) throw new QueryException("INVALID_ARGUMENT", $"坐标空间须为 {space}。");
         var world = PointCreation.World(doc);
         var materials = Materials(doc);
         var used = doc.Data.AllElements.Select(e => e.ID).Append(doc.Data.PrefixElementId).ToHashSet();
@@ -143,6 +145,7 @@ internal static class WorldGeometry
         StairPreview? stairs = null;
         FacePreview? face = null;
         SmartPropPreview? smartProp = null;
+        CablePreview? cable = null;
         switch (op.GetProperty("type").GetString())
         {
             case "create_world_box":
@@ -164,7 +167,10 @@ internal static class WorldGeometry
             case "place_linear_smartprop":
                 var line = LinearSmartProp.Placement(op);
                 root = NewNode("CMapSmartProp", line.Start, line.Angles);
-                smartProp = LinearSmartProp.Initialize(doc, root, line.Length, Id, Reference());
+                smartProp = LinearSmartProp.Initialize(doc, root, line.Profile, line.Length, Id, Reference());
+                break;
+            case "create_world_cable":
+                (root, cable) = CableGeometry.Create(doc, op, Material(op), AllocateMesh(), serial);
                 break;
             case "create_mesh_group":
                 root = NewNode("CMapGroup");
@@ -236,6 +242,6 @@ internal static class WorldGeometry
         world.GetArray<Element>("children")!.Add(root);
         return (new(8, doc.FileHash, op, seed, world.ID, root.ID,
             root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId,
-            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp), added);
+            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp, cable), added);
     }
 }
