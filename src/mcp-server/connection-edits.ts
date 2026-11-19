@@ -274,8 +274,8 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
       throw new AppError('CANDIDATE_ONLY', '开放单面和拼接楼梯当前只生成候选，等待 Hammer 另存和编译验收。');
     if (plan.schemaVersion === 10 && plan.steps.some(step => step.operation.type === 'join_static_meshes'))
       throw new AppError('CANDIDATE_ONLY', '静态网格拼接目前只开放候选，待 Hammer 另存和编译验收后开放源图替换。');
-    if (plan.schemaVersion === 10 && plan.steps.some(step => step.operation.type === 'edit_mesh_faces'))
-      throw new AppError('CANDIDATE_ONLY', '面材质与 UV 编辑目前只生成候选，等待 Hammer 另存和编译验收。');
+    if (plan.schemaVersion === 10 && plan.steps.some(step => ['edit_mesh_faces', 'paint_mesh_blend'].includes(String(step.operation.type))))
+      throw new AppError('CANDIDATE_ONLY', '面材质、UV 与混合权重编辑目前只生成候选。');
     if (plan.schemaVersion === 10 && plan.steps.some(step => step.operation.type === 'sculpt_ground'))
       throw new AppError('CANDIDATE_ONLY', '局部地形目前只生成候选，等待 Hammer 另存、编译和通行验收。');
     if (plan.schemaVersion === 10 && plan.steps.some(step =>

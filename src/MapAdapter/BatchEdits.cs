@@ -51,6 +51,10 @@ internal static class BatchEdits
                         (root, var surfaceChanges) = MeshSurfaceEdits.Apply(doc, resolved);
                         detail = Json(new { changes = surfaceChanges });
                         break;
+                    case "paint_mesh_blend":
+                        (root, var paintChanges) = MeshBlendEdits.Apply(doc, resolved);
+                        detail = Json(paintChanges);
+                        break;
                     case "resize_linear_smartprop":
                         var resized = LinearSmartProp.Resize(doc, resolved);
                         root = resized.ObjectId;

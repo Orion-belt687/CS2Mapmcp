@@ -48,8 +48,22 @@ const editMeshFaces = z.strictObject({
   material: z.string().min(1).max(256).optional(),
   projection: projection.optional(),
 }).refine(v => v.material !== undefined || v.projection !== undefined);
+const brushPoint = z.array(z.number().min(-32768).max(32768)).length(3);
+const paintMeshBlend = z.strictObject({
+  type: z.literal('paint_mesh_blend'), meshId: guid, topologyHash: snapshot,
+  coordinateSpace: z.literal('mesh_local'),
+  faceIds: z.array(z.int().min(0).max(127)).min(1).max(8)
+    .refine(ids => new Set(ids).size === ids.length),
+  material: z.string().max(256).regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/),
+  subdivisionLevel: z.int().min(1).max(5).optional(),
+  brush: z.strictObject({
+    start: brushPoint, end: brushPoint.optional(),
+    radius: z.number().min(1).max(8192), hardness: z.number().min(0).max(1),
+    strength: z.number().min(0).max(1), mode: z.enum(['paint', 'erase', 'replace']).optional(),
+  }),
+});
 const edit = z.union([
-  editMeshFaces,
+  editMeshFaces, paintMeshBlend,
   extrudeMeshFace, splitMeshFace, bridgeMeshBoundaries, cutRectangularOpening,
   resizeSmartProp,
   updateEnvironment.safeExtend({ entityId: ref }),

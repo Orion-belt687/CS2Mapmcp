@@ -66,7 +66,7 @@ internal static class MeshSurfaceEdits
         return (targets[0].Mesh.ID, changes);
     }
 
-    private static Dictionary<Guid, List<(Element? Owner, string Field)>> IndexReferences(MapDocument doc, Element[] elements)
+    internal static Dictionary<Guid, List<(Element? Owner, string Field)>> IndexReferences(MapDocument doc, Element[] elements)
     {
         var references = new Dictionary<Guid, List<(Element?, string)>>();
         foreach (var owner in elements) Scan(owner, owner);
@@ -91,7 +91,7 @@ internal static class MeshSurfaceEdits
         }
     }
 
-    private static Matrix4x4 StaticPose(Element mesh, Dictionary<Guid, List<(Element? Owner, string Field)>> references)
+    internal static Matrix4x4 StaticPose(Element mesh, Dictionary<Guid, List<(Element? Owner, string Field)>> references)
     {
         var current = mesh;
         var visited = new HashSet<Guid>();
@@ -219,6 +219,7 @@ internal static class MeshSurfaceEdits
     {
         var devPixels = BoxGeometry.TexturePixels(material);
         if (devPixels > 0) return devPixels;
+        if (MeshBlendEdits.MaterialPixels(doc, material) is int blendPixels) return blendPixels;
         // The compiled VMAT declares both representative texture dimensions.
         if (material == "materials/de_dust/hr_dust/hr_dust_plaster_01.vmat" &&
             doc.SelectedMaterialHashes.TryGetValue(material, out var hash) &&

@@ -73,6 +73,8 @@ internal static class MeshInspection
             return array[index];
         }
         var faces = new List<object>(); var decodedFaces = new List<MeshFace>(); var visited = new HashSet<int>();
+        var subdivisionLevels = Field(data, "subdivisionData") is Element subdivision
+            ? subdivision.GetArray<int>("subdivisionLevels") : null;
         for (int f = 0; f < starts.Length; f++)
         {
             var edges = new List<int>(); var positions = new List<int>(); var corners = new List<int>();
@@ -105,7 +107,9 @@ internal static class MeshInspection
                 throw new QueryException("MESH_NOT_SUPPORTED", "面材质索引越界。");
             faces.Add(new { faceId = f, faceDataIndex = fd, edges, vertexDataIndices = positions, cornerIndices = corners,
                 vertices = positions.Select(p => V(vertices[p])), normal = V(normal), materialIndex = materials[fd],
-                material = materialNames[materials[fd]], uv = corners.Select(c => U(uv[c])) });
+                material = materialNames[materials[fd]], uv = corners.Select(c => U(uv[c])),
+                subdivisionLevels = subdivisionLevels?.Count == uv.Length
+                    ? corners.Select(c => subdivisionLevels[c]).ToArray() : null });
             decodedFaces.Add(new(f, fd, positions.Select(p => vertices[p]).ToArray(), normal, corners.ToArray(),
                 materialNames[materials[fd]], corners.Select(c => uv[c]).ToArray()));
         }
