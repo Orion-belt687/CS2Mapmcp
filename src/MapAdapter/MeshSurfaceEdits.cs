@@ -61,7 +61,7 @@ internal static class MeshSurfaceEdits
             shared = ReadProjection(requested, normal);
         }
         var changes = new List<object>();
-        foreach (var target in targets) Write(target, owners, material, shared, changes);
+        foreach (var target in targets) Write(doc, target, owners, material, shared, changes);
         if (changes.Count == 0) throw new QueryException("NO_CHANGE", "所选面的材质已经一致。");
         return (targets[0].Mesh.ID, changes);
     }
@@ -109,7 +109,7 @@ internal static class MeshSurfaceEdits
         throw Unsupported("仅支持 world 或静态世界组下单独持有、未缩放的网格。");
     }
 
-    private static void Write(Selection target, Dictionary<Guid, List<(Element? Owner, string Field)>> references,
+    private static void Write(MapDocument doc, Selection target, Dictionary<Guid, List<(Element? Owner, string Field)>> references,
         string? material, Projection? shared, List<object> changes)
     {
         Element Owned(Element owner, string key)
@@ -152,8 +152,7 @@ internal static class MeshSurfaceEdits
         {
             var nextMaterial = material ?? face.Material;
             if (shared is null && nextMaterial == face.Material) continue;
-            var pixels = BoxGeometry.TexturePixels(nextMaterial);
-            if (pixels == 0) throw Unsupported("当前只支持已验证纹理尺寸的两种开发材质。");
+            var pixels = TexturePixels(doc, nextMaterial);
             var slot = face.DataIndex;
             if (target.Faces.Count(f => f.DataIndex == slot) != 1 || slot >= scales.Count || slot >= u.Count || slot >= v.Count)
                 throw Unsupported("面数据槽被共享或投影索引越界。");
@@ -214,6 +213,19 @@ internal static class MeshSurfaceEdits
             if (!float.IsFinite(stored.X) || !float.IsFinite(stored.Y) || Vector2.Distance(stored, uv[i]) > Tolerance)
                 throw Unsupported("现有或目标 UV 无法用 Hammer 投影参数准确表示。");
         }
+    }
+
+    internal static int TexturePixels(MapDocument doc, string material)
+    {
+        var devPixels = BoxGeometry.TexturePixels(material);
+        if (devPixels > 0) return devPixels;
+        // The compiled VMAT declares both representative texture dimensions.
+        if (material == "materials/de_dust/hr_dust/hr_dust_plaster_01.vmat" &&
+            doc.SelectedMaterialHashes.TryGetValue(material, out var hash) &&
+            hash == "43828DC363DBA82821FA9EDC7CEB7E7DF6ED1AF9AC1293A00DB89C27D601FC22")
+            return 2048;
+        throw new QueryException("MATERIAL_DIMENSIONS_UNVERIFIED",
+            "缺少已验证的目标材质纹理尺寸。请将受支持的实景材质加入 selectedMaterials 并核对资源版本。");
     }
 
     private static Projection ReadProjection(JsonElement input, Vector3 normal)

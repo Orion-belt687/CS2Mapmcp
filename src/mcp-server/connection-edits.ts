@@ -284,6 +284,9 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
     if (plan.schemaVersion === 10 && plan.steps.some(step =>
       step.operation.type === 'place_prop_row' || step.operation.type === 'place_prop_on_face'))
       throw new AppError('CANDIDATE_ONLY', '贴面与等距摆放目前只生成候选，等待 Hammer 和游戏验收。');
+    if (plan.schemaVersion === 10 && plan.steps.some(step =>
+      ['extrude_mesh_face', 'split_mesh_face', 'bridge_mesh_boundaries', 'cut_rectangular_opening'].includes(String(step.operation.type))))
+      throw new AppError('CANDIDATE_ONLY', '挤出、分割、桥接和开洞目前只生成候选，等待 Hammer 和游戏验收。');
     if ((plan.schemaVersion === 8 && plan.wedges?.length) ||
         (plan.schemaVersion === 10 && plan.steps.some(step => step.operation.type === 'create_world_wedge')))
       throw new AppError('CANDIDATE_ONLY', '楔体生成目前只开放候选，待 Hammer 另存和编译验收后开放源图替换。');

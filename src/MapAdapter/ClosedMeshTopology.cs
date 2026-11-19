@@ -9,7 +9,8 @@ internal static class ClosedMeshTopology
         "edgeOppositeIndices", "edgeNextIndices", "edgeFaceIndices", "edgeDataIndices", "edgeVertexDataIndices", "faceEdgeIndices", "faceDataIndices"];
     private sealed record HalfEdge(int From, int To, int Face, int Corner, int NextCorner);
 
-    internal static void Write(Element data, IReadOnlyList<Vector3> vertices, IReadOnlyList<int[]> rings, bool openFace = false)
+    internal static void Write(Element data, IReadOnlyList<Vector3> vertices, IReadOnlyList<int[]> rings,
+        bool openFace = false, int throughHoles = 0)
     {
         var edges = new List<HalfEdge>();
         var faceCorners = new List<int>();
@@ -66,7 +67,7 @@ internal static class ClosedMeshTopology
         while (stack.TryPop(out var edge))
             foreach (var neighbor in new[] { next[edge], edge ^ 1 })
                 if (connected.Add(neighbor)) stack.Push(neighbor);
-        if (connected.Count != count || vertices.Count - count / 2 + rings.Count + (openFace ? 1 : 0) != 2)
+        if (connected.Count != count || vertices.Count - count / 2 + rings.Count + (openFace ? 1 : 0) != 2 - 2 * throughHoles)
             throw Invalid("面环必须连通并满足该网格的边界结构。");
 
         void Indices(string name, IEnumerable<int> values) => Replace(data.GetArray<int>(name)!, values);

@@ -106,13 +106,13 @@ internal static class LayoutEdits
         foreach (var e in doc.Data.AllElements.Where(e=>!e.Stub)) CheckEdges(e,e.ID,e.ClassName);
         if (blockers.Count > 0) throw Block($"选集有 {blockers.Count} 条外部引用，需先处理：{string.Join("，",blockers.Take(32))}");
 
-        if (type == "join_static_meshes")
+        if (type is "join_static_meshes" or "bridge_mesh_boundaries")
         {
             MeshContact.Selection(op);
             var first = Members([roots[0]]);
             var removed = Members([roots[1]]);
             if (first.Keys.Any(removed.ContainsKey)) throw Block("两个网格共享内部 DMX 元素。");
-            var joinDetail = MeshContact.Join(doc, roots);
+            var joinDetail = type == "join_static_meshes" ? MeshContact.Join(doc, roots) : MeshTopologyEdits.Bridge(doc, roots, op);
             children.Remove(roots[1]);
             foreach (var e in removed.Values) doc.Data.AllElements.Remove(e, Datamodel.Datamodel.ElementList.RemoveMode.MakeNulls);
             return (roots[0].ID, JsonSerializer.SerializeToElement(joinDetail, JsonFiles.Options));
@@ -122,6 +122,11 @@ internal static class LayoutEdits
         {
             var terrain = TerrainGeometry.Sculpt(doc, roots.Single(), op);
             return (roots[0].ID, JsonSerializer.SerializeToElement(terrain, JsonFiles.Options));
+        }
+        if (type is "extrude_mesh_face" or "split_mesh_face" or "cut_rectangular_opening")
+        {
+            var mesh = MeshTopologyEdits.Edit(doc, roots[0], op);
+            return (roots[0].ID, JsonSerializer.SerializeToElement(mesh, JsonFiles.Options));
         }
 
         var named = members.Values.Where(e=>e.ClassName == "EditGameClassProps" && Field(e,"targetname") is string {Length:>0}).ToArray();

@@ -98,7 +98,8 @@ internal static class MeshContact
     }
 
     internal static (int vertexCount, int faceCount, SpatialQuery.Box bounds) WritePatches(
-        MapDocument doc, Solid a, IReadOnlyList<Patch> patches, bool preserveMaterialSlots = false, Vector3[]? orderedPoints = null)
+        MapDocument doc, Solid a, IReadOnlyList<Patch> patches, bool preserveMaterialSlots = false,
+        Vector3[]? orderedPoints = null, int throughHoles = 0)
     {
         var rings = patches.Select(patch => patch.Points).ToArray();
         var points = orderedPoints ?? rings.SelectMany(ring => ring).Distinct().ToArray();
@@ -112,7 +113,8 @@ internal static class MeshContact
         var materialIndices = patches.Select(patch => preserveMaterialSlots
             ? sourceIndices[patch.Surface.Face.DataIndex] : Array.IndexOf(materials, patch.Surface.Face.Material)).ToArray();
         var corners = rings.SelectMany((ring, face) => ring.Select(point => (Surface: patches[face].Surface, Point: point))).ToArray();
-        ClosedMeshTopology.Write(a.Data, local, rings.Select(ring => ring.Select(p => positionIds[p]).ToArray()).ToArray());
+        ClosedMeshTopology.Write(a.Data, local, rings.Select(ring => ring.Select(p => positionIds[p]).ToArray()).ToArray(),
+            throughHoles: throughHoles);
         if (!preserveMaterialSlots) ClosedMeshTopology.Replace(materialTable, materials);
         void Stream<T>(string domain, string name, IEnumerable<T> values) => ClosedMeshTopology.Stream(a.Data, domain, name, values);
         Stream("faceVertexData", "texcoord:0", corners.Select(c => Uv(c.Surface, c.Point)));
@@ -268,6 +270,24 @@ internal static class MeshContact
         return new(mesh, data, origin, faces, points, points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max), topologyHash);
     }
 
+    internal static Solid ReadOpenQuad(MapDocument doc, Element mesh, Element template)
+    {
+        if (mesh.ClassName != "CMapMesh" || mesh["origin"] is not Vector3 origin || !Finite(origin))
+            throw Unsupported("桥接只支持未旋转、未缩放的独立四边面。");
+        ValidateTemplate(mesh, template, new HashSet<Guid>());
+        MeshInspection.ReadMesh(doc, mesh, out var decoded, out var topologyHash, allowOpen: true);
+        var data = (Element)mesh["meshData"]!;
+        if (decoded.Count != 1 || decoded[0].Vertices.Length != 4 ||
+            BoxGeometry.Stream<Vector3>(data, "vertexData", "position:0").Count != 4 ||
+            data.GetArray<int>("edgeFaceIndices")!.Count(i => i == -1) != 4)
+            throw Unsupported("每个桥接对象须是具有四条开放边的独立四边面。");
+        var face = MakeSurface(data, origin, decoded[0]);
+        var points = face.Points;
+        if (points.Distinct().Count() != 4 || points.Where((p, i) => !Finite(p) || p - origin != face.Face.Vertices[i]).Any())
+            throw Unsupported("四边面的世界座标不可精确表示。");
+        return new(mesh, data, origin, [face], points, points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max), topologyHash);
+    }
+
     private static Surface MakeSurface(Element data, Vector3 origin, MeshFace face)
     {
         T Face<T>(string name) => BoxGeometry.Stream<T>(data, "faceData", name)[face.DataIndex];
@@ -341,7 +361,7 @@ internal static class MeshContact
         }
     }
 
-    private static Vector3[] Subdivide(Vector3[] ring, Vector3[] points)
+    internal static Vector3[] Subdivide(Vector3[] ring, Vector3[] points)
     {
         var result = new List<Vector3>();
         for (int i = 0; i < ring.Length; i++)
@@ -411,7 +431,7 @@ internal static class MeshContact
 
     private static Vector4 Rebase(Vector4 axis, Vector3 delta) => new(axis.X, axis.Y, axis.Z, axis.W +
         (float)Dot(new Vector3(axis.X, axis.Y, axis.Z), delta));
-    private static double Volume(IEnumerable<Vector3[]> rings, Vector3 reference) => rings.Sum(ring =>
+    internal static double Volume(IEnumerable<Vector3[]> rings, Vector3 reference) => rings.Sum(ring =>
         Enumerable.Range(1, ring.Length - 2).Sum(i => Triple(ring[0] - reference, ring[i] - reference, ring[i + 1] - reference))) / 6;
     private static double Triple(Vector3 a, Vector3 b, Vector3 c) =>
         a.X * ((double)b.Y * c.Z - (double)b.Z * c.Y) + a.Y * ((double)b.Z * c.X - (double)b.X * c.Z) + a.Z * ((double)b.X * c.Y - (double)b.Y * c.X);

@@ -44,6 +44,7 @@ internal static class BatchEdits
                 {
                     case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity":
                     case "edit_world_box": case "join_static_meshes": case "sculpt_ground":
+                    case "extrude_mesh_face": case "split_mesh_face": case "bridge_mesh_boundaries": case "cut_rectangular_opening":
                         (root, detail) = LayoutEdits.Apply(doc, resolved, saved);
                         break;
                     case "edit_mesh_faces":

@@ -42,3 +42,18 @@
 - Hammer 检查图为 `C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\content\csgo_addons\mcp_lab\maps\mcp_created\mcp_garage_a3\mcp_garage_a3.vmap`。复制后两份候选的 SHA-256 均为 `1D1F355F85BCA6FDCBD9FF851F97D3118B98A23CED50B2E23E2E1B19668D7004`。
 - `npm.cmd run build`、`npm.cmd run test:p9` 已通过。通用 `npm.cmd test` 的既有工具清单断言与已注册工具不符。A3 复测脚本接收 A2 侧材质报告、A0 清单和 A1 报告，使用独立地图副本。[复测脚本](../../../scripts/p9-garage-a3.mjs)
 - Hammer 打开、另存、编译和游戏内材质检查待验。检查时看楼梯内侧、入口接缝和斜面格线的比例及方向。
+
+## 2026-11-19 车库灰泥墙候选
+
+从上一节的 A3 候选生成独立地图。四周墙体由北墙、南墙、后墙、前墙两段及门楣组成，共 6 个网格、36 个面。全部改用基础游戏资源包中的 `materials/de_dust/hr_dust/hr_dust_plaster_01.vmat`。同向共面的面使用共享世界投影，灰泥每 512 Hammer 单位重复一次。这个尺度用于预览车库墙面。
+
+Valve 自带 `resourceinfo.exe` 从该 VMAT 的 `DATA` 块读到 `RepresentativeTextureWidth` 和 `RepresentativeTextureHeight` 均为 2048。A3 通过 `selectedMaterials` 核验安装包中的材质；经验证的 VMAT SHA-256 为 `43828DC363DBA82821FA9EDC7CEB7E7DF6ED1AF9AC1293A00DB89C27D601FC22`。该哈希绑定此样本的尺寸。游戏更新导致材质变化时需重新验证尺寸。通用材质尺寸读取仍待实现。
+
+| 检查项 | 结果 |
+| --- | --- |
+| MCP 候选 | 计划 `28b642c1-bd5d-4f2c-b456-48ae8a8526ab`，17 组投影。序列化后复读了全部 36 个面的材质和 UV，核对墙面投影尺度为 0.25 Hammer 单位/texel。 |
+| VMAP 语义差异 | 42 处字段差异均为墙体材质表或已知表面数据流。顶点、拓扑及其他对象保持原样。 |
+| 本机候选 | 源为 `.local/p9/garage-a3-xMkxz3/mcp_garage_a3.vmap`，工作区产物为 `.local/p9/garage-plaster-Bpp1xQ/mcp_garage_plaster.vmap`。候选 SHA-256 为 `507285061972D1BDFFF72E4B4EC5BC485C672049D1969816951740FC8DD9B31A`。 |
+| Hammer 检查图 | `C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\content\csgo_addons\mcp_lab\maps\mcp_created\mcp_garage_plaster\mcp_garage_plaster.vmap`。Hammer 另存、编译与游戏外观待验证。 |
+
+`npm.cmd run build`、`npm.cmd run test:p9` 及原 A3 候选回归均通过。灰泥复测从本机 VPK 校验资源并通过标准 MCP 生成候选。[灰泥候选复测脚本](../../../scripts/p9-garage-plaster.mjs)

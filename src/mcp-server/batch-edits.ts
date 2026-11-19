@@ -9,6 +9,7 @@ import { modelHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
 import { placeSmartProp, resizeSmartProp, verifiedSmartProp } from './smart-props.js';
 import { placePropOnFace, placePropRow } from './anchored-placement.js';
+import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, splitMeshFace } from './mesh-topology-edits.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
@@ -42,6 +43,7 @@ const editMeshFaces = z.strictObject({
 }).refine(v => v.material !== undefined || v.projection !== undefined);
 const edit = z.union([
   editMeshFaces,
+  extrudeMeshFace, splitMeshFace, bridgeMeshBoundaries, cutRectangularOpening,
   resizeSmartProp,
   updateEnvironment.safeExtend({ entityId: ref }),
   z.strictObject({ type: z.literal('transform_objects'), ...placement }),

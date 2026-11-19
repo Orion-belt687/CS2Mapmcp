@@ -36,7 +36,7 @@ internal static class MapPatches
         void IncludeSelectedMaterials(MapDocument map)
         {
             if (input.TryGetProperty("materialHashes", out var hashes))
-                foreach (var entry in hashes.EnumerateObject()) map.SelectedMaterials.Add(entry.Name);
+                foreach (var entry in hashes.EnumerateObject()) map.SelectedMaterialHashes.Add(entry.Name, entry.Value.GetString()!);
         }
         var editType = action is "edit-plan" or "edit-apply"
             ? input.GetProperty("operation").GetProperty("type").GetString() : null;

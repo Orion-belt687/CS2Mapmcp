@@ -24,7 +24,7 @@ internal sealed record MapHeader(string Encoding, int EncodingVersion, string Fo
 
 internal sealed class MapDocument : IDisposable
 {
-    internal HashSet<string> SelectedMaterials { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, string> SelectedMaterialHashes { get; } = new(StringComparer.Ordinal);
     internal const int MaximumInputBytes = 256 * 1024 * 1024;
     internal byte[] Bytes { get; }
     internal string FileHash { get; }
