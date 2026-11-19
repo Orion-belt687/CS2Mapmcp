@@ -19,7 +19,27 @@ export const meshPair = z.array(guid).length(2).refine(ids => ids[0].toLowerCase
 const placement = { objectIds: selection, coordinateSpace: z.literal('world'), pivot: patchVector,
   angles: patchVector, translation: patchVector };
 const entityName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const projection = z.strictObject({
+  anchor: z.array(z.number().min(-32768).max(32768)).length(3),
+  uDirection: z.array(z.number().min(-1).max(1)).length(3),
+  tileSize: z.array(z.number().min(1).max(32768)).length(2),
+  offset: z.array(z.number().min(-1024).max(1024)).length(2).optional(),
+  rotationDegrees: z.number().min(-360).max(360).optional(),
+});
+const editMeshFaces = z.strictObject({
+  type: z.literal('edit_mesh_faces'),
+  selection: z.array(z.strictObject({
+    meshId: guid, topologyHash: snapshot,
+    faceIds: z.array(z.number().int().min(0).max(127)).min(1).max(32)
+      .refine(ids => new Set(ids).size === ids.length),
+  })).min(1).max(8).refine(targets =>
+    new Set(targets.map(t => t.meshId.toLowerCase())).size === targets.length &&
+    targets.reduce((total, t) => total + t.faceIds.length, 0) <= 32),
+  material: z.string().min(1).max(256).optional(),
+  projection: projection.optional(),
+}).refine(v => v.material !== undefined || v.projection !== undefined);
 const edit = z.union([
+  editMeshFaces,
   updateEnvironment.safeExtend({ entityId: ref }),
   z.strictObject({ type: z.literal('transform_objects'), ...placement }),
   z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),

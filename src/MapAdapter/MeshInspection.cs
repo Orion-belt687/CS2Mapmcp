@@ -22,6 +22,10 @@ internal static class MeshInspection
     }
 
     internal static object ReadMesh(MapDocument doc, Element mesh, out IReadOnlyList<MeshFace> decoded, bool allowOpen = false)
+        => ReadMesh(doc, mesh, out decoded, out _, allowOpen);
+
+    internal static object ReadMesh(MapDocument doc, Element mesh, out IReadOnlyList<MeshFace> decoded,
+        out string topologyHash, bool allowOpen = false)
     {
         var id = mesh.ID;
         if (Field(mesh, "meshData") is not Element data || data.Stub || data.ClassName != "CDmePolygonMesh")
@@ -115,7 +119,7 @@ internal static class MeshInspection
         var streamEvidence = new[] { "vertexData", "faceVertexData", "edgeData", "faceData" }.SelectMany(domain =>
             Streams(domain).Select(s => new { domain, streamId = s.ID, name = s.Name,
                 attributes = s.ToDictionary(a => a.Key, a => SemanticSnapshot.CanonicalValue(a.Value)) })).ToArray();
-        var topologyHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(topology)));
+        topologyHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(topology)));
         return new { schemaVersion = 1, snapshotId = doc.FileHash, meshId = id, meshDataId = data.ID, topologyHash,
             coordinateSpace = "mesh_local", origin = Field(mesh, "origin") is Vector3 o ? V(o) : null,
             angles = Field(mesh, "angles") is QAngle a ? new[] { a.Pitch, a.Yaw, a.Roll } : null,

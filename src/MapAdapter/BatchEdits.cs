@@ -45,6 +45,10 @@ internal static class BatchEdits
                     case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity": case "edit_world_box": case "join_static_meshes":
                         (root, detail) = LayoutEdits.Apply(doc, resolved, saved);
                         break;
+                    case "edit_mesh_faces":
+                        (root, var surfaceChanges) = MeshSurfaceEdits.Apply(doc, resolved);
+                        detail = Json(new { changes = surfaceChanges });
+                        break;
                     case "create_entity":
                     case "create_point_entity":
                         var allocation = replay ? saved : Json(PointCreation.Plan(doc, request));
