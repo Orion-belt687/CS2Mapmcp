@@ -16,9 +16,10 @@ export const createWorldFace = z.strictObject({ type: z.literal('create_world_fa
 export const createStairs = z.strictObject({ type: z.literal('create_stairs'), coordinateSpace: local,
   origin: patchVector, yaw: z.number().min(-180).max(180), stepCount: z.int().min(2).max(16),
   treadDepth: dimension, width: dimension, riserHeight: dimension.optional(), totalRise: dimension.optional(),
-  joinSteps: z.boolean().optional(), material,
+  joinSteps: z.boolean().optional(), material, sideMaterial: material.optional(),
 }).refine(value => (value.riserHeight === undefined) !== (value.totalRise === undefined),
-  'riserHeight 和 totalRise 须且只能提供一个');
+  'riserHeight 和 totalRise 须且只能提供一个').refine(value => value.sideMaterial === undefined || value.joinSteps === true,
+  'sideMaterial 需要 joinSteps=true');
 export const geometryOperation = z.discriminatedUnion('type', [
   createWorldBox, createWorldWedge, createWorldFace, createStairs,
   z.strictObject({ type: z.literal('create_mesh_group'), coordinateSpace: local, ...transform,
@@ -32,7 +33,8 @@ const stairBounds = z.object({ min: patchVector, max: patchVector });
 const stairPreview = z.object({ foot: patchVector, landing: patchVector, landingEdge: z.array(patchVector).length(2),
   firstTreadZ: z.number(), totalRun: z.number().positive(), totalRise: z.number().positive(), riserHeight: z.number().positive(),
   worldBounds: stairBounds, steps: z.array(z.object({ index: z.int().min(1).max(16), meshId: guid,
-    localBounds: stairBounds, worldBounds: stairBounds })).min(2).max(16), joined: z.literal(true).optional() });
+    localBounds: stairBounds, worldBounds: stairBounds })).min(2).max(16), joined: z.literal(true).optional(),
+  sideMaterial: material.optional() });
 const facePreview = z.object({ vertices: z.array(patchVector).min(3).max(4), normal: patchVector,
   boundaryHalfEdgeCount: z.int().min(3).max(4), material });
 export const geometryFields = { schemaVersion: z.literal(8), operation: geometryOperation, seed: guid, parentId: guid,

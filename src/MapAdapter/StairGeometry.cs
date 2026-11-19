@@ -9,16 +9,18 @@ internal sealed record StairBounds(float[] Min, float[] Max);
 internal sealed record StairStepPreview(int Index, Guid MeshId, StairBounds LocalBounds, StairBounds WorldBounds);
 internal sealed record StairPreview(float[] Foot, float[] Landing, float[][] LandingEdge, float FirstTreadZ,
     float TotalRun, float TotalRise, float RiserHeight, StairBounds WorldBounds, StairStepPreview[] Steps,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Joined);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Joined,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SideMaterial);
 
-internal sealed record StairGeometry(int StepCount, double Depth, double Width, double Rise, float Yaw, string Material, bool JoinSteps)
+internal sealed record StairGeometry(int StepCount, double Depth, double Width, double Rise, float Yaw,
+    string Material, bool JoinSteps, string? SideMaterial)
 {
     // Use the same coordinate envelope as the wedge generator. In this range float32 can still
     // represent the minimum supported dimension, with room for the rounding of rotated corners.
     private const float CoordinateLimit = 32768;
     private const float CornerTolerance = 1f / 128;
 
-    internal static StairGeometry Parse(JsonElement operation)
+    internal static StairGeometry Parse(JsonElement operation, HashSet<string> availableMaterials)
     {
         var count = operation.GetProperty("stepCount").GetInt32();
         if (count is < 2 or > 16) throw new QueryException("INVALID_ARGUMENT", "楼梯须为 2–16 级。");
@@ -33,8 +35,17 @@ internal sealed record StairGeometry(int StepCount, double Depth, double Width, 
         var yaw = operation.GetProperty("yaw").GetDouble();
         if (!double.IsFinite(yaw) || yaw is < -180 or > 180)
             throw new QueryException("INVALID_ARGUMENT", "楼梯 yaw 须在 -180 到 180 度之间。");
-        return new(count, depth, width, rise, (float)yaw, operation.GetProperty("material").GetString()!,
-            operation.TryGetProperty("joinSteps", out var join) && join.GetBoolean());
+        bool joinSteps = operation.TryGetProperty("joinSteps", out var join) && join.GetBoolean();
+        string? sideMaterial = operation.TryGetProperty("sideMaterial", out var side) ? side.GetString() : null;
+        if (sideMaterial is not null)
+        {
+            if (!joinSteps) throw new QueryException("INVALID_ARGUMENT", "sideMaterial 需要 joinSteps=true。");
+            if (!availableMaterials.Contains(sideMaterial))
+                throw new QueryException("MATERIAL_NOT_FOUND", "请从 map_geometry_catalog 选择楼梯侧边材质。");
+            if (BoxGeometry.TexturePixels(sideMaterial) == 0)
+                throw new QueryException("MATERIAL_NOT_SUPPORTED", "侧面共用投影需要已知贴图尺寸的开发材质。");
+        }
+        return new(count, depth, width, rise, (float)yaw, operation.GetProperty("material").GetString()!, joinSteps, sideMaterial);
     }
 
     internal StairPreview Build(MapDocument doc, Element group, Func<JsonElement, Element> createBox, Action<Element> discardBox)
@@ -86,7 +97,7 @@ internal sealed record StairGeometry(int StepCount, double Depth, double Width, 
         }
         if (JoinSteps)
         {
-            MeshContact.JoinStairSteps(doc, children.ToArray());
+            MeshContact.JoinStairSteps(doc, children.ToArray(), SideMaterial);
             var kept = children[0];
             foreach (var redundant in children.Skip(1).ToArray())
             {
@@ -104,7 +115,8 @@ internal sealed record StairGeometry(int StepCount, double Depth, double Width, 
         float run = (float)(StepCount * Depth), total = (float)(StepCount * Rise);
         return new(LayoutEdits.Vector(placement.Translation), LayoutEdits.Vector(World(new(run, 0, total))),
             [LayoutEdits.Vector(World(new(run, -halfWidth, total))), LayoutEdits.Vector(World(new(run, halfWidth, total)))],
-            steps[0].WorldBounds.Max[2], run, total, (float)Rise, Bounds(extent!.Min, extent.Max), steps.ToArray(), JoinSteps ? true : null);
+            steps[0].WorldBounds.Max[2], run, total, (float)Rise, Bounds(extent!.Min, extent.Max), steps.ToArray(),
+            JoinSteps ? true : null, SideMaterial);
     }
 
     private static IEnumerable<Vector3> Corners(Vector3 min, Vector3 max) =>

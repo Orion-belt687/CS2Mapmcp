@@ -165,7 +165,7 @@ internal static class WorldGeometry
                 }
                 break;
             case "create_stairs":
-                var dimensions = StairGeometry.Parse(op);
+                var dimensions = StairGeometry.Parse(op, materials);
                 root = NewNode("CMapGroup");
                 root["deformationMode"] = 1;
                 root["angles"] = new QAngle { Yaw = dimensions.Yaw };

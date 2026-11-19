@@ -48,7 +48,7 @@ internal static class MeshContact
                 min = LayoutEdits.Vector(shell.bounds.Min), max = LayoutEdits.Vector(shell.bounds.Max) }, delivery = "candidate_only" };
     }
 
-    internal static void JoinStairSteps(MapDocument doc, IReadOnlyList<Element> steps)
+    internal static void JoinStairSteps(MapDocument doc, IReadOnlyList<Element> steps, string? sideMaterial)
     {
         using var template = BoxGeometry.LoadMeshTemplate();
         var solids = steps.Select(step => ReadSolid(doc, step, template.Root!)).ToArray();
@@ -63,11 +63,11 @@ internal static class MeshContact
                 throw new QueryException("CONTACT_NOT_JOINABLE", $"第 {i} 级和第 {i + 1} 级的盒体未精确贴合，可调整为可精确表示的踏步尺寸。");
             contacts.Add(contact);
         }
-        WriteShell(doc, solids, contacts);
+        WriteShell(doc, solids, contacts, sideMaterial);
     }
 
     private static (int vertexCount, int faceCount, double volume, SpatialQuery.Box bounds) WriteShell(
-        MapDocument doc, Solid[] solids, IReadOnlyList<Contact> contacts)
+        MapDocument doc, Solid[] solids, IReadOnlyList<Contact> contacts, string? sideMaterial = null)
     {
         var a = solids[0];
         var cuts = new Dictionary<Surface, (Contact Contact, Rect Full)>();
@@ -84,7 +84,13 @@ internal static class MeshContact
 
         // Propagate every cut intersection along adjacent edges before welding shared positions.
         var points = patches.SelectMany(patch => patch.Points).Distinct().ToArray();
-        var rings = patches.Select(patch => Subdivide(patch.Points, points)).ToArray();
+        patches = patches.Select(patch => patch with { Points = Subdivide(patch.Points, points) }).ToList();
+        if (sideMaterial is not null)
+        {
+            foreach (int direction in new[] { -1, 1 }) MergeStairSide(patches, direction, solids.Length, sideMaterial);
+            points = patches.SelectMany(patch => patch.Points).Distinct().ToArray();
+        }
+        var rings = patches.Select(patch => patch.Points).ToArray();
         var positionIds = points.Select((point, index) => (point, index)).ToDictionary(item => item.point, item => item.index);
         var local = points.Select(p => p - a.Origin).ToArray();
         if (local.Where((p, i) => p + a.Origin != points[i]).Any())
@@ -113,6 +119,73 @@ internal static class MeshContact
         MeshInspection.ReadMesh(doc, a.Mesh, out _);
         return (points.Length, patches.Count, volume, new(points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max)));
     }
+
+    private static void MergeStairSide(List<Patch> patches, int direction, int stepCount, string material)
+    {
+        var normal = new Vector3(0, direction, 0);
+        var side = patches.Where(patch => patch.Surface.Face.Normal == normal).ToArray();
+        if (side.Length != stepCount || side.SelectMany(patch => patch.Points).Any(p => p.Y != side[0].Points[0].Y))
+            throw InvalidSide("每级须在同一楼梯侧平面上恰有一个面。");
+
+        // Cancel edges between adjacent side patches. Keep vertices along the outer boundary
+        // even when collinear, because the retained treads, risers, and bottom share these edges.
+        var edges = new HashSet<(Vector3 From, Vector3 To)>();
+        foreach (var patch in side)
+            for (int i = 0; i < patch.Points.Length; i++)
+            {
+                var from = patch.Points[i];
+                var to = patch.Points[(i + 1) % patch.Points.Length];
+                if (!edges.Remove((to, from)) && !edges.Add((from, to)))
+                    throw InvalidSide("共面选集有重复同向边。");
+            }
+        var next = new Dictionary<Vector3, Vector3>();
+        var destinations = new HashSet<Vector3>();
+        foreach (var (from, to) in edges)
+            if (!next.TryAdd(from, to) || !destinations.Add(to))
+                throw InvalidSide("侧边边界有分支。");
+        if (next.Count < 3) throw InvalidSide("侧边边界退化。");
+        var start = next.Keys.OrderBy(point => point.X).ThenBy(point => point.Z).First();
+        var boundary = new List<Vector3>();
+        var current = start;
+        do
+        {
+            boundary.Add(current);
+            if (!next.Remove(current, out current)) throw InvalidSide("侧边边界没有闭合。");
+        } while (current != start);
+        if (next.Count != 0) throw InvalidSide("侧边存在多个边界环。");
+
+        static double SignedArea(Vector3[] ring) => ring.Select((point, i) =>
+        {
+            var neighbor = ring[(i + 1) % ring.Length];
+            return (double)point.X * neighbor.Z - (double)point.Z * neighbor.X;
+        }).Sum() / 2;
+        var ring = boundary.ToArray();
+        double expected = side.Sum(patch => SignedArea(patch.Points));
+        double actual = SignedArea(ring);
+        if (actual * direction >= 0 || Math.Abs(actual - expected) > Math.Abs(expected) * 1e-7)
+            throw InvalidSide("侧面外轮廓的面积或绕序改变。");
+
+        // One projection in stair-local X/Z, independent of the original step centers.
+        const float repeat = BoxGeometry.TileSize;
+        var projector = side[0].Surface with
+        {
+            Face = side[0].Surface.Face with
+            {
+                Material = material, Uv = [Vector2.Zero, new(1 / repeat, 0), new(0, -1 / repeat)]
+            },
+            Points = [Vector3.Zero, Vector3.UnitX, Vector3.UnitZ],
+            Origin = Vector3.Zero,
+            AxisU = new(Vector3.UnitX, 0),
+            AxisV = new(-Vector3.UnitZ, 0),
+            Scale = new(repeat / BoxGeometry.TexturePixels(material)),
+            Normal = normal,
+            Tangent = new(Vector3.UnitX, direction)
+        };
+        foreach (var patch in side) patches.Remove(patch);
+        patches.Add(new(projector, ring));
+    }
+
+    private static QueryException InvalidSide(string message) => new("STAIR_SIDE_TOPOLOGY_INVALID", message);
 
     private static object Evidence(string snapshot, Solid a, Solid b, Contact contact) => new
     {
