@@ -5,6 +5,8 @@ using Datamodel;
 
 namespace Cs2MapAdapter;
 
+internal sealed record MeshFace(int Id, int DataIndex, Vector3[] Vertices, Vector3 Normal, int[] Corners, string Material, Vector2[] Uv);
+
 // Read-only evidence. Face IDs are valid only for this snapshot and topology.
 internal static class MeshInspection
 {
@@ -16,6 +18,12 @@ internal static class MeshInspection
         var id = input.GetProperty("meshId").GetGuid();
         var mesh = doc.Data.AllElements.SingleOrDefault(e => !e.Stub && e.ID == id && e.ClassName == "CMapMesh")
             ?? throw new QueryException("MESH_NOT_FOUND", "找不到指定 CMapMesh。");
+        return ReadMesh(doc, mesh, out _, allowOpen: true);
+    }
+
+    internal static object ReadMesh(MapDocument doc, Element mesh, out IReadOnlyList<MeshFace> decoded, bool allowOpen = false)
+    {
+        var id = mesh.ID;
         if (Field(mesh, "meshData") is not Element data || data.Stub || data.ClassName != "CDmePolygonMesh")
             throw new QueryException("MESH_NOT_SUPPORTED", "需要 CDmePolygonMesh 数据。");
         int[] Indices(string key) => Field(data, key) is IEnumerable<int> values ? values.ToArray()
@@ -60,7 +68,7 @@ internal static class MeshInspection
             if (index < 0 || index >= array.Length) throw new QueryException("MESH_NOT_SUPPORTED", $"索引越界：{key}[{index}]。");
             return array[index];
         }
-        var faces = new List<object>(); var visited = new HashSet<int>();
+        var faces = new List<object>(); var decodedFaces = new List<MeshFace>(); var visited = new HashSet<int>();
         for (int f = 0; f < starts.Length; f++)
         {
             var edges = new List<int>(); var positions = new List<int>(); var corners = new List<int>();
@@ -94,8 +102,16 @@ internal static class MeshInspection
             faces.Add(new { faceId = f, faceDataIndex = fd, edges, vertexDataIndices = positions, cornerIndices = corners,
                 vertices = positions.Select(p => V(vertices[p])), normal = V(normal), materialIndex = materials[fd],
                 material = materialNames[materials[fd]], uv = corners.Select(c => U(uv[c])) });
+            decodedFaces.Add(new(f, fd, positions.Select(p => vertices[p]).ToArray(), normal, corners.ToArray(),
+                materialNames[materials[fd]], corners.Select(c => uv[c]).ToArray()));
         }
-        if (visited.Count != next.Length) throw new QueryException("MESH_NOT_SUPPORTED", "存在未被面环覆盖的半边。");
+        var boundary = Enumerable.Range(0, next.Length).Where(e => !visited.Contains(e)).ToArray();
+        if (boundary.Length != 0 && (!allowOpen || boundary.Any(e => At("edgeFaceIndices", e) != -1 ||
+            At("edgeFaceIndices", next[e]) != -1 || !visited.Contains(At("edgeOppositeIndices", e)) ||
+            At("edgeVertexIndices", e) != At("edgeVertexIndices", previous[At("edgeOppositeIndices", e)]) ||
+            At("edgeVertexIndices", previous[e]) != At("edgeVertexIndices", At("edgeOppositeIndices", e)))))
+            throw new QueryException("MESH_NOT_SUPPORTED", "存在未识别的边界半边。");
+        decoded = decodedFaces;
         var streamEvidence = new[] { "vertexData", "faceVertexData", "edgeData", "faceData" }.SelectMany(domain =>
             Streams(domain).Select(s => new { domain, streamId = s.ID, name = s.Name,
                 attributes = s.ToDictionary(a => a.Key, a => SemanticSnapshot.CanonicalValue(a.Value)) })).ToArray();
@@ -106,6 +122,7 @@ internal static class MeshInspection
             scales = Field(mesh, "scales") is Vector3 scale ? V(scale) : null,
             parentIds = doc.Data.AllElements.Where(e => !e.Stub && Field(e, "children") is IEnumerable<Element> children && children.Any(c => c?.ID == id)).Select(e => e.ID),
             vertices = vertices.Select(V), topology, materials = materialNames, faces, streams = streamEvidence, diagnostics,
-            limitations = new[] { "只读闭合半边网格识别；不证明可写、Hammer 兼容或碰撞通过。", "法线按面环计算；未知字段以原始类型和值返回，浮点原始证据使用 IEEE754 十六进制。", "坐标为网格局部值；组和实例世界摆放使用空间查询。" } };
+            closed = boundary.Length == 0, boundaryHalfEdgeCount = boundary.Length,
+            limitations = new[] { "静态半边结构读取不能证明 Hammer 兼容或游戏碰撞。", "法线按面环计算；未知字段以原始类型和值返回，浮点原始证据使用 IEEE754 十六进制。", "坐标为网格局部值；组和实例世界摆放使用空间查询。" } };
     }
 }

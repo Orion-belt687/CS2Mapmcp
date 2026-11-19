@@ -106,6 +106,18 @@ internal static class LayoutEdits
         foreach (var e in doc.Data.AllElements.Where(e=>!e.Stub)) CheckEdges(e,e.ID,e.ClassName);
         if (blockers.Count > 0) throw Block($"选集有 {blockers.Count} 条外部引用，需先处理：{string.Join("，",blockers.Take(32))}");
 
+        if (type == "join_static_meshes")
+        {
+            MeshContact.Selection(op);
+            var first = Members([roots[0]]);
+            var removed = Members([roots[1]]);
+            if (first.Keys.Any(removed.ContainsKey)) throw Block("两个网格共享内部 DMX 元素。");
+            var joinDetail = MeshContact.Join(doc, roots);
+            children.Remove(roots[1]);
+            foreach (var e in removed.Values) doc.Data.AllElements.Remove(e, Datamodel.Datamodel.ElementList.RemoveMode.MakeNulls);
+            return (roots[0].ID, JsonSerializer.SerializeToElement(joinDetail, JsonFiles.Options));
+        }
+
         var named = members.Values.Where(e=>e.ClassName == "EditGameClassProps" && Field(e,"targetname") is string {Length:>0}).ToArray();
         var names = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         var allNames = MapQueries.Entities(doc).Select(MapQueries.Properties).OfType<Element>()

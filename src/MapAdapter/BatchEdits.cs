@@ -42,7 +42,7 @@ internal static class BatchEdits
                 JsonElement detail;
                 switch (type)
                 {
-                    case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity": case "edit_world_box":
+                    case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity": case "edit_world_box": case "join_static_meshes":
                         (root, detail) = LayoutEdits.Apply(doc, resolved, saved);
                         break;
                     case "create_entity":
@@ -55,6 +55,9 @@ internal static class BatchEdits
                         detail = Json(point);
                         break;
                     case "create_world_box":
+                    case "create_world_wedge":
+                    case "create_world_face":
+                    case "create_stairs":
                         var seed = replay ? saved.GetProperty("seed").GetGuid() : Guid.NewGuid();
                         var geometry = WorldGeometry.Build(doc, request, seed).Plan;
                         root = geometry.RootId;

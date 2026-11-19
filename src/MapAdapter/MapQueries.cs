@@ -32,6 +32,7 @@ internal static class MapQueries
         string? Text(string key) => input.TryGetProperty(key, out var v) ? v.GetString() : null;
         using var doc = Read(path);
         if (action == "mesh") return MeshInspection.Read(doc, input);
+        if (action == "mesh-contact") return MeshContact.Inspect(doc, input);
         void CheckSnapshot(string? snapshot)
         {
             if (snapshot != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化，请重新查询。");

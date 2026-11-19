@@ -125,7 +125,7 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
     const edit = wiringPreview.parse(raw);
     const script = await checkWiringScript(config, input, edit.details);
     plan = wiringPlan.parse({ ...edit, ...identity, profileId: input.profileId, script });
-  } else if (input.operation.type === 'create_world_box' || input.operation.type === 'create_mesh_group' || input.operation.type === 'place_instance') {
+  } else if (input.operation.type === 'create_world_box' || input.operation.type === 'create_world_wedge' || input.operation.type === 'create_world_face' || input.operation.type === 'create_mesh_group' || input.operation.type === 'create_stairs' || input.operation.type === 'place_instance') {
     plan = geometryPlan.parse({ ...geometryPreview.parse(raw), ...identity, materialHashes });
   } else if (input.operation.type === 'create_point_entity') {
     plan = pointPlan.parse({ ...pointPreview.parse(raw), ...identity });
@@ -204,7 +204,10 @@ function checkReport(plan: EditPlan, report: z.infer<typeof reportRecord>, planH
   if (plan.schemaVersion === 8 && (report.schemaVersion !== 8 || report.rootId !== plan.rootId
       || report.parentId !== plan.parentId || report.seed !== plan.seed || report.originalInstanceId !== plan.originalInstanceId || report.targetMemberCount !== plan.targetMemberCount
       || JSON.stringify(report.memberIds) !== JSON.stringify(plan.memberIds)
-      || JSON.stringify(report.targetMemberIds) !== JSON.stringify(plan.targetMemberIds)))
+      || JSON.stringify(report.targetMemberIds) !== JSON.stringify(plan.targetMemberIds)
+      || JSON.stringify(report.wedges) !== JSON.stringify(plan.wedges)
+      || JSON.stringify(report.stairs) !== JSON.stringify(plan.stairs)
+      || JSON.stringify(report.face) !== JSON.stringify(plan.face)))
     throw new AppError('PLAN_INVALID', '世界几何或组合件身份与报告不符。');
   if (plan.schemaVersion === 9 && (report.schemaVersion !== 9 || JSON.stringify(report.details) !== JSON.stringify(plan.details)))
     throw new AppError('PLAN_INVALID', '组合候选身份与计划不符。');
@@ -242,7 +245,7 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   if (plan.schemaVersion === 9 && (result.schemaVersion !== 9 || JSON.stringify(result.details) !== JSON.stringify(plan.details)))
     throw new AppError('PLAN_INVALID', '组合候选身份与计划不符。');
   const report = reportRecord.parse({ ...result, planId: plan.planId, planHash, candidatePath });
-  if (plan.schemaVersion === 10) checkReport(plan, report, planHash, candidatePath);
+  if (plan.schemaVersion === 8 || plan.schemaVersion === 10) checkReport(plan, report, planHash, candidatePath);
   const temporary = path.join(directory, 'report.tmp');
   await writeFile(temporary, JSON.stringify(report, null, 2), { flag: 'wx' });
   await rename(temporary, reportPath);
@@ -265,6 +268,15 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
     throw new AppError('PLAN_INVALID', `计划 ${input.planId} 登记于 ${plan.projectId}/${plan.mapId}，请求为 ${input.projectId}/${input.mapId}；请核对地图和源路径。`);
   checkReport(plan, report, digest(raw), path.join(directory, 'candidate.vmap'));
   if (committing) {
+    if ((plan.schemaVersion === 8 && (plan.face || plan.stairs?.joined)) ||
+        (plan.schemaVersion === 10 && plan.steps.some(({ operation }) => operation.type === 'create_world_face'
+          || operation.type === 'create_stairs' && operation.joinSteps === true)))
+      throw new AppError('CANDIDATE_ONLY', '开放单面和拼接楼梯当前只生成候选，等待 Hammer 另存和编译验收。');
+    if (plan.schemaVersion === 10 && plan.steps.some(step => step.operation.type === 'join_static_meshes'))
+      throw new AppError('CANDIDATE_ONLY', '静态网格拼接目前只开放候选，待 Hammer 另存和编译验收后开放源图替换。');
+    if ((plan.schemaVersion === 8 && plan.wedges?.length) ||
+        (plan.schemaVersion === 10 && plan.steps.some(step => step.operation.type === 'create_world_wedge')))
+      throw new AppError('CANDIDATE_ONLY', '楔体生成目前只开放候选，待 Hammer 另存和编译验收后开放源图替换。');
     const baseline = path.join(directory, 'baseline.vmap');
     await noLinks(baseline);
     if (await hashFile(baseline) !== plan.snapshotId) throw new AppError('BASELINE_CHANGED', '计划基准文件已变化。');

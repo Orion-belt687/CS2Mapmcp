@@ -103,14 +103,17 @@ internal static class MapPatches
             var (plan, ids) = WorldGeometry.Build(original, input, saved.Seed);
             Require(plan.SchemaVersion == saved.SchemaVersion && plan.ParentId == saved.ParentId && plan.RootId == saved.RootId
                 && plan.OriginalInstanceId == saved.OriginalInstanceId && plan.MemberIds.SequenceEqual(saved.MemberIds) && plan.TargetMemberCount == saved.TargetMemberCount
-                && plan.TargetMemberIds.SequenceEqual(saved.TargetMemberIds),
+                && plan.TargetMemberIds.SequenceEqual(saved.TargetMemberIds)
+                && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(plan.Wedges), JsonSerializer.SerializeToElement(saved.Wedges))
+                && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(plan.Stairs), JsonSerializer.SerializeToElement(saved.Stairs))
+                && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(plan.Face), JsonSerializer.SerializeToElement(saved.Face)),
                 "PLAN_INVALID", "几何计划与基准图身份不符。");
             var after = SemanticSnapshot.Capture(original.Data);
             var changes = SemanticSnapshot.Compare(initial, after);
             PointCreation.VerifyAppend(plan.ParentId, plan.OriginalInstanceId is Guid originalId ? [originalId, plan.RootId] : [plan.RootId], ids, initial, changes);
             using var verified = SaveVerified(original, after, source, directory);
             JsonFiles.WriteNew(Path.Combine(directory, "semantic-diff.json"), changes);
-            return new { plan.SchemaVersion, plan.Operation, plan.ParentId, plan.RootId, plan.MemberIds, plan.TargetMemberCount, plan.TargetMemberIds, plan.OriginalInstanceId, plan.Seed,
+            return new { plan.SchemaVersion, plan.Operation, plan.ParentId, plan.RootId, plan.MemberIds, plan.TargetMemberCount, plan.TargetMemberIds, plan.OriginalInstanceId, plan.Seed, plan.Wedges, plan.Stairs, plan.Face,
                 status = "candidate_ready", sourceSnapshotId = original.FileHash, candidateSnapshotId = verified.FileHash,
                 changeCount = changes.Changes.Count, sourceUnchanged = true, hammer = "not_run", compile = "not_run", gameplay = "not_run" };
         }

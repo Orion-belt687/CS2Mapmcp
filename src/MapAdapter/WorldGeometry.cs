@@ -3,17 +3,21 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Datamodel;
 
 namespace Cs2MapAdapter;
 
 internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonElement Operation, Guid Seed,
-    Guid ParentId, Guid RootId, Guid[] MemberIds, int TargetMemberCount, Guid[] TargetMemberIds, Guid? OriginalInstanceId);
+    Guid ParentId, Guid RootId, Guid[] MemberIds, int TargetMemberCount, Guid[] TargetMemberIds, Guid? OriginalInstanceId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WedgePreview[]? Wedges,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StairPreview? Stairs,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FacePreview? Face);
 
 internal static class WorldGeometry
 {
-    internal static bool Handles(string? type) => type is "create_world_box" or "create_mesh_group" or "place_instance";
+    internal static bool Handles(string? type) => type is "create_world_box" or "create_world_wedge" or "create_world_face" or "create_mesh_group" or "create_stairs" or "place_instance";
     internal static HashSet<string> Materials(MapDocument doc)
     {
         var materials = new HashSet<string>(doc.SelectedMaterials, StringComparer.Ordinal) { "materials/dev/reflectivity_30.vmat", "materials/dev/dev_measuregeneric01.vmat" };
@@ -93,14 +97,26 @@ internal static class WorldGeometry
             do id = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(NextBytes()); while (!references.Add(id));
             return id;
         }
-        Element Box(JsonElement box)
+        var wedges = new List<WedgePreview>();
+        string Material(JsonElement part)
         {
-            var material = box.GetProperty("material").GetString();
+            var material = part.GetProperty("material").GetString();
             if (material is null || !materials.Contains(material)) throw new QueryException("MATERIAL_NOT_FOUND", "请从 map_geometry_catalog 选择材质。");
-            var identity = new MeshIdentity(Enumerable.Range(0, BoxGeometry.ElementCount).Select(_ => Id()).ToArray(),
+            return material;
+        }
+        MeshIdentity AllocateMesh() => new(Enumerable.Range(0, BoxGeometry.ElementCount).Select(_ => Id()).ToArray(),
                 Node(), Reference().ToString(CultureInfo.InvariantCulture));
-            return BoxGeometry.Create(doc, identity, box, material, serial,
-                box.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle());
+        Element Mesh(JsonElement part, bool isWedge, Element? group = null)
+        {
+            var material = Material(part);
+            var identity = AllocateMesh();
+            var wedge = isWedge ? WedgeGeometry.Parse(part, material) : null;
+            var mesh = wedge is not null ? wedge.Create(doc, identity, serial) :
+                BoxGeometry.Create(doc, identity, part, material, serial,
+                    part.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle());
+            if (group is not null) PositionMember(mesh, group);
+            if (wedge is not null) wedges.Add(wedge.Preview(mesh));
+            return mesh;
         }
         Element NewNode(string cls)
         {
@@ -123,22 +139,53 @@ internal static class WorldGeometry
         Guid? originalInstanceId = null;
         Guid[] targetMembers = [];
         int targetMemberCount = 0;
+        StairPreview? stairs = null;
+        FacePreview? face = null;
         switch (op.GetProperty("type").GetString())
         {
             case "create_world_box":
-                root = Box(op);
+            case "create_world_wedge":
+                root = Mesh(op, op.GetProperty("type").GetString() == "create_world_wedge");
+                break;
+            case "create_world_face":
+                var polygon = FaceGeometry.Parse(op, Material(op));
+                root = polygon.Create(doc, AllocateMesh(), serial);
+                MeshInspection.ReadMesh(doc, root, out _, allowOpen: true);
+                face = polygon.Preview;
                 break;
             case "create_mesh_group":
                 root = NewNode("CMapGroup");
                 root["deformationMode"] = 1;
                 var parts = op.GetProperty("parts");
-                if (parts.GetArrayLength() is < 2 or > 16) throw new QueryException("INVALID_ARGUMENT", "组合件需要 2–16 个长方体。");
+                if (parts.GetArrayLength() is < 2 or > 16) throw new QueryException("INVALID_ARGUMENT", "组合件需要 2–16 个网格。");
                 foreach (var part in parts.EnumerateArray())
                 {
-                    var mesh = Box(part);
-                    PositionMember(mesh, root);
+                    var mesh = Mesh(part, part.TryGetProperty("shape", out var shape) && shape.GetString() == "wedge", root);
                     root.GetArray<Element>("children")!.Add(mesh);
                 }
+                break;
+            case "create_stairs":
+                var dimensions = StairGeometry.Parse(op);
+                root = NewNode("CMapGroup");
+                root["deformationMode"] = 1;
+                root["angles"] = new QAngle { Yaw = dimensions.Yaw };
+                var stairAllocations = new Dictionary<Guid, Guid[]>();
+                Element CreateStep(JsonElement part)
+                {
+                    var start = added.Count;
+                    var step = Mesh(part, false);
+                    stairAllocations.Add(step.ID, added.Skip(start).ToArray());
+                    return step;
+                }
+                void DiscardStep(Element step)
+                {
+                    foreach (var id in stairAllocations[step.ID])
+                    {
+                        doc.Data.AllElements.Remove(doc.Data.AllElements[id]!, Datamodel.Datamodel.ElementList.RemoveMode.MakeNulls);
+                        added.Remove(id);
+                    }
+                }
+                stairs = dimensions.Build(doc, root, CreateStep, DiscardStep);
                 break;
             case "place_instance":
                 var targetId = op.GetProperty("targetGroupId").GetGuid();
@@ -175,6 +222,7 @@ internal static class WorldGeometry
         }
         world.GetArray<Element>("children")!.Add(root);
         return (new(8, doc.FileHash, op, seed, world.ID, root.ID,
-            root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId), added);
+            root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId,
+            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face), added);
     }
 }

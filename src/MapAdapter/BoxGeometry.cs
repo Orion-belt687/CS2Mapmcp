@@ -10,6 +10,11 @@ internal sealed record MeshIdentity(Guid[] Ids, int NodeId, string ReferenceId);
 internal static class BoxGeometry
 {
     internal const int ElementCount = 20;
+    internal static DM LoadMeshTemplate()
+    {
+        using var stream = typeof(BoxGeometry).Assembly.GetManifestResourceStream("MapAdapter.BoxMesh.kv2")!;
+        return DM.Load(stream, Datamodel.Codecs.DeferredMode.Disabled);
+    }
     internal static bool Supports(string? cls) => cls is "func_button" or "trigger_multiple" or "trigger_hurt"
         or "func_brush" or "func_buyzone" or "func_bomb_target" or "post_processing_volume";
 
@@ -47,8 +52,7 @@ internal static class BoxGeometry
         QueryException Unsupported() => new("BOX_NOT_SUPPORTED", "需要与已验证模板拓扑一致的单材质、中心对称世界长方体。");
         if (mesh.ClassName != "CMapMesh" || mesh["meshData"] is not Element data ||
             SpatialQuery.Transform(mesh) is not Matrix4x4 matrix || op.GetProperty("anchor").GetString() != "center") throw Unsupported();
-        using var stream = typeof(BoxGeometry).Assembly.GetManifestResourceStream("MapAdapter.BoxMesh.kv2")!;
-        using var template = DM.Load(stream, Datamodel.Codecs.DeferredMode.Disabled);
+        using var template = LoadMeshTemplate();
         var reference = (Element)template.Root!["meshData"]!;
         foreach (var pair in reference.Where(a => a.Value is IEnumerable<int>))
             if (!data.TryGetValue(pair.Key, out var v) || v is not IEnumerable<int> indices ||
@@ -90,28 +94,33 @@ internal static class BoxGeometry
     }
 
     internal static Element Create(MapDocument doc, MeshIdentity identity, JsonElement op, string material, int seed, QAngle angles)
+        => CreateFromMeshTemplate(doc, identity, PointFields.Vector(op.GetProperty("origin")), material, seed, angles, data =>
+        {
+            var vertices = Stream<Vector3>(data, "vertexData", "position:0");
+            ResizeFaces(data, vertices.ToArray(), vertices, Vector3.One, Size(op) / 2, true, material, material);
+        });
+
+    internal static Element CreateFromMeshTemplate(MapDocument doc, MeshIdentity identity, Vector3 origin,
+        string material, int seed, QAngle angles, Action<Element> writeMeshData)
     {
-        using var stream = typeof(BoxGeometry).Assembly.GetManifestResourceStream("MapAdapter.BoxMesh.kv2")!;
-        using var template = DM.Load(stream, Datamodel.Codecs.DeferredMode.Disabled);
+        using var template = LoadMeshTemplate();
         var elements = template.AllElements.OrderBy(e => e.ID).ToArray();
         if (elements.Length != ElementCount) throw new InvalidDataException("长方体模板版本不匹配。");
         var mesh = template.Root!;
-        var half = Size(op) / 2;
-        var vertices = elements.Single(e => e.Name == "position:0").GetArray<Vector3>("data")!;
         var data = (Element)mesh["meshData"]!;
-        ResizeFaces(data, vertices.ToArray(), vertices, Vector3.One, half, true, material, material);
+        writeMeshData(data);
         data.GetArray<string>("materials")![0] = material;
-        mesh["origin"] = PointFields.Vector(op.GetProperty("origin"));
+        mesh["origin"] = origin;
         mesh["nodeID"] = identity.NodeId;
         mesh["referenceID"] = ulong.Parse(identity.ReferenceId, CultureInfo.InvariantCulture);
         mesh["angles"] = angles;
         mesh["randomSeed"] = seed;
         for (int i = 0; i < elements.Length; i++) elements[i].ID = identity.Ids[i];
         return doc.Data.ImportElement(mesh, DM.ImportRecursionMode.Recursive, DM.ImportOverwriteMode.None)
-            ?? throw new QueryException("MESH_IMPORT_FAILED", "无法导入长方体网格。");
+            ?? throw new QueryException("MESH_IMPORT_FAILED", "无法导入网格。");
     }
 
-    private static IList<T> Stream<T>(Element data, string domain, string name)
+    internal static IList<T> Stream<T>(Element data, string domain, string name)
     {
         if (data.TryGetValue(domain, out var value) && value is Element container &&
             container.TryGetValue("streams", out var raw) && raw is IEnumerable<Element> streams &&
@@ -121,8 +130,8 @@ internal static class BoxGeometry
     }
 
     // The Hammer reference walls repeat the two dev textures every 64 map units.
-    private const float TileSize = 64;
-    private static int TexturePixels(string material) => material switch
+    internal const float TileSize = 64;
+    internal static int TexturePixels(string material) => material switch
     {
         "materials/dev/reflectivity_30.vmat" => 512,
         "materials/dev/dev_measuregeneric01.vmat" => 128,
