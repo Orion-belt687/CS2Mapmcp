@@ -13,7 +13,8 @@ internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonEl
     Guid ParentId, Guid RootId, Guid[] MemberIds, int TargetMemberCount, Guid[] TargetMemberIds, Guid? OriginalInstanceId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WedgePreview[]? Wedges,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StairPreview? Stairs,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FacePreview? Face);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FacePreview? Face,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPropPreview? SmartProp);
 
 internal static class WorldGeometry
 {
@@ -118,14 +119,14 @@ internal static class WorldGeometry
             if (wedge is not null) wedges.Add(wedge.Preview(mesh));
             return mesh;
         }
-        Element NewNode(string cls)
+        Element NewNode(string cls, Vector3? origin = null, QAngle? rotation = null)
         {
             var e = new Element(doc.Data, "", Id(), cls);
             e["nodeID"] = Node(); e["referenceID"] = Reference();
             e["children"] = new ElementArray();
             e["variableTargetKeys"] = new StringArray(); e["variableNames"] = new StringArray();
-            e["origin"] = PointFields.Vector(op.GetProperty("origin"));
-            e["angles"] = op.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle();
+            e["origin"] = origin ?? PointFields.Vector(op.GetProperty("origin"));
+            e["angles"] = rotation ?? (op.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle());
             e["scales"] = Vector3.One; e["transformLocked"] = false;
             e["force_hidden"] = false; e["editorOnly"] = false; e["customVisGroup"] = ""; e["randomSeed"] = serial;
             var pin = new Element(doc.Data, "transformPin", Id(), "DmElement");
@@ -141,6 +142,7 @@ internal static class WorldGeometry
         int targetMemberCount = 0;
         StairPreview? stairs = null;
         FacePreview? face = null;
+        SmartPropPreview? smartProp = null;
         switch (op.GetProperty("type").GetString())
         {
             case "create_world_box":
@@ -152,6 +154,11 @@ internal static class WorldGeometry
                 root = polygon.Create(doc, AllocateMesh(), serial);
                 MeshInspection.ReadMesh(doc, root, out _, allowOpen: true);
                 face = polygon.Preview;
+                break;
+            case "place_linear_smartprop":
+                var line = LinearSmartProp.Placement(op);
+                root = NewNode("CMapSmartProp", line.Start, line.Angles);
+                smartProp = LinearSmartProp.Initialize(doc, root, line.Length, Id, Reference());
                 break;
             case "create_mesh_group":
                 root = NewNode("CMapGroup");
@@ -223,6 +230,6 @@ internal static class WorldGeometry
         world.GetArray<Element>("children")!.Add(root);
         return (new(8, doc.FileHash, op, seed, world.ID, root.ID,
             root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId,
-            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face), added);
+            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp), added);
     }
 }

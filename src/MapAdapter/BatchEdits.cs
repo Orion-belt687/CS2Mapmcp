@@ -50,6 +50,11 @@ internal static class BatchEdits
                         (root, var surfaceChanges) = MeshSurfaceEdits.Apply(doc, resolved);
                         detail = Json(new { changes = surfaceChanges });
                         break;
+                    case "resize_linear_smartprop":
+                        var resized = LinearSmartProp.Resize(doc, resolved);
+                        root = resized.ObjectId;
+                        detail = Json(resized);
+                        break;
                     case "create_entity":
                     case "create_point_entity":
                         var allocation = replay ? saved : Json(PointCreation.Plan(doc, request));
@@ -63,6 +68,7 @@ internal static class BatchEdits
                     case "create_world_wedge":
                     case "create_world_face":
                     case "create_stairs":
+                    case "place_linear_smartprop":
                         var seed = replay ? saved.GetProperty("seed").GetGuid() : Guid.NewGuid();
                         var geometry = WorldGeometry.Build(doc, request, seed).Plan;
                         root = geometry.RootId;

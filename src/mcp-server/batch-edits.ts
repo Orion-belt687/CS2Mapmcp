@@ -7,10 +7,11 @@ import { createStairs, createWorldBox, createWorldFace, createWorldWedge } from 
 import { project, type Config } from './config.js';
 import { modelHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
+import { placeSmartProp, resizeSmartProp, verifiedSmartProp } from './smart-props.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
-const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, createEntity, createBox, placeModel,
+const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, placeSmartProp, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
@@ -40,6 +41,7 @@ const editMeshFaces = z.strictObject({
 }).refine(v => v.material !== undefined || v.projection !== undefined);
 const edit = z.union([
   editMeshFaces,
+  resizeSmartProp,
   updateEnvironment.safeExtend({ entityId: ref }),
   z.strictObject({ type: z.literal('transform_objects'), ...placement }),
   z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),
@@ -67,13 +69,14 @@ export const batchFields = { schemaVersion: z.literal(10), operation: batchOpera
     // Adapter replays and compares the operation-specific allocation and field evidence.
     detail: z.record(z.string(), z.unknown()) })).min(1).max(32), aliases: z.record(z.string(), guid) };
 export const batchResources = z.object({ models: z.record(z.string(), snapshot), scripts: z.record(z.string(),
-  scriptResource.extend({ scriptInputSnapshotId: snapshot })) });
+  scriptResource.extend({ scriptInputSnapshotId: snapshot })), smartProps: z.record(z.string(), snapshot).optional() });
 
 export const batchPreview = z.object({ ...batchFields, snapshotId: snapshot });
 export async function inspectBatch(config: Config, input: { projectId: string; mapId: string; profileId?: string },
   batch: z.infer<typeof batchPreview>) {
   const p = project(config, input.projectId);
   const models: Record<string,string> = {};
+  const smartProps: Record<string,string> = {};
   const scripts: z.infer<typeof batchResources>['scripts'] = {};
   const registrations = new Map<string, string[]>();
   for (const [i, step] of batch.steps.entries()) {
@@ -83,6 +86,13 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
         const model = placeModel.parse(op);
         const key = model.className + '/' + model.model;
         models[key] ??= await modelHash(config, p.projectId, model.className, model.model);
+      }
+      if (op.type === 'place_linear_smartprop' || op.type === 'resize_linear_smartprop') {
+        const name = op.type === 'place_linear_smartprop' ? op.asset : step.detail.asset;
+        if (typeof name !== 'string' || !Object.hasOwn(smartProps, name)) {
+          const { asset, hash } = await verifiedSmartProp(config, p.projectId, name);
+          smartProps[asset] = hash;
+        }
       }
       const asset = op.type === 'set_script_asset' ? op.newAsset : step.detail.scriptAsset;
       if (typeof asset !== 'string') continue;
@@ -100,5 +110,5 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
       throw new AppError(e instanceof AppError ? e.code : 'RESOURCE_CHECK_FAILED', `步骤 ${i+1} (${op.type})：${e instanceof Error ? e.message : e}`);
     }
   }
-  return { models, scripts };
+  return { models, scripts, ...(Object.keys(smartProps).length > 0 ? { smartProps } : {}) };
 }

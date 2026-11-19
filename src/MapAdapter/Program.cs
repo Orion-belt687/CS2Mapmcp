@@ -9,7 +9,7 @@ try
     if (args.Length == 1 && args[0] == "--help")
     {
         Console.WriteLine("MapAdapter sample-seed --map <native.vmap> --directory <existing .local/p9/subdirectory> (local A0 new-map export)");
-        Console.WriteLine("MapAdapter inspect|roundtrip --config config/p0.local.json\nMapAdapter self-test|capabilities\nMapAdapter summary|find|get|connections|geometry|mesh|mesh-contact --map <absolute.vmap> --query <JSON>\nMapAdapter patch-plan|patch-apply|edit-plan|edit-apply|source-commit|source-restore --map <absolute.vmap> --directory <.local/p2/operation> --query <JSON>\nMapAdapter text-commit|text-restore --map <absolute.ts/js/cfg/json> --directory <.local/p2/text/operation> --query <JSON>");
+        Console.WriteLine("MapAdapter inspect|roundtrip --config config/p0.local.json\nMapAdapter self-test|capabilities\nMapAdapter summary|find|get|connections|geometry|mesh|mesh-contact|smartprop --map <absolute.vmap> --query <JSON>\nMapAdapter patch-plan|patch-apply|edit-plan|edit-apply|source-commit|source-restore --map <absolute.vmap> --directory <.local/p2/operation> --query <JSON>\nMapAdapter text-commit|text-restore --map <absolute.ts/js/cfg/json> --directory <.local/p2/text/operation> --query <JSON>");
         return 0;
     }
 
@@ -22,10 +22,10 @@ try
     }
     else if (args is ["capabilities"])
     {
-        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections", "geometry", "mesh", "mesh-contact" }, patches = new[] { "patch-plan", "patch-apply" }, edits = new[] { "edit-plan", "edit-apply" }, sourceWrites = new[] { "source-commit", "source-restore" }, textWrites = new[] { "text-commit", "text-restore" }, textBatchWrites = new[] { "text-batch-commit", "text-batch-restore", "text-batch-recover" } };
+        result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections", "geometry", "mesh", "mesh-contact", "smartprop" }, patches = new[] { "patch-plan", "patch-apply" }, edits = new[] { "edit-plan", "edit-apply" }, sourceWrites = new[] { "source-commit", "source-restore" }, textWrites = new[] { "text-commit", "text-restore" }, textBatchWrites = new[] { "text-batch-commit", "text-batch-restore", "text-batch-recover" } };
         exitCode = 0;
     }
-    else if (args is [var query, "--map", var mapPath, "--query", var queryJson] && query is "summary" or "find" or "get" or "connections" or "geometry" or "mesh" or "mesh-contact")
+    else if (args is [var query, "--map", var mapPath, "--query", var queryJson] && query is "summary" or "find" or "get" or "connections" or "geometry" or "mesh" or "mesh-contact" or "smartprop")
     {
         result = query == "connections" ? MapConnections.Run(mapPath, queryJson) : MapQueries.Run(query, mapPath, queryJson);
         exitCode = 0;

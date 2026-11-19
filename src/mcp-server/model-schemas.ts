@@ -3,6 +3,7 @@ import path from 'node:path';
 
 export const propClass = z.enum(['prop_static', 'prop_dynamic', 'prop_physics_multiplayer']);
 export const modelPath = z.string().max(256).regex(/^models\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.vmdl$/);
+export const smartPropPath = z.string().max(256).regex(/^models\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.vsmart$/);
 const absolute = z.string().refine(path.isAbsolute);
 export const assetSource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('vpk'), directory: absolute.refine(p => /_dir\.vpk$/i.test(p)) }),

@@ -6,7 +6,7 @@ import { query } from './adapter.js';
 import { geometryCatalog } from './world-geometry.js';
 import { mapPath, project, type Config } from './config.js';
 import { hashFile, noLinks } from './patches.js';
-import { assetSource, propClass, modelPath } from './model-schemas.js';
+import { assetSource, propClass, modelPath, smartPropPath } from './model-schemas.js';
 import { AppError } from './schemas.js';
 
 const invalid = () => new AppError('MODEL_RESOURCE_INVALID', '模型未登记、无法读取或 VPK 条目无效。');
@@ -47,7 +47,7 @@ async function* packedEntries(directory: string) {
         const offset = tree.readUInt32LE(i + 8), size = tree.readUInt32LE(i + 12);
         i += 18 + preload;
         if (i > tree.length) throw invalid();
-        if (ext !== 'vmdl_c' && ext !== 'vmat_c' && ext !== 'vpost_c') continue;
+        if (ext !== 'vmdl_c' && ext !== 'vmat_c' && ext !== 'vpost_c' && ext !== 'vsmart_c') continue;
         const inline = archive === 0x7fff;
         const file = inline ? directory : directory.replace(/_dir\.vpk$/i, '_' + String(archive).padStart(3, '0') + '.vpk');
         yield { resource: folder + '/' + name + '.' + ext, file, size,
@@ -62,8 +62,9 @@ function location(source: Source) {
   return path.resolve(source.kind === 'vpk' ? source.directory : source.gameAddonRoot);
 }
 const materialPath = /^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/;
-function validName(name: string, kind: 'model' | 'material' | 'postprocessing') {
+function validName(name: string, kind: 'model' | 'material' | 'postprocessing' | 'smartprop') {
   if (kind === 'model') return modelPath.safeParse(name).success;
+  if (kind === 'smartprop') return smartPropPath.safeParse(name).success;
   if (kind === 'postprocessing') return name.length <= 256 && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.vpost$/.test(name);
   return name.length <= 256 && materialPath.test(name);
 }
@@ -80,7 +81,7 @@ async function* looseNames(root: string, relative: string): AsyncGenerator<strin
   }
 }
 
-export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: z.enum(['model','material','postprocessing']),
+export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: z.enum(['model','material','postprocessing','smartprop']),
   mapId: z.string().min(1).optional(), query: z.string().trim().min(1).max(256), offset: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).default(20) });
 export async function searchAssets(config: Config, input: z.infer<typeof searchInput>) {
   const p = project(config, input.projectId);
@@ -96,7 +97,8 @@ export async function searchAssets(config: Config, input: z.infer<typeof searchI
   const needle = input.query.toLowerCase();
   for (const source of sources.values()) {
     const root = location(source);
-    const entries = source.kind === 'vpk' ? packedEntries(root) : looseNames(root, input.kind === 'model' ? 'models' : input.kind === 'material' ? 'materials' : '');
+    const entries = source.kind === 'vpk' ? packedEntries(root)
+      : looseNames(root, input.kind === 'model' || input.kind === 'smartprop' ? 'models' : input.kind === 'material' ? 'materials' : '');
     for await (const entry of entries) {
       const compiled = typeof entry === 'string' ? entry : entry.resource;
       if (!compiled.endsWith('_c') || !compiled.toLowerCase().includes(needle)) continue;
@@ -149,6 +151,10 @@ async function resourceHash(source: Source, name: string): Promise<string | unde
 
 export async function discoveredHash(config: Config, projectId: string, name: string) {
   if (!validName(name, 'material') && !validName(name, 'model')) throw invalid();
+  return configuredResourceHash(config, projectId, name);
+}
+export async function smartPropHash(config: Config, projectId: string, name: string) {
+  if (!validName(name, 'smartprop')) throw new AppError('SMARTPROP_RESOURCE_INVALID', 'SmartProp 资源路径无效。');
   return configuredResourceHash(config, projectId, name);
 }
 export async function environmentResourceHash(config: Config, projectId: string, name: string) {
