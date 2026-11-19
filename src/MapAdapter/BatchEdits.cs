@@ -55,6 +55,10 @@ internal static class BatchEdits
                         root = resized.ObjectId;
                         detail = Json(resized);
                         break;
+                    case "place_prop_on_face":
+                    case "place_prop_row":
+                        (root, detail) = AnchoredPlacement.Apply(doc, resolved, saved);
+                        break;
                     case "create_entity":
                     case "create_point_entity":
                         var allocation = replay ? saved : Json(PointCreation.Plan(doc, request));

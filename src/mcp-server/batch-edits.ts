@@ -8,10 +8,11 @@ import { project, type Config } from './config.js';
 import { modelHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
 import { placeSmartProp, resizeSmartProp, verifiedSmartProp } from './smart-props.js';
+import { placePropOnFace, placePropRow } from './anchored-placement.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
-const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, placeSmartProp, createEntity, createBox, placeModel,
+const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, placeSmartProp, placePropOnFace, placePropRow, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
@@ -86,6 +87,11 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
         const model = placeModel.parse(op);
         const key = model.className + '/' + model.model;
         models[key] ??= await modelHash(config, p.projectId, model.className, model.model);
+      }
+      if (op.type === 'place_prop_row' || op.type === 'place_prop_on_face') {
+        const placement = (op.type === 'place_prop_row' ? placePropRow : placePropOnFace).parse(op);
+        const model = placement.model;
+        models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
       }
       if (op.type === 'place_linear_smartprop' || op.type === 'resize_linear_smartprop') {
         const name = op.type === 'place_linear_smartprop' ? op.asset : step.detail.asset;
