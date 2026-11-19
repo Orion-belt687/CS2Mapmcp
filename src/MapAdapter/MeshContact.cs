@@ -8,16 +8,17 @@ internal static class MeshContact
 {
     // Near gaps are reported, never snapped. Splitting and welding use exact float coordinates.
     private const float NearTolerance = 1f / 1024;
-    private sealed record Surface(MeshFace Face, Vector3 Origin, Vector3[] Points, Vector4 AxisU, Vector4 AxisV,
+    internal sealed record Surface(MeshFace Face, Vector3 Origin, Vector3[] Points, Vector4 AxisU, Vector4 AxisV,
         Vector2 Scale, Vector3 Normal, Vector4 Tangent, Vector4 Lighting);
-    private sealed record Solid(Element Mesh, Element Data, Vector3 Origin, Surface[] Faces, Vector3[] Points, Vector3 Min, Vector3 Max);
+    internal sealed record Solid(Element Mesh, Element Data, Vector3 Origin, Surface[] Faces, Vector3[] Points,
+        Vector3 Min, Vector3 Max, string TopologyHash);
     private readonly record struct Rect(float U0, float V0, float U1, float V1)
     {
         public double Area => ((double)U1 - U0) * ((double)V1 - V0);
     }
     private sealed record Contact(string Kind, int Axis = -1, float Plane = 0, Rect Region = default,
         Surface? FaceA = null, Surface? FaceB = null, Rect RectA = default, Rect RectB = default);
-    private sealed record Patch(Surface Surface, Vector3[] Points);
+    internal sealed record Patch(Surface Surface, Vector3[] Points);
 
     internal static Guid[] Selection(JsonElement input)
     {
@@ -86,24 +87,33 @@ internal static class MeshContact
         var points = patches.SelectMany(patch => patch.Points).Distinct().ToArray();
         patches = patches.Select(patch => patch with { Points = Subdivide(patch.Points, points) }).ToList();
         if (sideMaterial is not null)
-        {
             foreach (int direction in new[] { -1, 1 }) MergeStairSide(patches, direction, solids.Length, sideMaterial);
-            points = patches.SelectMany(patch => patch.Points).Distinct().ToArray();
-        }
-        var rings = patches.Select(patch => patch.Points).ToArray();
-        var positionIds = points.Select((point, index) => (point, index)).ToDictionary(item => item.point, item => item.index);
-        var local = points.Select(p => p - a.Origin).ToArray();
-        if (local.Where((p, i) => p + a.Origin != points[i]).Any())
-            throw Unsupported("写回第一网格的局部坐标会移动外表面。");
-        var volume = Volume(rings, a.Origin);
+        var volume = Volume(patches.Select(patch => patch.Points), a.Origin);
         var expected = solids.Sum(solid => Volume(solid.Faces.Select(f => f.Points), a.Origin));
         if (expected <= 0 || Math.Abs(volume - expected) > expected * 1e-7)
             throw new QueryException("JOIN_TOPOLOGY_INVALID", "拼接前后的实体体积不一致。");
 
+        var shell = WritePatches(doc, a, patches, orderedPoints: sideMaterial is null ? points : null);
+        return (shell.vertexCount, shell.faceCount, volume, shell.bounds);
+    }
+
+    internal static (int vertexCount, int faceCount, SpatialQuery.Box bounds) WritePatches(
+        MapDocument doc, Solid a, IReadOnlyList<Patch> patches, bool preserveMaterialSlots = false, Vector3[]? orderedPoints = null)
+    {
+        var rings = patches.Select(patch => patch.Points).ToArray();
+        var points = orderedPoints ?? rings.SelectMany(ring => ring).Distinct().ToArray();
+        var positionIds = points.Select((point, index) => (point, index)).ToDictionary(item => item.point, item => item.index);
+        var local = points.Select(p => p - a.Origin).ToArray();
+        if (local.Where((p, i) => p + a.Origin != points[i]).Any())
+            throw Unsupported("写回网格的局部坐标会移动外表面。");
+        var materialTable = a.Data.GetArray<string>("materials")!;
         var materials = patches.Select(patch => patch.Surface.Face.Material).Distinct(StringComparer.Ordinal).ToArray();
+        var sourceIndices = BoxGeometry.Stream<int>(a.Data, "faceData", "materialindex:0");
+        var materialIndices = patches.Select(patch => preserveMaterialSlots
+            ? sourceIndices[patch.Surface.Face.DataIndex] : Array.IndexOf(materials, patch.Surface.Face.Material)).ToArray();
         var corners = rings.SelectMany((ring, face) => ring.Select(point => (Surface: patches[face].Surface, Point: point))).ToArray();
         ClosedMeshTopology.Write(a.Data, local, rings.Select(ring => ring.Select(p => positionIds[p]).ToArray()).ToArray());
-        ClosedMeshTopology.Replace(a.Data.GetArray<string>("materials")!, materials);
+        if (!preserveMaterialSlots) ClosedMeshTopology.Replace(materialTable, materials);
         void Stream<T>(string domain, string name, IEnumerable<T> values) => ClosedMeshTopology.Stream(a.Data, domain, name, values);
         Stream("faceVertexData", "texcoord:0", corners.Select(c => Uv(c.Surface, c.Point)));
         Stream("faceVertexData", "normal:0", corners.Select(c => c.Surface.Normal));
@@ -112,12 +122,12 @@ internal static class MeshContact
         Stream("faceData", "textureScale:0", patches.Select(p => p.Surface.Scale));
         Stream("faceData", "textureAxisU:0", patches.Select(p => Rebase(p.Surface.AxisU, a.Origin - p.Surface.Origin)));
         Stream("faceData", "textureAxisV:0", patches.Select(p => Rebase(p.Surface.AxisV, a.Origin - p.Surface.Origin)));
-        Stream("faceData", "materialindex:0", patches.Select(p => Array.IndexOf(materials, p.Surface.Face.Material)));
+        Stream("faceData", "materialindex:0", materialIndices);
         foreach (var name in new[] { "flags:0", "lightmapScaleBias:0" })
             Stream("faceData", name, Enumerable.Repeat(0, patches.Count));
 
         MeshInspection.ReadMesh(doc, a.Mesh, out _);
-        return (points.Length, patches.Count, volume, new(points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max)));
+        return (points.Length, patches.Count, new(points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max)));
     }
 
     private static void MergeStairSide(List<Patch> patches, int direction, int stepCount, string material)
@@ -234,12 +244,12 @@ internal static class MeshContact
         return new(ra == rb ? "full_face" : "partial_face", axis, plane, region, faceA, faceB, ra, rb);
     }
 
-    private static Solid ReadSolid(MapDocument doc, Element mesh, Element template)
+    internal static Solid ReadSolid(MapDocument doc, Element mesh, Element template)
     {
         if (mesh.ClassName != "CMapMesh" || mesh["origin"] is not Vector3 origin || !Finite(origin))
             throw Unsupported("需要未旋转、未缩放的独立盒体或楔体。");
         ValidateTemplate(mesh, template, new HashSet<Guid>());
-        MeshInspection.ReadMesh(doc, mesh, out var decoded);
+        MeshInspection.ReadMesh(doc, mesh, out var decoded, out var topologyHash);
         var data = (Element)mesh["meshData"]!;
         var positions = BoxGeometry.Stream<Vector3>(data, "vertexData", "position:0");
         if (!(positions.Count == 8 && decoded.Count == 6 && decoded.All(f => f.Vertices.Length == 4) ||
@@ -255,7 +265,7 @@ internal static class MeshContact
         if (points.Where((p, i) => !Finite(p) || p - origin != positions[i]).Any())
             throw Unsupported("源网格转换到地图坐标时出现精度损失。");
         var faces = decoded.Select(face => MakeSurface(data, origin, face)).ToArray();
-        return new(mesh, data, origin, faces, points, points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max));
+        return new(mesh, data, origin, faces, points, points.Aggregate(Vector3.Min), points.Aggregate(Vector3.Max), topologyHash);
     }
 
     private static Surface MakeSurface(Element data, Vector3 origin, MeshFace face)
@@ -385,7 +395,7 @@ internal static class MeshContact
         return touches ? "unsupported_contact" : "volume_overlap";
     }
 
-    private static Vector2 Uv(Surface surface, Vector3 point, bool keepOriginal = true)
+    internal static Vector2 Uv(Surface surface, Vector3 point, bool keepOriginal = true)
     {
         int index = Array.IndexOf(surface.Points, point);
         if (keepOriginal && index >= 0) return surface.Face.Uv[index];

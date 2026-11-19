@@ -118,6 +118,12 @@ internal static class LayoutEdits
             return (roots[0].ID, JsonSerializer.SerializeToElement(joinDetail, JsonFiles.Options));
         }
 
+        if (type == "sculpt_ground")
+        {
+            var terrain = TerrainGeometry.Sculpt(doc, roots.Single(), op);
+            return (roots[0].ID, JsonSerializer.SerializeToElement(terrain, JsonFiles.Options));
+        }
+
         var named = members.Values.Where(e=>e.ClassName == "EditGameClassProps" && Field(e,"targetname") is string {Length:>0}).ToArray();
         var names = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         var allNames = MapQueries.Entities(doc).Select(MapQueries.Properties).OfType<Element>()

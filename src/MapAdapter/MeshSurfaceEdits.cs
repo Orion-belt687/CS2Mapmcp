@@ -162,17 +162,9 @@ internal static class MeshSurfaceEdits
             var normal = Normal(target, face);
             if (world.Any(p => Math.Abs(Dot(p - world[0], normal)) > 0.01)) throw Unsupported("选面不是平面。");
             var projection = shared ?? Fit(world, face.Uv);
-            var scale = new Vector2((float)(projection.TileU / pixels), (float)(projection.TileV / pixels));
-            var axisU = Axis(projection.U, projection.Anchor, projection.TileU, projection.Offset.X, pixels);
-            var axisV = Axis(projection.V, projection.Anchor, projection.TileV, projection.Offset.Y, pixels);
+            var (axisU, axisV, scale) = Encode(projection, pixels);
             var newUv = shared is null ? face.Uv : world.Select(projection.At).ToArray();
-            for (var i = 0; i < world.Length; i++)
-            {
-                var stored = new Vector2((float)Evaluate(world[i], axisU, scale.X, pixels),
-                    (float)Evaluate(world[i], axisV, scale.Y, pixels));
-                if (!float.IsFinite(stored.X) || !float.IsFinite(stored.Y) || Vector2.Distance(stored, newUv[i]) > Tolerance)
-                    throw Unsupported("现有或目标 UV 无法用 Hammer 投影参数准确表示。");
-            }
+            ValidateEncodedUv(world, newUv, axisU, axisV, scale, pixels);
             if (shared is not null)
             {
                 if (face.Corners.Any(c => cornerCounts[c] != 1 || c >= uv!.Count || c >= tangents!.Count))
@@ -199,6 +191,28 @@ internal static class MeshSurfaceEdits
             changes.Add(new { meshId = target.Mesh.ID, faceId = face.Id, oldMaterial = face.Material,
                 material = nextMaterial, axisU = Values(axisU), axisV = Values(axisV), textureScale = new[] { scale.X, scale.Y },
                 firstUv = new[] { newUv[0].X, newUv[0].Y } });
+        }
+    }
+
+    internal static (Vector4 AxisU, Vector4 AxisV, Vector2 Scale) EncodePreservedUv(Vector3[] points, Vector2[] uv, int pixels)
+    {
+        var (u, v, scale) = Encode(Fit(points, uv), pixels);
+        ValidateEncodedUv(points, uv, u, v, scale, pixels);
+        return (u, v, scale);
+    }
+
+    private static (Vector4 AxisU, Vector4 AxisV, Vector2 Scale) Encode(Projection projection, int pixels) => (
+        Axis(projection.U, projection.Anchor, projection.TileU, projection.Offset.X, pixels),
+        Axis(projection.V, projection.Anchor, projection.TileV, projection.Offset.Y, pixels),
+        new((float)(projection.TileU / pixels), (float)(projection.TileV / pixels)));
+
+    private static void ValidateEncodedUv(Vector3[] points, Vector2[] uv, Vector4 u, Vector4 v, Vector2 scale, int pixels)
+    {
+        for (var i = 0; i < points.Length; i++)
+        {
+            var stored = new Vector2((float)Evaluate(points[i], u, scale.X, pixels), (float)Evaluate(points[i], v, scale.Y, pixels));
+            if (!float.IsFinite(stored.X) || !float.IsFinite(stored.Y) || Vector2.Distance(stored, uv[i]) > Tolerance)
+                throw Unsupported("现有或目标 UV 无法用 Hammer 投影参数准确表示。");
         }
     }
 

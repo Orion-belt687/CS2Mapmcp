@@ -42,7 +42,8 @@ internal static class BatchEdits
                 JsonElement detail;
                 switch (type)
                 {
-                    case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity": case "edit_world_box": case "join_static_meshes":
+                    case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity":
+                    case "edit_world_box": case "join_static_meshes": case "sculpt_ground":
                         (root, detail) = LayoutEdits.Apply(doc, resolved, saved);
                         break;
                     case "edit_mesh_faces":
