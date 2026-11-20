@@ -28,7 +28,7 @@ internal static class BatchEdits
             var type = (string?)body["type"];
             try
             {
-                foreach (var field in new[] { "entityId", "parentButtonId", "sourceEntityId", "targetEntityId" })
+                foreach (var field in new[] { "entityId", "parentButtonId", "parentMoverId", "sourceEntityId", "targetEntityId" })
                 {
                     if ((string?)body[field] is not string reference || !reference.StartsWith('@')) continue;
                     if (!aliases.TryGetValue(reference[1..], out var id))

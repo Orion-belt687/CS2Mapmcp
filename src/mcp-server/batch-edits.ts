@@ -86,7 +86,7 @@ const edit = z.union([
     size: patchVector.optional(), material: z.string().max(256).optional() }).refine(v => v.size || v.material),
   z.strictObject({ ...update, className: z.literal('func_button'), ...buttonFields }),
   z.strictObject({ ...update, className: z.literal('prop_dynamic'), origin: patchVector.optional(), angles: patchVector.optional(),
-    solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: ref.optional() }),
+    solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: ref.optional(), parentMoverId: ref.optional() }),
   ...soundEntityUpdates(ref),
   assetOperation.extend({ entityId: ref, oldAsset: z.literal('') }),
   z.strictObject({ type: z.literal('add_connection'), sourceEntityId: ref, targetEntityId: ref,

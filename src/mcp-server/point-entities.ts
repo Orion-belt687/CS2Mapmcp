@@ -23,7 +23,8 @@ export const placeModel = z.discriminatedUnion('className', [
   z.strictObject({ ...create, className: z.literal('prop_dynamic'), model: modelPath }),
   z.strictObject({ ...create, className: z.literal('prop_physics_multiplayer'), model: modelPath,
     allowSharedName: z.literal(true).optional() }).refine(v => !v.allowSharedName || !!v.targetName, '同名组需要 targetName')]);
-const dynamicUpdate = { solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: guid.optional() };
+const dynamicUpdate = { solid: z.union([z.literal(0), z.literal(6)]).optional(),
+  parentButtonId: guid.optional(), parentMoverId: guid.optional() };
 const soundUpdates = soundEntityUpdates(guid);
 export const updateEntity = z.union([updateEnvironment, z.discriminatedUnion('className', [
   z.strictObject({ ...update, className: z.literal('prop_dynamic'), ...dynamicUpdate }),

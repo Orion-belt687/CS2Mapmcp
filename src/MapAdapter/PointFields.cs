@@ -154,17 +154,23 @@ internal static class PointFields
         var fields = Properties(op, cls, false);
         EnvironmentFields.Validate(doc, op, cls, MapQueries.Properties(entity));
         SoundEntityFields.ValidateReferences(doc, op, cls, view.TargetName);
-        if (op.TryGetProperty("parentButtonId", out var parentId))
+        var hasButton = op.TryGetProperty("parentButtonId", out var parentButton);
+        var hasMover = op.TryGetProperty("parentMoverId", out var parentMover);
+        if (hasButton && hasMover) throw Invalid("parentMoverId");
+        if (hasButton || hasMover)
         {
+            var parentField = hasButton ? "parentButtonId" : "parentMoverId";
+            var parentClass = hasButton ? "func_button" : "func_movelinear";
+            var parentId = (hasButton ? parentButton : parentMover).GetGuid();
             var entities = MapQueries.Entities(doc);
-            var parent = entities.SingleOrDefault(e => e.ID == parentId.GetGuid()) ?? throw Invalid("parentButtonId");
+            var parent = entities.SingleOrDefault(e => e.ID == parentId) ?? throw Invalid(parentField);
             var pv = MapQueries.View(doc, parent);
             var parentProps = MapQueries.Properties(parent)!;
-            if (cls != "prop_dynamic" || pv.ClassName != "func_button" || pv.ParentIds.Length != 1 || pv.ParentIds[0] != PointCreation.World(doc).ID
+            if (cls != "prop_dynamic" || pv.ClassName != parentClass || pv.ParentIds.Length != 1 || pv.ParentIds[0] != PointCreation.World(doc).ID
                 || pv.TargetName is null || !System.Text.RegularExpressions.Regex.IsMatch(pv.TargetName, @"\A[A-Za-z0-9_-]+\z")
                 || parentProps.TryGetValue("parentname", out var ancestor) && !Equals(ancestor, "")
                 || entities.Count(e => MapQueries.Properties(e) is { } ep && ep.TryGetValue("targetname", out var name)
-                    && string.Equals(name as string, pv.TargetName, StringComparison.OrdinalIgnoreCase)) != 1) throw Invalid("parentButtonId");
+                    && string.Equals(name as string, pv.TargetName, StringComparison.OrdinalIgnoreCase)) != 1) throw Invalid(parentField);
             fields["parentname"] = pv.TargetName;
             fields["useLocalOffset"] = "0";
         }
