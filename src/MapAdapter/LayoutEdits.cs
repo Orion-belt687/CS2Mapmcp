@@ -53,16 +53,18 @@ internal static class LayoutEdits
                     throw Block($"名称数组 {e.ID}.{attr.Key} 含选集名称，无法安全同步。");
                 if (attr.Value is not string s || s.Length == 0) continue;
                 bool parent = e.ClassName == "EditGameClassProps" && attr.Key == "parentname";
+                bool sound = e.ClassName == "EditGameClassProps" &&
+                    SoundEntityFields.IsEntityReference(Field(e, "classname") as string, attr.Key);
                 bool connection = e.ClassName == "DmeConnectionData" && attr.Key == "targetName";
                 if (attr.Key == "targetname" && e.ClassName == "EditGameClassProps") continue;
                 bool internalRef = members.ContainsKey(e.ID);
                 if (parent && s.Contains(',') && names.ContainsKey(s.Split(',')[0]))
                     throw Block($"带附件的父级 {e.ID}.{attr.Key}={s} 需要显式处理。");
-                if ((parent || connection) && s.IndexOfAny(['*','?']) >= 0 &&
+                if ((parent || connection || sound) && s.IndexOfAny(['*','?']) >= 0 &&
                     names.Keys.Any(n => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(s,n,true)))
                     throw Block($"名称模式 {e.ID}.{attr.Key}={s} 可能匹配选集。");
-                if (!names.ContainsKey(s) && !(internalRef && (parent || connection))) continue;
-                if ((!connection && !parent) || connection && !Equals(Field(e,"targetType"),7))
+                if (!names.ContainsKey(s) && !(internalRef && (parent || connection || sound))) continue;
+                if ((!connection && !parent && !sound) || connection && !Equals(Field(e,"targetType"),7))
                     throw Block($"无法同步引用 {e.ID}.{attr.Key}={s}");
                 if (!internalRef && type == "delete_objects") throw Block($"外部入边 {e.ID}.{attr.Key} → {s}；请将依赖一起处理。");
                 links.Add(new(e,attr.Key,s));
@@ -199,11 +201,11 @@ internal static class LayoutEdits
                 actions.Add(new { sourceId=e.ID, objectId=target.ID, before=Vector(origin), after=Vector(position),
                     beforeAngles=Angles(angle), afterAngles=Angles(orientation) });
                 if (rotation != Quaternion.Identity && Field(target,"entity_properties") is Element props &&
-                    Equals(Field(props,"classname"),"func_button") && Field(props,"movedir") is string direction)
+                    Field(props,"classname") is "func_button" or "func_movelinear" && Field(props,"movedir") is string direction)
                 {
                     var components = direction.Split(' ',StringSplitOptions.RemoveEmptyEntries);
                     if (components.Length != 3 || !components.All(n=>float.TryParse(n,CultureInfo.InvariantCulture,out var v) && float.IsFinite(v)))
-                        throw Block($"按钮 {e.ID} 的 movedir 无法解析。");
+                        throw Block($"实体 {e.ID} 的 movedir 无法解析。");
                     var numbers = components.Select(n=>float.Parse(n,CultureInfo.InvariantCulture)).ToArray();
                     var oldDirection = new QAngle { Pitch=numbers[0], Yaw=numbers[1], Roll=numbers[2] };
                     var next = WorldGeometry.Angles(Quaternion.Normalize(rotation * WorldGeometry.Rotation(oldDirection)));

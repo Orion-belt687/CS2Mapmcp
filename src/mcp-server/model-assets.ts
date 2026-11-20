@@ -47,7 +47,7 @@ async function* packedEntries(directory: string) {
         const offset = tree.readUInt32LE(i + 8), size = tree.readUInt32LE(i + 12);
         i += 18 + preload;
         if (i > tree.length) throw invalid();
-        if (ext !== 'vmdl_c' && ext !== 'vmat_c' && ext !== 'vpost_c' && ext !== 'vsmart_c') continue;
+        if (!packedExtensions.has(ext)) continue;
         const inline = archive === 0x7fff;
         const file = inline ? directory : directory.replace(/_dir\.vpk$/i, '_' + String(archive).padStart(3, '0') + '.vpk');
         yield { resource: folder + '/' + name + '.' + ext, file, size,
@@ -58,14 +58,20 @@ async function* packedEntries(directory: string) {
 }
 
 type Source = z.infer<typeof assetSource>;
+const packedExtensions = new Set(['vmdl_c', 'vmat_c', 'vpost_c', 'vsmart_c', 'vsnd_c', 'vsndevts_c']);
+const assetKind = z.enum(['model', 'material', 'postprocessing', 'smartprop', 'sound', 'soundevent_bank']);
+type AssetKind = z.infer<typeof assetKind>;
 function location(source: Source) {
   return path.resolve(source.kind === 'vpk' ? source.directory : source.gameAddonRoot);
 }
 const materialPath = /^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/;
-function validName(name: string, kind: 'model' | 'material' | 'postprocessing' | 'smartprop') {
+function validName(name: string, kind: AssetKind) {
   if (kind === 'model') return modelPath.safeParse(name).success;
   if (kind === 'smartprop') return smartPropPath.safeParse(name).success;
   if (kind === 'postprocessing') return name.length <= 256 && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.vpost$/.test(name);
+  if (kind === 'sound' || kind === 'soundevent_bank') return name.length <= 256 &&
+    /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(vsnd|vsndevts)$/.test(name) &&
+    name.endsWith(kind === 'sound' ? '.vsnd' : '.vsndevts');
   return name.length <= 256 && materialPath.test(name);
 }
 async function* looseNames(root: string, relative: string): AsyncGenerator<string> {
@@ -81,7 +87,7 @@ async function* looseNames(root: string, relative: string): AsyncGenerator<strin
   }
 }
 
-export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: z.enum(['model','material','postprocessing','smartprop']),
+export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: assetKind,
   mapId: z.string().min(1).optional(), query: z.string().trim().min(1).max(256), offset: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).default(20) });
 export async function searchAssets(config: Config, input: z.infer<typeof searchInput>) {
   const p = project(config, input.projectId);
@@ -147,6 +153,39 @@ async function resourceHash(source: Source, name: string): Promise<string | unde
     if (entry.size) hash.update(await bytes(entry.file, entry.offset, entry.size));
     return hash.digest('hex').toUpperCase();
   }
+}
+
+export async function readSoundEventBank(config: Config, projectId: string, name: string) {
+  if (!validName(name, 'soundevent_bank')) throw new AppError('INVALID_ARGUMENT', '需要规范的 .vsndevts 资源路径。');
+  const compiled = name + '_c';
+  const maxLength = 4 * 1024 * 1024;
+  let result: { source: Source; bytes: Buffer } | undefined;
+  for (const source of project(config, projectId).assetSources ?? []) {
+    let content: Buffer | undefined;
+    if (source.kind === 'vpk') {
+      for await (const entry of packedEntries(source.directory)) {
+        if (entry.resource !== compiled) continue;
+        if (entry.size + entry.preload.length > maxLength) throw new AppError('RESOURCE_INPUT_LIMIT', '声音事件库超过 4 MiB。');
+        content = entry.size ? Buffer.concat([entry.preload, await bytes(entry.file, entry.offset, entry.size)]) : entry.preload;
+        break;
+      }
+    } else {
+      const file = path.join(source.gameAddonRoot, compiled);
+      await noLinks(file);
+      try {
+        const info = await stat(file);
+        if (!info.isFile() || info.size > maxLength) throw new AppError('RESOURCE_INPUT_LIMIT', '声音事件库必须是 4 MiB 内的文件。');
+        content = await bytes(file, 0, info.size);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    if (!content) continue;
+    if (result) throw new AppError('ASSET_AMBIGUOUS', '多个资源来源含有同名声音事件库：' + name);
+    result = { source, bytes: content };
+  }
+  if (!result) throw new AppError('ASSET_NOT_FOUND', '配置的资源来源中没有声音事件库：' + name);
+  return result;
 }
 
 export async function discoveredHash(config: Config, projectId: string, name: string) {

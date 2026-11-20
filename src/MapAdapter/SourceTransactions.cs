@@ -63,7 +63,7 @@ internal static class SourceTransactions
         Require(string.Equals(directory, expectedDirectory, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "操作目录与计划编号不一致。");
         var extension = Path.GetExtension(source);
         Require(!text || !File.Exists(Path.Combine(directory, "batch-membership.json")), "TEXT_BATCH_MEMBER", "批次成员不能使用单文件写入接口。");
-        Require(text ? new[] { ".ts", ".js", ".cfg", ".json" }.Contains(extension, StringComparer.OrdinalIgnoreCase)
+        Require(text ? new[] { ".ts", ".js", ".cfg", ".json", ".vsndevts" }.Contains(extension, StringComparer.OrdinalIgnoreCase)
             : extension.Equals(".vmap", StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "文件扩展名不受当前操作支持。");
         Require(!source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "源图不能是该操作目录内的产物。");
         NoLinks(source);

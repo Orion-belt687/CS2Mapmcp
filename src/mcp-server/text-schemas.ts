@@ -4,7 +4,7 @@ import { id, snapshot, guid } from './schemas.js';
 
 export const textFileConfig = z.object({ fileId: id, path: z.string().min(1).max(1024).refine(s =>
   !path.isAbsolute(s) && !/[\x00-\x1f:]/.test(s) && !s.replaceAll('\\', '/').split('/').some(p => ['..', '.git', '.local', 'node_modules'].includes(p.toLowerCase())) &&
-  /\.(?:ts|js|cfg|json)$/i.test(s), '仅支持登记工程内 TS/JS/cfg/json 文件，不能登记控制目录或越界路径') }).strict();
+  /\.(?:ts|js|cfg|json|vsndevts)$/i.test(s), '仅支持登记工程内 TS/JS/cfg/json/vsndevts 文件，不能登记控制目录或越界路径') }).strict();
 export const textIdentity = z.object({ projectId: id, fileId: id }).strict();
 export const textReadInput = textIdentity.extend({ expectedSnapshotId: snapshot.optional(), offset: z.number().int().min(0).default(0),
   limit: z.number().int().min(1).max(16000).default(8000) });

@@ -15,8 +15,8 @@ internal static class BoxGeometry
         using var stream = typeof(BoxGeometry).Assembly.GetManifestResourceStream("MapAdapter.BoxMesh.kv2")!;
         return DM.Load(stream, Datamodel.Codecs.DeferredMode.Disabled);
     }
-    internal static bool Supports(string? cls) => cls is "func_button" or "trigger_multiple" or "trigger_hurt"
-        or "func_brush" or "func_buyzone" or "func_bomb_target" or "post_processing_volume";
+    internal static bool Supports(string? cls) => cls is "func_button" or "trigger_multiple" or "trigger_hurt" or "trigger_soundscape"
+        or "func_brush" or "func_movelinear" or "func_buyzone" or "func_bomb_target" or "post_processing_volume";
 
     internal static Vector3 Size(JsonElement op)
     {
@@ -32,10 +32,13 @@ internal static class BoxGeometry
     internal static Element Create(MapDocument doc, PointPlan plan)
     {
         var op = plan.Operation;
-        var material = op.GetProperty("className").GetString() is "func_button" or "func_brush"
-            ? "materials/dev/reflectivity_30.vmat" : "materials/tools/toolstrigger.vmat";
-        if (op.GetProperty("className").GetString() == "post_processing_volume")
-            material = "materials/tools_postprocess_volume.vmat";
+        var material = op.GetProperty("className").GetString() switch
+        {
+            "func_button" or "func_brush" => "materials/dev/reflectivity_30.vmat",
+            "func_movelinear" => "materials/tools/toolsinvisible.vmat",
+            "post_processing_volume" => "materials/tools_postprocess_volume.vmat",
+            _ => "materials/tools/toolstrigger.vmat"
+        };
         if (op.TryGetProperty("material", out var requested))
         {
             if (op.GetProperty("className").GetString() != "func_button" ||

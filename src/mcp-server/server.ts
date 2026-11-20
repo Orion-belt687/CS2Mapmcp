@@ -18,6 +18,7 @@ import { planEdit, applyEdit, editInput } from './connection-edits.js';
 import { catalogInput, entityCatalog } from './point-entities.js';
 import { planCreation, createMap, creationInput, publishInput } from './map-creation.js';
 import { searchAssets, searchInput } from './model-assets.js';
+import { listSoundEvents, soundEventListInput } from './sound-assets.js';
 import { geometryCatalog } from './world-geometry.js';
 import { meshPair } from './batch-edits.js';
 import { smartPropSelection } from './smart-props.js';
@@ -70,7 +71,8 @@ register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存
   input => planPatch(config, input), false, false);
 register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
-register('asset_search', '按路径片段分页搜索工程 VPK 或 addon 的模型、材质、SmartProp、后处理资源及编译来源。', searchInput, input => searchAssets(config, input));
+register('asset_search', '按路径片段搜索模型、材质、SmartProp、后处理及声音资源。kind=sound 搜录音，kind=soundevent_bank 搜事件库，库内可播放名称用 sound_list_events。', searchInput, input => searchAssets(config, input));
+register('sound_list_events', '从已登记资源来源中的一个 .vsndevts 事件库读取可用于地图的事件名，支持按名字过滤和分页。', soundEventListInput, input => listSoundEvents(config, input));
 register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
 register('map_geometry_catalog', '读取材质和可实例化组。传 spatial={} 分页查询网格、组和实例，可按 kind、世界区域或距离筛选。', spatialGeometry,
   async input => query<object>('geometry', await mapPath(config, input.projectId, input.mapId), input, input.spatial ? spatialPage : geometryCatalog));

@@ -9,7 +9,7 @@ for (const flag of ['--game-root', '--source', '--entry', '--output']) if (args.
 if (!args.includes('--allow-sdk-stage')) throw new Error('SDK staging must be explicitly enabled in a reviewed fixed task.');
 const game = path.resolve(value('--game-root')), source = path.resolve(value('--source')), output = path.resolve(value('--output'));
 const entry = value('--entry').replaceAll('\\', '/');
-if (path.isAbsolute(entry) || entry.split('/').includes('..') || !/\.(js|vjs|vpulse|vmat|vmap)$/i.test(entry)) throw new Error('Invalid fixed entry');
+if (path.isAbsolute(entry) || entry.split('/').includes('..') || !/\.(js|vjs|vpulse|vmat|vmap|vsndevts|wav)$/i.test(entry)) throw new Error('Invalid fixed entry');
 const under = (root, file) => { const r = path.relative(root, file); return r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r); };
 async function noLinks(file) {
   for (let current = path.resolve(file);;) {

@@ -19,6 +19,7 @@ const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.objec
   rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
   mapTemplates: z.array(z.strictObject({ templateId: id, mapId: id, snapshotId: z.string().regex(/^[A-F0-9]{64}$/), description: z.string().min(1) })).max(32).optional(),
   assetSources: z.array(assetSource).max(16).optional(),
+  soundToolsGameRoot: absolute.optional(),
   modelAssets: z.array(modelRegistration).max(256).optional(),
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
   deploymentTargets: z.array(z.strictObject({ mapId: id, gameAddonRoot: absolute, mapTaskId: id,
@@ -35,6 +36,7 @@ function expandConfigPaths(raw: any) {
   });
   for (const p of Array.isArray(raw?.projects) ? raw.projects : []) {
     if (typeof p.rootPath === 'string') p.rootPath = expand(p.rootPath);
+    if (typeof p.soundToolsGameRoot === 'string') p.soundToolsGameRoot = expand(p.soundToolsGameRoot);
     for (const source of [...(p.assetSources ?? []), ...(p.modelAssets ?? []).map((m: { source: unknown }) => m.source)]) {
       if (typeof source?.directory === 'string') source.directory = expand(source.directory);
       if (typeof source?.contentAddonRoot === 'string') source.contentAddonRoot = expand(source.contentAddonRoot);

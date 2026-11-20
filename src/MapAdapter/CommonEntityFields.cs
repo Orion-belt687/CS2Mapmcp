@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Cs2MapAdapter;
 
@@ -15,11 +14,6 @@ internal static class CommonEntityFields
                 throw new QueryException("INVALID_ARGUMENT", $"无效的 {field}。");
             return s;
         }
-        string EventName(string field)
-        {
-            var value = Text(field, 160);
-            return Regex.IsMatch(value, @"\A[A-Za-z0-9_.-]+\z") ? value : throw new QueryException("INVALID_ARGUMENT", "事件名无效。");
-        }
         string Number(string key, float fallback, float min, float max)
         {
             float v = op.TryGetProperty(key, out var raw) ? raw.GetSingle() : fallback;
@@ -33,15 +27,30 @@ internal static class CommonEntityFields
             case "info_player_start": return new() { ["enabled"] = "1" };
             case "logic_auto": return new() { ["spawnflags"] = "1" };
             case "env_hudhint": return new() { ["message"] = Text("message", 512) };
-            case "point_soundevent": return new() { ["soundName"] = EventName("soundName"),
-                ["startOnSpawn"] = op.TryGetProperty("startOnSpawn", out var play) && play.GetBoolean() ? "1" : "0" };
-            case "env_soundscape": return new() { ["soundscape"] = EventName("soundscape"), ["radius"] = Number("radius", 128, float.Epsilon, 32768) };
             case "light_omni2":
                 var color = op.TryGetProperty("color", out var rgb) ? rgb.EnumerateArray().Select(c => c.GetByte()).ToArray() : new byte[] {255,255,255};
                 if (color.Length != 3) throw new QueryException("INVALID_ARGUMENT", "需要三个颜色分量。");
                 return new() { ["brightness_units"] = "1", ["brightness_lumens"] = Number("lumens", 1000, 0, 4000),
                     ["range"] = Number("range", 256, 2, 32768), ["color"] = string.Join(" ", color), ["directlight"] = "2", ["enabled"] = "1" };
             case "func_button": return new() { ["spawnflags"] = "1024", ["wait"] = "1" };
+            case "func_movelinear":
+                Text("targetName", 128);
+                var direction = PointFields.Vector(op.GetProperty("movedir"));
+                var speed = op.GetProperty("speed").GetInt32();
+                if (speed is < 1 or > 32768)
+                    throw new QueryException("INVALID_ARGUMENT", "字段 speed 超出范围。");
+                var nonSolid = op.TryGetProperty("nonSolid", out var passable) && passable.GetBoolean();
+                var mover = new Dictionary<string, string> {
+                    ["movedir"] = FormattableString.Invariant($"{direction.X:R} {direction.Y:R} {direction.Z:R}"),
+                    ["speed"] = speed.ToString(CultureInfo.InvariantCulture),
+                    ["movedistance"] = Number("moveDistance", 100, 0.125f, 32768),
+                    ["startposition"] = Number("startPosition", 0, 0, 1),
+                    ["authoredposition"] = "0",
+                    ["spawnflags"] = nonSolid ? "8" : "0",
+                    ["MoveWithoutPushingBlockers"] = nonSolid ? "1" : "0"
+                };
+                foreach (var (key, value) in SoundEntityFields.MoveProperties(op)) mover[key] = value;
+                return mover;
             case "func_brush": return new() { ["StartDisabled"] = "0", ["Solidity"] = "0", ["renderamt"] = "255" };
             case "trigger_multiple": return new() { ["spawnflags"] = "1", ["wait"] = "1", ["StartDisabled"] = "0" };
             case "trigger_hurt": return new() { ["spawnflags"] = "1", ["damage"] = Number("damage", 10, 0, 10000), ["StartDisabled"] = "0" };

@@ -69,7 +69,7 @@ internal static class TextBatchTransactions
             for (var i = 0; i < manifest.Members.Length; i++)
             {
                 var m = manifest.Members[i]; var source = Path.GetFullPath(m.SourcePath); Links(source);
-                Need(new[] { ".ts", ".js", ".cfg", ".json" }.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "批次扩展名不支持。");
+                Need(new[] { ".ts", ".js", ".cfg", ".json", ".vsndevts" }.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "批次扩展名不支持。");
                 var planDirectory = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), ".local/p2/text", m.PlanId));
                 Need(Guid.TryParse(m.PlanId, out _) && !source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "BATCH_INVALID", "批次成员身份无效。");
                 Links(planDirectory);

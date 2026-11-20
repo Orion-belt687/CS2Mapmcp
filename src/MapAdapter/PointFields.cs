@@ -57,6 +57,7 @@ internal static class PointFields
     internal static Dictionary<string, string> Properties(JsonElement op, string cls, bool creating)
     {
         if (EnvironmentFields.Requested(op, cls)) return EnvironmentFields.Properties(op, cls, creating);
+        if (SoundEntityFields.Properties(op, cls, creating) is { } sound) return sound;
         if (cls == "func_button")
         {
             var button = creating ? CommonEntityFields.Create(op, cls)! : new Dictionary<string,string>();
@@ -152,6 +153,7 @@ internal static class PointFields
             throw new QueryException("HIERARCHY_NOT_SUPPORTED", "仅支持实际 world 的直接子实体。");
         var fields = Properties(op, cls, false);
         EnvironmentFields.Validate(doc, op, cls, MapQueries.Properties(entity));
+        SoundEntityFields.ValidateReferences(doc, op, cls, view.TargetName);
         if (op.TryGetProperty("parentButtonId", out var parentId))
         {
             var entities = MapQueries.Entities(doc);

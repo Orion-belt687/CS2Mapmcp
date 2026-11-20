@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { guid, patchVector, AppError, snapshot } from './schemas.js';
 import { placeModel, createEntity } from './point-entities.js';
-import { createBox, buttonFields } from './extended-points.js';
+import { createBox, buttonFields, soundEntityUpdates } from './extended-points.js';
 import { assetOperation, inspectRegisteredScript, scriptResource } from './script-asset-edits.js';
 import { createStairs, createWorldBox, createWorldFace, createWorldWedge } from './world-geometry.js';
 import { project, type Config } from './config.js';
@@ -87,6 +87,7 @@ const edit = z.union([
   z.strictObject({ ...update, className: z.literal('func_button'), ...buttonFields }),
   z.strictObject({ ...update, className: z.literal('prop_dynamic'), origin: patchVector.optional(), angles: patchVector.optional(),
     solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: ref.optional() }),
+  ...soundEntityUpdates(ref),
   assetOperation.extend({ entityId: ref, oldAsset: z.literal('') }),
   z.strictObject({ type: z.literal('add_connection'), sourceEntityId: ref, targetEntityId: ref,
     parameter: z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/) }),
