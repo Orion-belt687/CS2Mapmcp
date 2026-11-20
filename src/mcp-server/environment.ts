@@ -39,14 +39,14 @@ export const updateEnvironment = update.superRefine(validate);
 export const createEnvironmentVolume = z.strictObject({ ...create.shape, className: z.literal('post_processing_volume'),
   size: patchVector.refine(parts => parts.every(n => n >= .125 && n <= 32768)) }).superRefine(validate);
 export function environmentCatalog() {
-  return classes.map(className => ({ className, create: className === 'light_omni2' ? 'create_entity (lumens/range/color)' : 'create_entity',
-    required: className === 'light_omni2' ? ['origin', 'lumens'] : className === 'post_processing_volume' ? ['origin', 'size', 'settings'] : ['origin', 'settings'],
-    optional: ['angles', 'targetName'], update: ['origin', 'angles', 'settings'],
+  return classes.map(className => ({ className, create: 'create_entity',
+    required: className === 'light_omni2' ? ['origin'] : className === 'post_processing_volume' ? ['origin', 'size', 'settings'] : ['origin', 'settings'],
+    optional: className === 'light_omni2' ? ['angles', 'targetName', 'lumens', 'range', 'color'] : ['angles', 'targetName'], update: ['origin', 'angles', 'settings'],
     settings: environmentFields[className], limitations: ['world 直属实体', '数值范围为首版编辑范围', 'Hammer、编译及游戏状态见实现记录'] }));
 }
 export function environmentResourceNames(operation: unknown): string[] {
   const op = operation as { type?: string; className?: string; settings?: Record<string, unknown>; steps?: { operation: unknown }[] };
-  if (op.type === 'compose') return [...new Set(op.steps!.flatMap(step => environmentResourceNames(step.operation)))];
+  if (op.type === 'compose') return [...new Set(op.steps!.flatMap(step => 'operation' in step ? environmentResourceNames(step.operation) : []))];
   if (!op.settings || !op.className || !environmentFields[op.className]) return [];
   const fields = environmentFields[op.className];
   const values = op.type === 'create_entity' ? { ...Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.default])), ...op.settings } : op.settings;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { modelPath } from './model-schemas.js';
 
-const point = z.tuple([z.number().min(-32768).max(32768), z.number().min(-32768).max(32768), z.number().min(-32768).max(32768)]);
+const point = z.array(z.number().min(-32768).max(32768)).length(3);
 const path = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('polyline'), points: z.array(point).min(2).max(16) }),
   z.strictObject({ kind: z.literal('cubic_bezier'), points: z.array(point).length(4) }),

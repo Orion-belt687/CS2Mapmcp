@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { mock } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { loadConfig, workspace } from '../src/mcp-server/config.js';
 import { startBuild, statusBuild } from '../src/mcp-server/build-tools.js';
 import { previewDeploy, changeDeploy } from '../src/mcp-server/deployment.js';
@@ -47,6 +48,22 @@ const preview = await previewDeploy(config,input);
 assert.deepEqual(preview.items.map(i=>i.action), ['replace','create']);
 const change = (mode:'apply'|'restore',deploymentId = preview.deploymentId) => changeDeploy(config,mode,{deploymentId});
 const originalLink = fs.link;
+const crashPreview = await previewDeploy(config, input);
+const interrupted = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  import fs from 'node:fs/promises';
+  import { loadConfig } from ${JSON.stringify(new URL('../src/mcp-server/config.js', import.meta.url).href)};
+  import { changeDeploy } from ${JSON.stringify(new URL('../src/mcp-server/deployment.js', import.meta.url).href)};
+  const link = fs.link;
+  fs.link = async (from, to) => {
+    if (to === process.argv[2]) process.exit(73);
+    return link(from, to);
+  };
+  await changeDeploy(await loadConfig(), 'apply', { deploymentId: process.argv[1] });
+`, crashPreview.deploymentId, js], { windowsHide: true, timeout: 15000, encoding: 'utf8' });
+assert.equal(interrupted.status, 73, interrupted.stderr);
+assert.equal(await fs.readFile(vpk, 'utf8'), 'new map');
+assert.equal((await change('restore', crashPreview.deploymentId)).state, 'restored');
+assert.equal(await fs.readFile(vpk, 'utf8'), 'old map');
 const inject = mock.method(fs,'link', async (from:string,to:string) => {
   if (to.endsWith(path.normalize(script))) {
     await assert.rejects(change('restore'), { code: 'DEPLOY_BUSY' });

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { type Config, project, workspace } from './config.js';
 import { AppError } from './schemas.js';
 import { buildStartInput, buildStatusInput } from './build-schemas.js';
-import { buildRoot, buildDir, safeChild, stableBytes, fileIdentity, makeDirectory, projectRoot, saveRecord, loadBuild, type BuildRecord } from './build-storage.js';
+import { buildRoot, buildDir, safeChild, stableBytes, fileIdentity, makeDirectory, projectRoot, saveRecord, loadBuild, checkInputBytes, type BuildRecord } from './build-storage.js';
 import { digest, within, key } from './script-project-fs.js';
 
 
@@ -59,6 +59,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         if (within(output, from)) return; // Existing outputs never enter a fresh build.
         const info = await lstat(from);
         if (info.isDirectory()) {
+          await makeDirectory(await safeChild(work, relative));
           for (const name of (await readdir(from)).sort()) {
             if (['.git', '.local'].includes(name.toLowerCase())) continue;
             await copy(path.join(relative, name));
@@ -68,7 +69,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         if (!info.isFile()) throw new AppError('BUILD_PATH_NOT_ALLOWED', '输入必须是普通文件或目录。');
         if (record.inputs.length >= 10000) throw new AppError('BUILD_INPUT_LIMIT', '输入超过 10000 文件。');
         const b = await stableBytes(from); total += b.bytes.length;
-        if (total > 256 * 1024 * 1024) throw new AppError('BUILD_INPUT_LIMIT', '构建输入总计超过 256 MiB。');
+        checkInputBytes(total);
         const to = await safeChild(work, relative); await makeDirectory(path.dirname(to)); await writeFile(to, b.bytes, { flag: 'wx' });
         const portable = path.relative(sourceRoot, from).replaceAll('\\', '/');
         record.inputs.push({ path: portable, sha256: b.sha256, bytes: b.bytes.length }); originals.set(portable, b.sha256);
@@ -105,8 +106,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
           if (within(output, source) || !task.inputs.some(dir => within(path.resolve(sourceRoot,dir),source)))
             throw new AppError('BUILD_CANDIDATE_INVALID', '新增文件须位于登记构建输入内。');
           await readCandidate(config,input.projectId,planId);
-          total += bytes.length;
-          if (record.inputs.length >= 10000 || total > 256 * 1024 * 1024) throw new AppError('BUILD_INPUT_LIMIT','新增候选超过构建输入上限。');
+          if (record.inputs.length >= 10000) throw new AppError('BUILD_INPUT_LIMIT','新增候选超过构建文件数量上限。');
           await makeDirectory(path.dirname(await safeChild(work,relative)));
           await writeFile(await safeChild(work,relative),bytes,{flag:'wx'});
           record.inputs.push({path:relative,sha256:plan.candidateSnapshotId,bytes:bytes.length});
@@ -123,13 +123,12 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         const candidate = await stableBytes(map.candidatePath);
         if (candidate.sha256 !== map.candidateSnapshotId)
           throw new AppError('CANDIDATE_CHANGED', '地图候选内容与复读报告不符。');
-        if (record.inputs.reduce((sum, v) => sum + v.bytes, 0) - entry.bytes + candidate.bytes.length > 256 * 1024 * 1024)
-          throw new AppError('BUILD_INPUT_LIMIT', '叠加地图后输入超过 256 MiB。');
         await writeFile(await safeChild(work, entry.path), candidate.bytes);
         entry.sha256 = candidate.sha256;
         entry.bytes = candidate.bytes.length;
         record.mapCandidate = { ...selection, inputPath: entry.path, sourceSnapshotId: map.snapshotId, candidateSnapshotId: candidate.sha256 };
       }
+      checkInputBytes(record.inputs.reduce((sum, file) => sum + file.bytes, 0));
       for (const [relative, hash] of originals) if ((await fileIdentity(await safeChild(sourceRoot, relative), 16 * 1024 * 1024)).sha256 !== hash)
         throw new AppError('BUILD_INPUT_CHANGED', '准备副本期间源输入变化；请重新构建。');
       record.inputs.sort((a, b) => a.path.localeCompare(b.path)); record.inputsSha256 = digest(JSON.stringify(record.inputs));
@@ -145,8 +144,13 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
     } catch (e) {
       record.state = 'failed'; record.failureCode = e instanceof AppError ? e.code : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'BUILD_INPUT_MISSING' : 'BUILD_PREPARE_FAILED';
+      const missingPath = (e as NodeJS.ErrnoException).path;
+      record.failureMessage = e instanceof AppError ? redactLog(e.message).slice(0, 512)
+        : typeof missingPath === 'string' && within(sourceRoot, missingPath)
+          ? '无法读取构建输入：' + path.relative(sourceRoot, missingPath).slice(0, 450)
+          : '无法准备构建副本，请检查登记的输入和工作目录。';
       record.finishedAtUtc = new Date().toISOString(); record.validation.build = 'failed'; await saveRecord(directory, record);
-      return { projectId: input.projectId, taskId: input.taskId, buildId, state: record.state, failureCode: record.failureCode };
+      return { projectId: input.projectId, taskId: input.taskId, buildId, state: record.state, failureCode: record.failureCode, failureMessage: record.failureMessage };
     }
   } finally { if (!dispatched) { await held.close().catch(() => {}); await unlink(lock); } }
 }
@@ -174,7 +178,7 @@ export async function statusBuild(config: Config, input: z.infer<typeof buildSta
       version: record.task.executable === 'node' && record.task.versionArgs.length === 1 && record.task.versionArgs[0] === '--version' ? record.toolVersion : null,
       versionProbeOutput: record.toolVersion ? redactLog(record.toolVersion).slice(0, 2048) : null },
     dependencies: record.dependencyVersions.slice(0, 20).map(v => ({ ...v, path: redactLog(v.path), name: redactLog(v.name), version: redactLog(v.version) })),
-    dependencyCount: record.dependencyVersions.length, mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode,
+    dependencyCount: record.dependencyVersions.length, mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode, failureMessage: record.failureMessage,
     artifacts: record.artifacts.slice(0, 32).map(v => ({ ...v, path: redactLog(v.path) })), artifactCount: record.artifacts.length,
     metadataTruncated: record.artifacts.length > 32 || record.dependencyVersions.length > 20, log: record.log,
     terminationConfirmed: record.terminationConfirmed, validation: record.validation, diagnostics,

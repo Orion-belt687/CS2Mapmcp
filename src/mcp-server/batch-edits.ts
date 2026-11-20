@@ -9,7 +9,7 @@ import { modelHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
 import { placeSmartProp, resizeSmartProp, verifiedSmartProp } from './smart-props.js';
 import { placePropOnFace, placePropRow } from './anchored-placement.js';
-import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, splitMeshFace } from './mesh-topology-edits.js';
+import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, meshPair, splitMeshFace } from './mesh-topology-edits.js';
 import { createWorldCable, placePropsAlongPath } from './path-geometry.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
@@ -27,7 +27,7 @@ const create = z.union([createWorldBox, createWorldWedge, createWorldFace, creat
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
 const selection = z.array(guid).min(1).max(32).refine(ids => new Set(ids.map(id => id.toLowerCase())).size === ids.length);
-export const meshPair = z.tuple([guid, guid]).refine(ids => ids[0].toLowerCase() !== ids[1].toLowerCase());
+export { meshPair };
 const placement = { objectIds: selection, coordinateSpace: z.literal('world'), pivot: patchVector,
   angles: patchVector, translation: patchVector };
 const entityName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);

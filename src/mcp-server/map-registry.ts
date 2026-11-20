@@ -12,7 +12,8 @@ export const marker = '.mcp-map.json';
 export const sourceRelative = (mapId: string) => creationRoot + '/' + mapId + '/' + mapId + '.vmap';
 export const missing = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOENT';
 
-export async function registeredCreations(root: string, projectId: string) {
+export type RegistryIssue = { mapId: string; file: string; code: string };
+export async function registeredCreations(root: string, projectId: string, issues: RegistryIssue[]) {
   const directory = path.join(root, creationRoot);
   let entries;
   try {
@@ -26,9 +27,11 @@ export async function registeredCreations(root: string, projectId: string) {
     try {
       if (!(await lstat(file)).isFile()) throw new AppError('CONFIG_INVALID', '新图登记文件无效。');
       const saved = receipt.parse(JSON.parse(await readFile(file,'utf8')));
-      if (saved.projectId === projectId && saved.mapId === entry.name)
-        maps.push({ mapId: saved.mapId, path: sourceRelative(saved.mapId) });
-    } catch (err) { if (!missing(err)) throw err; }
+      if (saved.mapId !== entry.name) throw new AppError('CONFIG_INVALID', '登记名称与目录不符。');
+      if (saved.projectId === projectId) maps.push({ mapId: saved.mapId, path: sourceRelative(saved.mapId) });
+    } catch (err) {
+      if (!missing(err)) issues.push({ mapId: entry.name, file, code: 'MAP_REGISTRATION_INVALID' });
+    }
   }
   return maps;
 }

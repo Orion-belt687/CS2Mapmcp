@@ -1,4 +1,4 @@
-import { registeredCreations } from './map-registry.js';
+import { marker, registeredCreations, type RegistryIssue } from './map-registry.js';
 import { analysisProfile } from './binding-schemas.js';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -88,8 +88,10 @@ export async function loadConfig(): Promise<Config> {
     if (new Set(p.textFiles.map(f => f.fileId)).size !== p.textFiles.length || new Set(p.textFiles.map(f => f.path.replaceAll('\\', '/').toLowerCase())).size !== p.textFiles.length)
       throw new AppError('CONFIG_INVALID', '文本文件 ID 或路径重复。');
     const projects = p.scripts?.projects ?? [];
-    const maps = p.analysisProfiles.length ? await projectMaps(p) : p.maps;
-    if (new Set(p.analysisProfiles.map(x => x.profileId)).size !== p.analysisProfiles.length || p.analysisProfiles.some(x => !maps.some(m => m.mapId === x.mapId) || !projects.some(s => s.scriptProjectId === x.scriptProjectId) || new Set(x.resources.map(r => r.resourceId)).size !== x.resources.length)) throw new AppError('CONFIG_INVALID', '关联配置 ID、地图、脚本或资源登记无效。');
+    const issues: RegistryIssue[] = [];
+    const maps = p.analysisProfiles.length ? await projectMaps(p, issues) : p.maps;
+    const knownMaps = new Set([...maps, ...issues].map(m => m.mapId));
+    if (new Set(p.analysisProfiles.map(x => x.profileId)).size !== p.analysisProfiles.length || p.analysisProfiles.some(x => !knownMaps.has(x.mapId) || !projects.some(s => s.scriptProjectId === x.scriptProjectId) || new Set(x.resources.map(r => r.resourceId)).size !== x.resources.length)) throw new AppError('CONFIG_INVALID', '关联配置 ID、地图、脚本或资源登记无效。');
     if (new Set(projects.map(s => s.scriptProjectId)).size !== projects.length || projects.some(s => new Set(s.allowedPackages.map(p => p.name)).size !== s.allowedPackages.length))
       throw new AppError('CONFIG_INVALID', '脚本工程 ID 或允许的包名重复。');
   }
@@ -100,18 +102,23 @@ export function project(config: Config, projectId: string) {
   if (!result) throw new AppError('PROJECT_NOT_FOUND', '项目未配置。');
   return result;
 }
-export async function projectMaps(p: Config['projects'][number]) {
+export async function projectMaps(p: Config['projects'][number], issues: RegistryIssue[] = []) {
   const maps = [...p.maps];
-  for (const m of await registeredCreations(p.rootPath, p.projectId)) {
-    if (maps.some(v => v.mapId.toLowerCase() === m.mapId.toLowerCase()))
-      throw new AppError('CONFIG_INVALID', '生成的地图与已有登记冲突：' + m.mapId);
+  for (const m of await registeredCreations(p.rootPath, p.projectId, issues)) {
+    if (maps.some(v => v.mapId.toLowerCase() === m.mapId.toLowerCase())) {
+      issues.push({ mapId: m.mapId, file: path.join(p.rootPath, path.dirname(m.path), marker), code: 'MAP_REGISTRATION_CONFLICT' });
+      continue;
+    }
     maps.push(m);
   }
-  return maps;
+  return maps.filter(map => !issues.some(issue => issue.mapId.toLowerCase() === map.mapId.toLowerCase()));
 }
 export async function mapPath(config: Config, projectId: string, mapId: string) {
   const p = project(config, projectId);
-  const m = (await projectMaps(p)).find(m => m.mapId === mapId);
+  const issues: RegistryIssue[] = [];
+  const m = (await projectMaps(p, issues)).find(m => m.mapId === mapId);
+  const invalid = issues.find(issue => issue.mapId.toLowerCase() === mapId.toLowerCase());
+  if (invalid) throw new AppError(invalid.code, '请检查地图登记：' + invalid.file);
   if (!m) throw new AppError('MAP_NOT_FOUND', '地图未配置。');
   try {
     const root = await realpath(p.rootPath);

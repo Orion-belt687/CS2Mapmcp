@@ -92,13 +92,15 @@ export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: 
 export async function searchAssets(config: Config, input: z.infer<typeof searchInput>) {
   const p = project(config, input.projectId);
   const sources = new Map<string, Source>();
-  for (const source of [...(p.assetSources ?? []), ...(p.modelAssets ?? []).map(m => m.source)])
+  const registeredSources = input.kind === 'model' ? (p.modelAssets ?? []).map(m => m.source) : [];
+  for (const source of [...registeredSources, ...(p.assetSources ?? [])])
     sources.set(location(source), source);
   const catalog = input.mapId && input.kind === 'material'
     ? await query('geometry', await mapPath(config, input.projectId, input.mapId), {}, geometryCatalog)
     : undefined;
   const catalogNames = new Set(catalog?.materials);
   const located = new Set<string>();
+  const modelSourceCounts = new Map<string, number>();
   const matches = [];
   const needle = input.query.toLowerCase();
   for (const source of sources.values()) {
@@ -112,6 +114,8 @@ export async function searchAssets(config: Config, input: z.infer<typeof searchI
       if (!validName(name, input.kind)) continue;
       const registered = p.modelAssets?.find(m => m.model === name);
       const searchable = p.assetSources?.some(s => location(s) === root);
+      if (!searchable && (!registered || location(registered.source) !== root)) continue;
+      if (input.kind === 'model' && !registered) modelSourceCounts.set(name, (modelSourceCounts.get(name) ?? 0) + 1);
       const classes = registered ? (location(registered.source) === root ? registered.classes : []) : searchable ? ['prop_static'] : [];
       located.add(name);
       matches.push({ name, kind: input.kind, source, compiled, inMapCatalog: catalog ? catalogNames.has(name) : null, classes: input.kind === 'model' ? classes : undefined,
@@ -132,6 +136,8 @@ export async function searchAssets(config: Config, input: z.infer<typeof searchI
       try { if ((await stat(file)).isFile()) editableSource = file; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     }
+    if ((modelSourceCounts.get(item.name) ?? 0) > 1)
+      return { ...item, classes: [], placementIssue: 'ASSET_AMBIGUOUS', editableSource };
     return { ...item, editableSource };
   }));
   return { total: matches.length, results, nextOffset: end < matches.length ? end : null };
@@ -160,7 +166,7 @@ export async function readSoundEventBank(config: Config, projectId: string, name
   const compiled = name + '_c';
   const maxLength = 4 * 1024 * 1024;
   let result: { source: Source; bytes: Buffer } | undefined;
-  for (const source of project(config, projectId).assetSources ?? []) {
+  for (const source of uniqueAssetSources(config, projectId)) {
     let content: Buffer | undefined;
     if (source.kind === 'vpk') {
       for await (const entry of packedEntries(source.directory)) {
@@ -201,9 +207,13 @@ export async function environmentResourceHash(config: Config, projectId: string,
     throw new AppError('ENVIRONMENT_RESOURCE_INVALID', '环境资源名无效。');
   return configuredResourceHash(config, projectId, name);
 }
+function uniqueAssetSources(config: Config, projectId: string) {
+  const sources = project(config, projectId).assetSources ?? [];
+  return new Map(sources.map(source => [location(source), source])).values();
+}
 async function configuredResourceHash(config: Config, projectId: string, name: string) {
   let found: string | undefined;
-  for (const source of project(config, projectId).assetSources ?? []) {
+  for (const source of uniqueAssetSources(config, projectId)) {
     const hash = await resourceHash(source, name);
     if (!hash) continue;
     if (found) throw new AppError('ASSET_AMBIGUOUS', '多个资源来源含有同名条目：' + name);

@@ -19,8 +19,9 @@ export const splitMeshFace = z.strictObject({
 export const cutRectangularOpening = z.strictObject({
   ...face, type: z.literal('cut_rectangular_opening'), min: point, max: point, material: materialOverride,
 });
+export const meshPair = z.array(guid).length(2).refine(ids => new Set(ids.map(id => id.toLowerCase())).size === 2);
 export const bridgeMeshBoundaries = z.strictObject({
   type: z.literal('bridge_mesh_boundaries'),
-  objectIds: z.tuple([guid, guid]).refine(ids => ids[0].toLowerCase() !== ids[1].toLowerCase()),
+  objectIds: meshPair,
   topologyHashes: z.array(snapshot).length(2), material,
 });

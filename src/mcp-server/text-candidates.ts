@@ -40,7 +40,7 @@ async function gitDiff(directory: string) {
 
 export async function createTextCandidate(config: Config, input: z.infer<typeof textCandidateInput>) {
   const creating = input.snapshotId === 'absent';
-  if (creating ? input.content === undefined || input.edits !== undefined : !input.edits || input.content !== undefined)
+  if ((input.content === undefined) === (input.edits === undefined) || creating && input.content === undefined)
     throw new AppError('INVALID_ARGUMENT', '新增文件使用 absent 与 content，修改已有文件使用快照与 edits。');
   const source = await textPath(config,input.projectId,input.fileId,creating);
   const original = await optionalBytes(source);
@@ -48,7 +48,8 @@ export async function createTextCandidate(config: Config, input: z.infer<typeof 
     throw new AppError('TEXT_CHANGED', '目标状态与候选前提不符。');
   const bytes = original ?? Buffer.alloc(0);
   const format = decodeText(bytes);
-  if (creating) format.newline = input.content!.includes('\n') ? 'lf' : 'none';
+  if (!creating && input.content !== undefined && format.text.length !== 0)
+    throw new AppError('INVALID_ARGUMENT', '已有非空文本使用 edits；content 仅用于新增或空文本。');
   const replacements: { start: number; end: number; text: string }[] = [];
   for (const edit of input.edits ?? []) {
     const old = normalizeLines(edit.oldText), next = normalizeLines(edit.newText);
@@ -60,7 +61,7 @@ export async function createTextCandidate(config: Config, input: z.infer<typeof 
     if (replacements.some(r => start < r.end && end > r.start)) throw new AppError('TEXT_EDITS_OVERLAP', '替换范围重叠。所有位置均以原快照为准。');
     replacements.push({ start, end, text: next });
   }
-  let next = creating ? normalizeLines(input.content!) : format.normalized;
+  let next = input.content !== undefined ? normalizeLines(input.content) : format.normalized;
   for (const r of replacements.sort((a, b) => b.start - a.start)) next = next.slice(0, r.start) + r.text + next.slice(r.end);
   const candidate = encodeText(next, format);
   if (digest(candidate) === input.snapshotId) throw new AppError('TEXT_NO_CHANGE', '最终字节没有变化。');
@@ -76,7 +77,7 @@ export async function createTextCandidate(config: Config, input: z.infer<typeof 
   if ((current === null ? 'absent' : digest(current)) !== input.snapshotId) throw new AppError('TEXT_CHANGED', '生成差异期间源文件变化；请重新生成候选。');
   await writeFile(path.join(directory, 'changes.patch'), diff, { flag: 'wx' });
   const plan = textPlan.parse({ schemaVersion: 1, status: 'candidate_ready', projectId: input.projectId, fileId: input.fileId, planId,
-    sourcePath: source, sourceSnapshotId: input.snapshotId, candidateSnapshotId: digest(candidate), encoding: format.encoding, newline: format.newline,
+    sourcePath: source, sourceSnapshotId: input.snapshotId, candidateSnapshotId: digest(candidate), encoding: format.encoding, newline: decodeText(candidate).newline,
     editCount: input.edits?.length ?? 1, diffSha256: digest(diff), createdAtUtc: new Date().toISOString(), validation: { syntax: 'not_run', build: 'not_run', gameplay: 'not_run' } });
   await writeFile(path.join(directory, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   return { ...plan, candidatePath: path.join(directory, `candidate${ext}`), diffPath: path.join(directory, 'changes.patch'),

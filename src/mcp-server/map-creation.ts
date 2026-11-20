@@ -25,7 +25,7 @@ function destinations(root: string, mapId: string, planId: string) {
 }
 async function vacant(config: Config, projectId: string, mapId: string, target: string) {
   const p = project(config,projectId);
-  if ((await projectMaps(p)).some(m => m.mapId.toLowerCase() === mapId || path.resolve(p.rootPath,m.path).toLowerCase() === target.toLowerCase())) throw conflict();
+  if ([...p.maps, ...await projectMaps(p)].some(m => m.mapId.toLowerCase() === mapId || path.resolve(p.rootPath,m.path).toLowerCase() === target.toLowerCase())) throw conflict();
   try { await lstat(path.dirname(target)); throw conflict(); } catch (err) { if (!missing(err)) throw err; }
 }
 

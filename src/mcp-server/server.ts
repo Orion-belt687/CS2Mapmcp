@@ -10,11 +10,13 @@ import { debugProfileInput, debugStatusInput, debugSessionInput, debugListInput,
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import type { RegistryIssue } from './map-registry.js';
 import { loadConfig, mapPath, projectMaps, project } from './config.js';
 import { query, runProcess } from './adapter.js';
 import { AppError, id, guid, snapshot, mapInput, summaryOutput, findOutput, getOutput } from './schemas.js';
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planEdit, applyEdit, editInput } from './connection-edits.js';
+import { editCatalog, editCatalogInput } from './edit-catalog.js';
 import { catalogInput, entityCatalog } from './point-entities.js';
 import { planCreation, createMap, creationInput, publishInput } from './map-creation.js';
 import { searchAssets, searchInput } from './model-assets.js';
@@ -48,9 +50,11 @@ function register<S extends z.ZodRawShape>(name: string, description: string, sc
 }
 register('project_inspect', '列出项目配置的地图及 adapter 可用状态。', z.object({ projectId: id }).strict(), async ({ projectId }) => {
   const p = project(config, projectId);
+  const registrationIssues: RegistryIssue[] = [];
+  let querySupport: string[] = [];
   let adapterAvailable = false;
-  try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
-  return { projectId, mapTemplates: p.mapTemplates ?? [], maps: (await projectMaps(p)).map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry', 'mesh', 'mesh-contact', 'smartprop'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
+  try { querySupport = z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])).queries; adapterAvailable = true; } catch { /* reported explicitly */ }
+  return { projectId, mapTemplates: p.mapTemplates ?? [], maps: (await projectMaps(p, registrationIssues)).map(m => ({ mapId: m.mapId })), registrationIssues, adapterAvailable, querySupport, readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
     textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup', 'create_batch', 'check_candidates', 'commit_batch', 'restore_batch', 'recover_batch'],
     debug: await discoverDebug(config, projectId),
     deploymentTargets: p.deploymentTargets ?? [],
@@ -87,8 +91,9 @@ register('map_inspect_smartprop', '只读核对指定快照上的已登记直段
   mapInput.extend(smartPropSelection).strict(),
   async input => query('smartprop', await mapPath(config, input.projectId, input.mapId), input,
     z.object({ snapshotId: snapshot, locatorId: guid, parentId: guid }).passthrough()));
-register('map_plan_edit', '规划实体、模型及几何编辑。compose.steps 接受 1–32 个 {operation, alias?} 步骤。extrude_mesh_face 沿外法线挤出，split_mesh_face 分割矩形面，cut_rectangular_opening 在墙盒中开矩形通孔，bridge_mesh_boundaries 连接相背的独立矩形端面。place_prop_on_face 用 surface、point 和 modelAnchor 贴面，place_prop_row 用水平 surface、start、end 及 count 或 spacing 等距摆放。create_world_cylinder、create_world_arch 通过中心、尺寸和段数生成闭合候选。create_world_wedge 输入坡脚 origin、yaw、length、width、rise、material，目前只生成候选。create_stairs 生成 2–16 级直梯，可用 joinSteps 和 sideMaterial 拼接并换侧材质。create_world_face 用 3 或 4 个有序 vertices 和 material 生成独立开放面。place_linear_smartprop 放同高直檐沟或直栏杆，resize_linear_smartprop 按 objectId 和 length 调长。mirror_meshes 按世界轴和平面偏移镜像复制静态网格。place_props_along_path 按折线或三次 Bézier 弧长摆件，create_world_cable 沿平面路径扫掠封闭管线。sculpt_ground 生成局部起伏。edit_mesh_faces 用网格、拓扑及面 ID 换材质或统一投影。paint_mesh_blend 用 meshId、topologyHash、faceIds、mesh_local 笔刷和已登记混合材质涂刷第二层。材质加入 selectedMaterials，首次填写 subdivisionLevel（1–5），已有细分支持重涂。join_static_meshes 拼接两块静态网格并保留第一块 UUID。支持 transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects，返工选集使用 world 直属对象 UUID。', editInput,
+register('map_plan_edit', '规划实体、模型及几何编辑。compose.steps 接受 1–32 个 {operation, alias?} 步骤。extrude_mesh_face 沿外法线挤出，split_mesh_face 分割矩形面，cut_rectangular_opening 在墙盒中开矩形通孔，bridge_mesh_boundaries 连接相背的独立矩形端面。place_prop_on_face 用 surface、point 和 modelAnchor 贴面，place_prop_row 用水平 surface、start、end 及 count 或 spacing 等距摆放。create_world_cylinder、create_world_arch 通过中心、尺寸和段数生成闭合候选。create_world_wedge 输入坡脚 origin、yaw、length、width、rise、material，目前只生成候选。create_stairs 生成 2–16 级直跑楼梯，可用 joinSteps 和 sideMaterial 拼接并换侧材质。create_world_face 用 3 或 4 个有序 vertices 和 material 生成独立开放面。place_linear_smartprop 放同高直檐沟或直栏杆，resize_linear_smartprop 按 objectId 和 length 调长。mirror_meshes 按世界轴和平面偏移镜像复制静态网格。place_props_along_path 按折线或三次 Bézier 弧长摆件，create_world_cable 沿平面路径扫掠封闭管线。sculpt_ground 生成局部起伏。edit_mesh_faces 用网格、拓扑及面 ID 换材质或统一投影。paint_mesh_blend 用 meshId、topologyHash、faceIds、mesh_local 笔刷和已登记混合材质涂刷第二层。材质加入 selectedMaterials，首次填写 subdivisionLevel（1–5），已有细分支持重涂。join_static_meshes 拼接两块静态网格并保留第一块 UUID。支持 transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects，返工选集使用 world 直属对象 UUID。', editInput,
   input => planEdit(config, input), false, false);
+register('map_edit_catalog', '列出编辑操作名；传 operationType 查放置层级与参数，实体操作再传 className。批量操作放在 compose.steps[].operation。', editCatalogInput, async input => editCatalog(input));
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
   input => applyEdit(config, input), false, true);
 register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
@@ -109,7 +114,7 @@ register('map_get_connections', '读取保存的地图 I/O，分页返回目标�
 register('script_check_bindings', '检查配置内地图与脚本静态关联；包含回调注册、字面量 Pulse/材质组调用，动态关系明确未解析。', bindingsInput, input => checkBindings(config, input));
 register('asset_inspect_declarations', '读取登记的文本 KV3 Pulse、模型或动画图声明，核对入口、材质组及参数名；不验证游戏行为。', assetInput, input => inspectAsset(config, input));
 register('text_read', '只读获取登记文本的内容、原始字节快照和编码/换行；后续分页必须绑定首次快照，不接受任意路径。', textReadInput, input => readRegisteredText(config, input));
-register('text_create_candidate', '已有文件传快照和 edits；新增登记路径传 snapshotId=absent 和 content；只在 .local/p2/text 生成单文件候选与 Git 差异，不改源文件。', textCandidateInput, input => createTextCandidate(config, input), false, false);
+register('text_create_candidate', '已有文件传快照和 edits，空文本也可传其快照和 content；新增登记路径传 snapshotId=absent 和 content；只在 .local/p2/text 生成单文件候选与 Git 差异，不改源文件。', textCandidateInput, input => createTextCandidate(config, input), false, false);
 register('text_commit_candidate', '将已审查的单文件文本候选写入登记目标，先备份；要求 textWritesEnabled、原快照与候选哈希一致、编辑器已关闭。仅在用户要求应用该候选时调用，不代表批准 Git 提交。', textCommitInput, input => writeTextSource(config, 'commit', input), false, true, true);
 register('text_restore_backup', '恢复指定文本候选提交前的字节，先备份当前文件；源文件有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', textRestoreInput, input => writeTextSource(config, 'restore', input), false, true, true);
 register('debug_preview', '只读预览登记的调试 profile、来源路径、固定启动参数和进程状态；不启动 CS2。安装路径来自本机配置或 CS2_GAME_ROOT。', debugProfileInput, input => debugPreview(config, input));

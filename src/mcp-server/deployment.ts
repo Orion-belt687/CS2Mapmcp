@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { type Config, project, projectMaps, workspace } from './config.js';
@@ -99,15 +100,45 @@ async function readRecord(dir: string, deploymentId: string) {
   if (r.deploymentId !== deploymentId) conflict('部署记录 ID 不匹配。');
   return r;
 }
+async function acquireDeploymentLock(gameAddonRoot: string, deploymentId: string) {
+  const identity = digest(key(gameAddonRoot)), file = await safeChild(root, identity + '.lock');
+  // Serialize stale-owner recovery as well as writes. The kernel releases the endpoint on exit.
+  const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\cs2-map-deploy-' + identity : '\0cs2-map-deploy-' + identity;
+  const guard = createServer(socket => socket.destroy());
+  await new Promise<void>((resolve, reject) => {
+    guard.once('error', (error: NodeJS.ErrnoException) => reject(error.code === 'EADDRINUSE'
+      ? new AppError('DEPLOY_BUSY', '该 addon 正在部署或恢复。') : error));
+    guard.listen(endpoint, resolve);
+  });
+  const close = () => new Promise<void>(resolve => guard.close(() => resolve()));
+  try {
+    // Old workers also honor this file. Publish the PID atomically so a crash cannot leave an empty lock.
+    const pending = await safeChild(root, randomUUID() + '.pending-lock');
+    await fs.writeFile(pending, JSON.stringify({ deploymentId, pid: process.pid, guard: identity }), { flag: 'wx' });
+    try {
+      try { await fs.link(pending, file); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        const busy = new AppError('DEPLOY_BUSY', '请核对已有部署锁：' + file);
+        let owner;
+        try { owner = z.object({ pid: z.int().positive(), guard: z.string().optional() })
+          .parse(JSON.parse((await stableBytes(file, 1024)).bytes.toString('utf8'))); } catch { throw busy; }
+        if (owner.guard !== identity) {
+          try { process.kill(owner.pid, 0); throw busy; }
+          catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw busy; }
+        }
+        await fs.unlink(file);
+        await fs.link(pending, file);
+      }
+    } finally { await fs.unlink(pending); }
+    return async () => { try { await fs.unlink(file); } finally { await close(); } };
+  } catch (error) { await close(); throw error; }
+}
 export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { deploymentId }: z.infer<typeof deploymentInput>) {
   const dir = await safeChild(root, guid.parse(deploymentId)), initial = await readRecord(dir, deploymentId);
   const { gameAddonRoot, slots } = await mapping(config, initial.projectId, initial.mapId);
-  const lockPath = await safeChild(root, digest(key(gameAddonRoot)) + '.lock');
-  let lock;
-  try { lock = await fs.open(lockPath, 'wx'); }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError('DEPLOY_BUSY', '该 addon 有部署操作锁：' + lockPath); throw e; }
+  const release = await acquireDeploymentLock(gameAddonRoot, deploymentId);
   try {
-    await lock.writeFile(JSON.stringify({ deploymentId, pid: process.pid }));
     const r = await readRecord(dir, deploymentId);
     if (key(r.gameAddonRoot) !== key(gameAddonRoot) || r.items.some((i,n) => i.taskId !== slots[n].taskId || i.artifact !== slots[n].artifact ||
         i.action !== (i.original === null ? 'create' : i.original === i.sha256 ? 'reuse' : 'replace'))) conflict('部署记录与登记目标不符。');
@@ -164,5 +195,5 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
       if (!errors.length) r.state = 'restored';
     }
     await save(); return result(r, errors);
-  } finally { await lock.close(); await fs.unlink(lockPath); }
+  } finally { await release(); }
 }
