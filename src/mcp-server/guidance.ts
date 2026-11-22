@@ -1,0 +1,68 @@
+import { z } from 'zod';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { id } from './schemas.js';
+
+// Workflow guidance shown to any MCP client; keep it short and in sync with the tool registrations.
+export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地图修改先生成候选，不直接改源图。
+1. 先调用 project_inspect 确认 projectId、mapId、adapterAvailable，以及构建任务和部署目标。
+2. 用 map_summary 取 snapshotId。之后每个查询和计划都绑定这个快照；返回 MAP_CHANGED 时重新读取快照并重查对象。
+3. 编辑前先调用 map_edit_catalog 列出操作，再传 operationType 查参数，不要按 map_plan_edit 的总 schema 猜字段。相关修改放进一个 compose（1–32 步），步骤间用 alias 引用新建对象。
+4. map_plan_edit 只做预览，map_apply_edit 生成 .local 下的候选。map_plan_patch / map_apply_patch 只能移动单个 CT 出生点，不是通用编辑入口。
+5. 后一次计划仍从登记源图开始，不会接着上一份候选。返回 CANDIDATE_ONLY 的操作（几何、材质、地形、街景等）无法写回源图，需要多轮改动时尽量合进同一个 compose。
+6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。map_commit_candidate、text_commit_* 和 deploy_apply 会写文件，需要用户授权并关闭 Hammer。
+7. 资源只能用已登记来源里的：先 asset_search，再按 map_entity_catalog 和 map_edit_catalog 的允许范围使用。搜索到资源不代表可放置、可编辑或可写回。
+8. 结构复读、Valve 编译、部署、游戏内观感分属不同层级，向用户汇报时说明做到了哪一层。`;
+
+// Next-step hints for common error codes; returned beside code/message.
+const hints: Record<string, string> = {
+  MAP_CHANGED: '源图已变化。重新调用 map_summary 取新的 snapshotId，并重查目标对象、面 ID 和 topologyHash 后再规划。',
+  INPUT_CHANGED: '计划依赖的输入已变化。重新查询快照并重新规划。',
+  CANDIDATE_CHANGED: '候选文件在计划后被修改。重新 map_apply_edit 或重新规划。',
+  MESH_TOPOLOGY_CHANGED: '网格拓扑已变化。用 map_inspect_mesh 重新取 topologyHash 和面 ID。',
+  SNAPSHOT_REQUIRED: '先用 map_summary 或 text_read 获取 snapshotId。',
+  CANDIDATE_ONLY: '该操作只能生成候选，不能写回源图。可把候选交给 build_start 构建试玩；后续修改请与本次修改合进同一个 compose 重新规划。',
+  SOURCE_WRITES_DISABLED: '项目未启用源图写入，需要用户在工程配置中开启 sourceWritesEnabled。',
+  TEXT_WRITES_DISABLED: '项目未启用文本写入，需要用户在工程配置中开启 textWritesEnabled。',
+  SOURCE_BUSY: '另一项写入正在进行，等待完成后重试；不要强行删除锁。',
+  PATH_NOT_ALLOWED: '路径不在工程登记范围内。用 project_inspect 查看可用的地图、文本和资源来源。',
+  MAP_NOT_FOUND: '该地图未登记。用 project_inspect 查看工程中的 mapId。',
+  ENTITY_NOT_SUPPORTED: '该实体类不受此操作支持。用 map_entity_catalog 查可用的实体类。',
+  ENTITY_NOT_FOUND: '按当前快照找不到该对象。用 map_find_entities 或 map_geometry_catalog 重新查询 UUID。',
+  MESH_NOT_FOUND: '按当前快照找不到该网格。用 map_geometry_catalog 重新查询。',
+  MESH_NOT_SUPPORTED: '该网格形状超出此操作的支持范围。用 map_inspect_mesh 核对，或换用其他操作。',
+  MATERIAL_NOT_FOUND: '材质不在已登记资源来源中。用 asset_search kind=material 搜索可用材质。',
+  ASSET_AMBIGUOUS: '多个资源来源含同名资源。请用户在工程配置中逐项登记来源。',
+  SMARTPROP_UNSUPPORTED: '只能使用 map_edit_catalog 列出的 SmartProp 资产。',
+  SMARTPROP_RESOURCE_CHANGED: 'SmartProp 资源版本与登记不符，需要开发者重新核对定位器结构。',
+  CONFIG_INVALID: '工程配置有误，需要用户修复配置文件；可用 project_inspect 查看 registrationIssues。',
+  INVALID_ARGUMENT: '参数不符合 schema。用 map_edit_catalog 传 operationType 查看准确参数后重试。',
+  PLAN_INVALID: '计划不可用或已过期。重新调用对应的 plan 工具。',
+  NO_CHANGE: '本次操作不会改变地图，检查目标值是否与当前一致。',
+};
+export const errorHint = (code: string) => hints[code];
+
+const mapArgs = { projectId: id.describe('工程 ID'), mapId: id.describe('地图 ID') };
+const text = (body: string) => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: body } }] });
+
+export function registerPrompts(server: McpServer) {
+  server.registerPrompt('start_map_from_template', {
+    title: '从模板新建地图',
+    description: '按项目模板建一张新图并完成第一轮候选。',
+    argsSchema: { projectId: id.describe('工程 ID'), theme: z.string().max(512).describe('地图主题与玩法要求') },
+  }, ({ projectId, theme }) => text(`在工程 ${projectId} 中按主题“${theme}”新建地图：
+1. project_inspect 查看 mapTemplates、构建任务和部署目标；没有可用模板时停下，请用户登记。
+2. map_plan_create 预览，向用户确认 mapId 和路径后再调用 map_create_from_template。
+3. map_summary 取 snapshotId，先规划布局（主区域尺寸、出生点、路线），向用户说明。
+4. 用 map_edit_catalog 查参数，把白模、材质、细节放进同一个 compose，调用 map_plan_edit 和 map_apply_edit。
+5. 汇报候选 planId、改动对象和尚未完成的部分；新图的构建和部署映射需要用户另外配置。`));
+  server.registerPrompt('continue_map_edit', {
+    title: '接续编辑地图',
+    description: '读取地图当前基线并规划下一轮修改。',
+    argsSchema: { ...mapArgs, request: z.string().max(1024).describe('本轮要做的修改') },
+  }, ({ projectId, mapId, request }) => text(`接续编辑 ${projectId}/${mapId}，本轮要求：“${request}”。
+1. map_summary 取当前 snapshotId；如果交接记录里的快照与之不同，先说明差异。
+2. 用 map_find_entities、map_geometry_catalog 或 map_inspect_mesh 定位受影响对象，不要沿用旧 UUID、面 ID 或 topologyHash。
+3. 用 map_edit_catalog 查参数，生成 map_plan_edit 预览并说明改动，再调用 map_apply_edit。
+4. 用户要求试玩时再调用 build_start / deploy_*；用户认可且操作支持写回时，才在 Hammer 关闭后调用 map_commit_candidate。
+5. 汇报快照、planId、构建或部署 ID，以及哪些效果只做了结构复读、哪些已经编译或经玩家确认。`));
+}

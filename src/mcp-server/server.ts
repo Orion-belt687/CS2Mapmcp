@@ -34,16 +34,19 @@ import { buildStartInput, buildStatusInput } from './build-schemas.js';
 import { previewDeploy, changeDeploy, deploymentInput, previewInput as deployPreviewInput } from './deployment.js';
 import { startBuild, statusBuild } from './build-tools.js';
 import { batchCreateInput, batchWriteInput, candidateCheckInput, createBatch, writeBatch, checkCandidates } from './candidate-workflows.js';
+import { instructions, errorHint, registerPrompts } from './guidance.js';
 
 const config = await loadConfig();
-const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' });
+const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' }, { instructions });
 function register<S extends z.ZodRawShape>(name: string, description: string, schema: z.ZodObject<S>, handler: (input: z.infer<typeof schema>) => Promise<object>, readOnlyHint = true, idempotentHint = true, destructiveHint = false, openWorldHint = false) {
   server.registerTool<z.ZodRawShape, z.ZodObject<S>>(name, { description, inputSchema: schema, annotations: { readOnlyHint, destructiveHint, idempotentHint, openWorldHint } }, async (input) => {
     try {
       const output = await handler(schema.parse(input));
       return { content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output as Record<string, unknown> };
     } catch (e) {
-      const output = { status: 'error', operation: name, code: e instanceof AppError ? e.code : e instanceof z.ZodError ? 'INVALID_ARGUMENT' : 'INTERNAL_ERROR', message: e instanceof Error ? e.message : String(e) };
+      const code = e instanceof AppError ? e.code : e instanceof z.ZodError ? 'INVALID_ARGUMENT' : 'INTERNAL_ERROR';
+      const hint = errorHint(code);
+      const output = { status: 'error', operation: name, code, message: e instanceof Error ? e.message : String(e), ...(hint ? { hint } : {}) };
       return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output };
     }
   });
@@ -71,9 +74,9 @@ register('map_find_entities', '按实体类和名称筛选。传 spatial={} 返�
   async input => query<object>('find', await mapPath(config, input.projectId, input.mapId), input, input.spatial ? spatialPage : findOutput));
 register('map_get_entity', '按 UUID 和快照读取属性及直接父级。传 spatial={} 附加实体在各实例中的世界摆放。', spatialGet,
   async input => query('get', await mapPath(config, input.projectId, input.mapId), input, getOutput.extend({ spatial: spatialPage.optional() })));
-register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存计划和基准副本，不生成候选、不覆盖源图。', planInput,
+register('map_plan_patch', '仅用于移动单个 CT 出生点，其他编辑用 map_plan_edit。预览单个 CT 出生点局部位置修改；保存计划和基准副本，不生成候选、不覆盖源图。', planInput,
   input => planPatch(config, input), false, false);
-register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
+register('map_apply_patch', '仅用于 map_plan_patch 的 CT 出生点计划。应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
   input => applyPatch(config, input), false, true);
 register('asset_search', '按路径片段搜索模型、材质、SmartProp、后处理及声音资源。kind=sound 搜录音，kind=soundevent_bank 搜事件库，库内可播放名称用 sound_list_events。', searchInput, input => searchAssets(config, input));
 register('sound_list_events', '从已登记资源来源中的一个 .vsndevts 事件库读取可用于地图的事件名，支持按名字过滤和分页。', soundEventListInput, input => listSoundEvents(config, input));
@@ -91,9 +94,9 @@ register('map_inspect_smartprop', '只读核对指定快照上的已登记直段
   mapInput.extend(smartPropSelection).strict(),
   async input => query('smartprop', await mapPath(config, input.projectId, input.mapId), input,
     z.object({ snapshotId: snapshot, locatorId: guid, parentId: guid }).passthrough()));
-register('map_plan_edit', '规划实体、模型及几何编辑。compose.steps 接受 1–32 个 {operation, alias?} 步骤。extrude_mesh_face 沿外法线挤出，split_mesh_face 分割矩形面，cut_rectangular_opening 在墙盒中开矩形通孔，bridge_mesh_boundaries 连接相背的独立矩形端面。place_prop_on_face 用 surface、point 和 modelAnchor 贴面，place_prop_row 用水平 surface、start、end 及 count 或 spacing 等距摆放。create_world_cylinder、create_world_arch 通过中心、尺寸和段数生成闭合候选。create_world_wedge 输入坡脚 origin、yaw、length、width、rise、material，目前只生成候选。create_stairs 生成 2–16 级直跑楼梯，可用 joinSteps 和 sideMaterial 拼接并换侧材质。create_world_face 用 3 或 4 个有序 vertices 和 material 生成独立开放面。place_linear_smartprop 放同高直檐沟或直栏杆，resize_linear_smartprop 按 objectId 和 length 调长。mirror_meshes 按世界轴和平面偏移镜像复制静态网格。place_props_along_path 按折线或三次 Bézier 弧长摆件，create_world_cable 沿平面路径扫掠封闭管线。sculpt_ground 生成局部起伏。edit_mesh_faces 用网格、拓扑及面 ID 换材质或统一投影。paint_mesh_blend 用 meshId、topologyHash、faceIds、mesh_local 笔刷和已登记混合材质涂刷第二层。材质加入 selectedMaterials，首次填写 subdivisionLevel（1–5），已有细分支持重涂。join_static_meshes 拼接两块静态网格并保留第一块 UUID。支持 transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects，删除可选择 world 或普通组内的对象，详见 map_edit_catalog 的 delete_objects；变换和复制选择 world 直属对象。', editInput,
+register('map_plan_edit', '规划实体、模型及几何编辑，结果用 map_apply_edit 生成候选。先用 map_edit_catalog 传 operationType 查准确参数，不要依据总 schema 猜字段。compose.steps 接受 1–32 个 {operation, alias?} 步骤。extrude_mesh_face 沿外法线挤出，split_mesh_face 分割矩形面，cut_rectangular_opening 在墙盒中开矩形通孔，bridge_mesh_boundaries 连接相背的独立矩形端面。place_prop_on_face 用 surface、point 和 modelAnchor 贴面，place_prop_row 用水平 surface、start、end 及 count 或 spacing 等距摆放。create_world_cylinder、create_world_arch 通过中心、尺寸和段数生成闭合候选。create_world_wedge 输入坡脚 origin、yaw、length、width、rise、material，目前只生成候选。create_stairs 生成 2–16 级直跑楼梯，可用 joinSteps 和 sideMaterial 拼接并换侧材质。create_world_face 用 3 或 4 个有序 vertices 和 material 生成独立开放面。place_linear_smartprop 放同高直檐沟或直栏杆，resize_linear_smartprop 按 objectId 和 length 调长。mirror_meshes 按世界轴和平面偏移镜像复制静态网格。place_props_along_path 按折线或三次 Bézier 弧长摆件，create_world_cable 沿平面路径扫掠封闭管线。sculpt_ground 生成局部起伏。edit_mesh_faces 用网格、拓扑及面 ID 换材质或统一投影。paint_mesh_blend 用 meshId、topologyHash、faceIds、mesh_local 笔刷和已登记混合材质涂刷第二层。材质加入 selectedMaterials，首次填写 subdivisionLevel（1–5），已有细分支持重涂。join_static_meshes 拼接两块静态网格并保留第一块 UUID。支持 transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects，删除可选择 world 或普通组内的对象，详见 map_edit_catalog 的 delete_objects；变换和复制选择 world 直属对象。', editInput,
   input => planEdit(config, input), false, false);
-register('map_edit_catalog', '列出编辑操作名；传 operationType 查放置层级与参数，实体操作再传 className。批量操作放在 compose.steps[].operation。', editCatalogInput, async input => editCatalog(input));
+register('map_edit_catalog', '调用 map_plan_edit 前先用它查参数。列出编辑操作名；传 operationType 查放置层级与参数，实体操作再传 className。批量操作放在 compose.steps[].operation。', editCatalogInput, async input => editCatalog(input));
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
   input => applyEdit(config, input), false, true);
 register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
@@ -134,4 +137,5 @@ register('text_check_candidates', '在 P3 登记入口闭包中静态检查指�
 register('text_commit_batch', '仅在用户要求应用已审查批次、编辑器已关闭且启用文本写入时调用；全部预检后备份已有成员，逐项排他创建或替换，持久记录中断。不保证多文件 OS 原子可见性。', batchWriteInput, input => writeBatch(config, 'commit', input), false, true, true);
 register('text_restore_batch', '整批恢复提交前的字节或路径不存在状态；任何成员存在后续修改均拒绝。要求编辑器关闭，保存恢复前备份。', batchWriteInput, input => writeBatch(config, 'restore', input), false, true, true);
 register('text_recover_batch', '用户核对中断后显式恢复整批基准；只接受仍为原始或候选哈希的成员，遇到第三种内容整批拒绝，保留备份与日志。', batchWriteInput, input => writeBatch(config, 'recover', input), false, true, true);
+registerPrompts(server);
 await server.connect(new StdioServerTransport());
