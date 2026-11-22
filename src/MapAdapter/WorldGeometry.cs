@@ -148,6 +148,17 @@ internal static class WorldGeometry
         CablePreview? cable = null;
         switch (op.GetProperty("type").GetString())
         {
+            case "place_static_overlay":
+                Material(op);
+                root = NewNode("CMapStaticOverlay");
+                var temporary = StaticOverlay.Create(doc, root, AllocateMesh(), op, serial);
+                var discarded = new[] { temporary.ID, ((Element)temporary["transformPin"]!).ID };
+                foreach (var id in discarded)
+                {
+                    doc.Data.AllElements.Remove(doc.Data.AllElements[id]!, Datamodel.Datamodel.ElementList.RemoveMode.MakeNulls);
+                    added.Remove(id);
+                }
+                break;
             case "create_world_box":
             case "create_world_wedge":
                 root = Mesh(op, op.GetProperty("type").GetString() == "create_world_wedge");

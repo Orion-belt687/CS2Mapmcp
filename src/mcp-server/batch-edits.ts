@@ -18,11 +18,16 @@ const curved = { coordinateSpace: z.literal('local'), origin: patchVector, angle
   material: z.enum(['materials/dev/reflectivity_30.vmat', 'materials/dev/dev_measuregeneric01.vmat']),
   segments: z.int().min(3).max(24) };
 const size = z.number().min(1).max(8192);
+const staticOverlay = z.strictObject({ type: z.literal('place_static_overlay'), coordinateSpace: z.literal('local'),
+  origin: patchVector.describe('投影体局部原点；样本中投影面位于旋转后 local +Z 的深度中点。'),
+  angles: patchVector.describe('QAngle：pitch、yaw、roll；投影方向和外观仍需 Hammer 或游戏确认。'),
+  width: size, height: size, projectionFar: size.describe('投影深度，范围 1–8192。'),
+  material: z.string().max(256).regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).describe('已登记资源来源中的覆盖贴图材质；自动校验哈希。') });
 const cylinder = z.strictObject({ ...curved, type: z.literal('create_world_cylinder'), radius: size, height: size });
 const arch = z.strictObject({ ...curved, type: z.literal('create_world_arch'), innerRadius: size, outerRadius: size,
   depth: size, sweepDegrees: z.number().min(15).max(180) }).refine(v => v.outerRadius - v.innerRadius >= 1);
 const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, createWorldCable,
-  placeSmartProp, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
+  staticOverlay, placeSmartProp, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
@@ -71,7 +76,8 @@ const edit = z.union([
   updateEnvironment.safeExtend({ entityId: ref }),
   z.strictObject({ type: z.literal('transform_objects'), ...placement }),
   z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),
-  z.strictObject({ type: z.literal('delete_objects'), objectIds: selection }),
+  z.strictObject({ type: z.literal('delete_objects'), objectIds: selection.describe(
+    '选择 world 或普通组直属的实体、网格、组、同图实例、SmartProp 或静态 Overlay UUID。不能同时选祖先与后代，刷实体内的网格须随实体删除。') }),
   z.strictObject({ type: z.literal('join_static_meshes'), objectIds: meshPair }),
   z.strictObject({ type: z.literal('mirror_meshes'), coordinateSpace: z.literal('world'), objectIds: selection.max(8),
     topologyHashes: z.array(snapshot).min(1).max(8),

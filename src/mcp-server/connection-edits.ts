@@ -104,11 +104,15 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   await mkdir(root, { recursive: true });
   await mkdir(directory);
   let materialHashes: Record<string,string> | undefined;
-  if (input.selectedMaterials?.length) {
+  const materialNames = new Set(input.selectedMaterials ?? []);
+  if (input.operation.type === 'compose')
+    for (const { operation } of input.operation.steps)
+      if (operation.type === 'place_static_overlay') materialNames.add(operation.material);
+  if (materialNames.size) {
     if (!geometryOperation.safeParse(input.operation).success && !batchOperation.safeParse(input.operation).success)
       throw new AppError('INVALID_ARGUMENT', 'selectedMaterials 需要几何或批量操作。');
     materialHashes = {};
-    for (const name of new Set(input.selectedMaterials))
+    for (const name of materialNames)
       materialHashes[name] = await discoveredHash(config, input.projectId, name);
   }
   const raw = await invoke('edit-plan', sourcePath, directory, { ...input, materialHashes });

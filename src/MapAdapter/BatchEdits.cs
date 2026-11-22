@@ -77,6 +77,7 @@ internal static class BatchEdits
                         detail = Json(point);
                         break;
                     case "create_world_box":
+                    case "place_static_overlay":
                     case "create_world_wedge":
                     case "create_world_face":
                     case "create_stairs":

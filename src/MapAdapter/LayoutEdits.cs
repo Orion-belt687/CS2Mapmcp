@@ -15,12 +15,13 @@ internal static class LayoutEdits
     private static object? Field(Element e, string k) => !e.Stub && e.TryGetValue(k, out var v) ? v : null;
     private static QueryException Block(string s) => new("LAYOUT_DEPENDENCY", s);
     private static bool Node(Element e) => e.ClassName is "CMapMesh" or "CMapGroup" or "CMapEntity" or "CMapInstance";
+    private static bool DeleteNode(Element e) => Node(e) || e.ClassName is "CMapSmartProp" or "CMapStaticOverlay";
     private static IEnumerable<Element> Links(object? value) => value switch {
         Element one => [one], IEnumerable<Element> many => many, _ => [] };
     private static bool Owned(string k) => k is "children" or "entity_properties" or "connectionsData" or "relayPlugData" or
         "transformPin" or "meshData" or "vertexData" or "faceVertexData" or "edgeData" or "faceData" or "subdivisionData" or "streams";
 
-    private static Dictionary<Guid,Element> Members(Element[] roots)
+    private static Dictionary<Guid,Element> Members(Element[] roots, bool deleting = false)
     {
         var result = new Dictionary<Guid,Element>();
         var queue = new Queue<Element>(roots);
@@ -32,7 +33,9 @@ internal static class LayoutEdits
                 foreach (var child in Links(attr.Value))
                 {
                     if (attr.Key == "target" && e.ClassName == "CMapInstance" && child is { Stub:false, ClassName:"CMapGroup" }) continue;
-                    if (!Owned(attr.Key) || attr.Key == "children" && !Node(child))
+                    bool smartData = deleting && (e.ClassName == "CMapSmartProp" && attr.Key == "nodeData" ||
+                        e.ClassName == "DmElement" && attr.Key is "evaluationVersion" or "parameters" or "configuration" or "values" or "value" or "m_LocatorConfig");
+                    if ((!Owned(attr.Key) && !smartData) || attr.Key == "children" && !(Node(child) || deleting && DeleteNode(child)))
                         throw Block($"未知成员关系 {e.ID}.{attr.Key} → {child.ID}");
                     queue.Enqueue(child);
                 }
@@ -81,23 +84,48 @@ internal static class LayoutEdits
         var ids = op.TryGetProperty("objectIds",out var selected) ? selected.EnumerateArray().Select(x=>x.GetGuid()).ToArray()
             : new[] { op.GetProperty(type == "rename_entity" ? "entityId" : "objectId").GetGuid() };
         if (ids.Length is < 1 or > 32 || ids.Distinct().Count() != ids.Length) throw Block("选择 1–32 个不同的 world 直属对象。");
-        var roots = ids.Select(id => children.SingleOrDefault(e=>e.ID == id && Node(e)) ??
-            throw Block($"对象 {id} 不是支持的 world 直属对象。")).ToArray();
-        var members = Members(roots);
+        var parents = new Dictionary<Guid, Element>();
+        var objects = new Dictionary<Guid, Element>();
+        void Visit(Element parent)
+        {
+            if (Field(parent, "children") is not IEnumerable<Element> list) throw Block($"对象 {parent.ID} 的 children 无法解析。");
+            foreach (var child in list)
+            {
+                if (child == null || child.Stub || !parents.TryAdd(child.ID, parent)) throw Block("对象层级含空项、循环或共享子对象。");
+                objects.Add(child.ID, child);
+                if (child.ClassName == "CMapGroup") Visit(child);
+            }
+        }
+        if (type == "delete_objects") Visit(world);
+        var roots = ids.Select(id => type == "delete_objects"
+            ? objects.GetValueOrDefault(id) is Element e && DeleteNode(e) ? e : throw Block($"对象 {id} 不是 world 或受支持组合件下的对象。")
+            : children.SingleOrDefault(e=>e.ID == id && Node(e)) ?? throw Block($"对象 {id} 不是支持的 world 直属对象。 ")).ToArray();
+        var members = Members(roots, type == "delete_objects");
+        if (type == "delete_objects")
+        {
+            foreach (var root in roots)
+            {
+                var parent = parents[root.ID];
+                if (members.ContainsKey(parent.ID)) throw Block("不能同时选择祖先及其子对象。");
+                for (var ancestor = parent; ancestor.ID != world.ID; ancestor = parents[ancestor.ID])
+                    if (doc.Data.AllElements.Any(e => !e.Stub && e.ClassName == "CMapInstance" && Field(e, "target") is Element target && target.ID == ancestor.ID))
+                        throw Block($"组合件 {ancestor.ID} 被实例引用，不能单独删除其子对象。");
+            }
+        }
         var impacts = new List<object>();
         var blockers = new List<string>();
-        var refIds = members.Values.Select(e=>Field(e,"referenceID")).OfType<ulong>().Where(n=>n!=0).ToHashSet();
+        var refIds = members.Values.SelectMany(e => new[] { Field(e,"referenceID"), Field(e,"m_nReferenceID") }).OfType<ulong>().Where(n=>n!=0).ToHashSet();
         void CheckEdges(AttributeList attrs, Guid owner, string? cls)
         {
             foreach (var attr in attrs)
             {
-                if (attr.Key != "referenceID" && (attr.Value is ulong n && refIds.Contains(n) ||
+                if (!members.ContainsKey(owner) && (attr.Value is ulong n && refIds.Contains(n) ||
                     attr.Value is IEnumerable<ulong> ns && ns.Any(refIds.Contains)))
                     throw Block($"引用 {owner}.{attr.Key} 指向选集的 referenceID。");
                 foreach (var dest in Links(attr.Value))
                 {
                     if (!members.ContainsKey(dest.ID) || members.ContainsKey(owner)) continue;
-                    if (owner == world.ID && attr.Key == "children" && ids.Contains(dest.ID)) continue;
+                    if (attr.Key == "children" && ids.Contains(dest.ID) && (owner == world.ID || type == "delete_objects" && parents[dest.ID].ID == owner)) continue;
                     if (cls == "CMapInstance" && attr.Key == "target" && dest.ClassName == "CMapGroup" && type != "delete_objects")
                         impacts.Add(new { instanceId = owner, target = dest.ID });
                     else blockers.Add($"{owner}.{attr.Key} → {dest.ID}");
@@ -216,7 +244,9 @@ internal static class LayoutEdits
             }
         }
         if (type == "edit_world_box") actions.Add(BoxGeometry.Reshape(doc,roots[0],op));
-        var detail = new { seed, roots=ids, parentId=world.ID, members=members.Keys, names, actions, affectedInstances=impacts,
+        Guid? previewParent = type == "delete_objects" && ids.Select(id => parents[id].ID).Distinct().Count() != 1
+            ? null : type == "delete_objects" ? parents[ids[0]].ID : world.ID;
+        var detail = new { seed, roots=ids, parentId=previewParent, members=members.Keys, names, actions, affectedInstances=impacts,
             copies=copies.ToDictionary(pair=>pair.Key,pair=>pair.Value.ID),
             instanceTargets=members.Values.Where(e=>e.ClassName=="CMapInstance" && Field(e,"target") is Element).Select(e=>
                 new { instance=Target(e).ID, target=Target((Element)e["target"]!).ID }).ToArray(),
@@ -226,7 +256,7 @@ internal static class LayoutEdits
         var preview = JsonSerializer.SerializeToElement(detail,JsonFiles.Options);
         if (type == "delete_objects")
         {
-            foreach (var e in roots) children.Remove(e);
+            foreach (var e in roots) parents[e.ID].GetArray<Element>("children")!.Remove(e);
             foreach (var e in members.Values) doc.Data.AllElements.Remove(e,Datamodel.Datamodel.ElementList.RemoveMode.MakeNulls);
         }
         return (Target(roots[0]).ID,preview);

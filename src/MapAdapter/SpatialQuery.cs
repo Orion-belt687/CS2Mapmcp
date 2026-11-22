@@ -109,7 +109,8 @@ internal static class SpatialQuery
             if (++visited > 200000 || active.Count > 128)
                 throw new QueryException("SPATIAL_LIMIT", "实例展开超过节点或深度上限。");
             var kind = e.ClassName switch { "CMapEntity" => "entity", "CMapMesh" => "mesh",
-                "CMapGroup" => "group", "CMapInstance" => "instance", _ => "unsupported" };
+                "CMapGroup" => "group", "CMapInstance" => "instance", "CMapStaticOverlay" => "overlay",
+                "CMapSmartProp" => "smartprop", _ => "unsupported" };
             if (!template && kind == "group" && targets.Contains(e.ID)) return null;
             var matrix = Transform(e) * placement;
             if (matrix is Matrix4x4 m && !Values(m).All(float.IsFinite)) matrix = null;
@@ -129,11 +130,15 @@ internal static class SpatialQuery
                         box = Visit(group, world.ID, inverse * matrix, [.. instances, e.ID], template: true);
                     else issue = "unresolved_instance_target_or_pivot";
                 }
-                else if (kind == "mesh")
+                else if (kind is "mesh" or "overlay")
                 {
                     source = "meshVertices";
                     if (matrix.HasValue) box = MeshBounds(e, matrix.Value);
                     if (box == null) issue = "missing_mesh_positions_or_transform";
+                }
+                else if (kind == "smartprop")
+                {
+                    issue = "smartprop_bounds_unavailable";
                 }
                 else if (kind == "unsupported")
                 {
@@ -171,6 +176,11 @@ internal static class SpatialQuery
             {
                 var angles = Field(e, "angles") is QAngle q ? Vec(new(q.Pitch, q.Yaw, q.Roll)) : null;
                 object Item() => new { objectId = e.ID, parentId = parent, instancePath = instances, kind, nodeClass = e.ClassName,
+                    asset = kind switch {
+                        "smartprop" => Field(e, "smartPropFilename") as string,
+                        "overlay" => (Field(Field(e, "meshData") as Element, "materials") as IEnumerable<string>)?.FirstOrDefault(),
+                        _ => null
+                    },
                     className = Prop("classname"), targetName = Prop("targetname"), parentName = Prop("parentname"),
                     local = new { origin = Vec(Field(e,"origin") as Vector3?), angles, scales = Vec(Field(e,"scales") as Vector3?) },
                     world = matrix is Matrix4x4 t ? new { origin = Vec(t.Translation), matrix = Values(t) } : null,
