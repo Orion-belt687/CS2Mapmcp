@@ -5,6 +5,7 @@ import { createEntity, placeModel } from './point-entities.js';
 import { createBox } from './extended-points.js';
 import { createWorldBox, createWorldWedge, createWorldFace, createStairs } from './world-geometry.js';
 import { guid, patchVector } from './schemas.js';
+import { smartPropAssets } from './smart-props.js';
 
 // Shared inputs get local JSON Schema references instead of being expanded at every use site.
 for (const [id, schema] of Object.entries({ guid, patchVector, createEntity, placeModel, createBox,
@@ -43,6 +44,7 @@ export function editCatalog({ operationType, className }: z.infer<typeof editCat
       variants.push({ at, parameters: z.toJSONSchema(schema, { io: 'input' }) });
     }
   }
-  return operationType ? { operationType, classes: [...classes].sort(), variants }
+  return operationType ? { operationType, classes: [...classes].sort(), variants,
+    ...(operationType === 'place_smartprop' ? { assets: smartPropAssets } : {}) }
     : { operations: [...operations].sort() };
 }

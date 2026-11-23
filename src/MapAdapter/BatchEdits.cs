@@ -56,7 +56,8 @@ internal static class BatchEdits
                         detail = Json(paintChanges);
                         break;
                     case "resize_linear_smartprop":
-                        var resized = LinearSmartProp.Resize(doc, resolved);
+                    case "edit_smartprop":
+                        var resized = LinearSmartProp.Edit(doc, resolved);
                         root = resized.ObjectId;
                         detail = Json(resized);
                         break;
@@ -85,6 +86,7 @@ internal static class BatchEdits
                     case "create_world_arch":
                     case "create_world_cable":
                     case "place_linear_smartprop":
+                    case "place_smartprop":
                         var seed = replay ? saved.GetProperty("seed").GetGuid() : Guid.NewGuid();
                         var geometry = WorldGeometry.Build(doc, request, seed).Plan;
                         root = geometry.RootId;

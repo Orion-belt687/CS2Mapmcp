@@ -23,7 +23,7 @@ import { searchAssets, searchInput } from './model-assets.js';
 import { listSoundEvents, soundEventListInput } from './sound-assets.js';
 import { geometryCatalog } from './world-geometry.js';
 import { meshPair } from './batch-edits.js';
-import { smartPropSelection } from './smart-props.js';
+import { describeSmartProp, describeSmartPropInput, smartPropSelection } from './smart-props.js';
 import { spatialFind, spatialGet, spatialGeometry, spatialPage } from './spatial.js';
 import { planPatch, applyPatch } from './patches.js';
 import { writeSource } from './source-writes.js';
@@ -90,11 +90,15 @@ register('map_inspect_mesh_contact', '按快照检查两块静态网格的接触
   mapInput.extend({ snapshotId: snapshot, objectIds: meshPair }),
   async input => query('mesh-contact', await mapPath(config, input.projectId, input.mapId), input,
     z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, objectIds: meshPair, kind: z.string(), joinableGeometry: z.boolean() }).passthrough()));
-register('map_inspect_smartprop', '只读核对指定快照上的已登记直段 SmartProp，返回资产、起止点、长度和定位器身份。',
+register('smartprop_describe', '核对 SmartProp 资源哈希并读取已登记资产的支持等级、拟合方式与控件。',
+  describeSmartPropInput, input => describeSmartProp(config, input));
+register('map_inspect_smartprop', '读取指定快照上的 SmartProp 输入字段和支持等级。已支持的直段还返回端点、长度和定位器身份。',
   mapInput.extend(smartPropSelection).strict(),
   async input => query('smartprop', await mapPath(config, input.projectId, input.mapId), input,
-    z.object({ snapshotId: snapshot, locatorId: guid, parentId: guid }).passthrough()));
-register('map_plan_edit', '规划实体、模型及几何编辑，结果用 map_apply_edit 生成候选。先用 map_edit_catalog 传 operationType 查准确参数，不要依据总 schema 猜字段。compose.steps 接受 1–32 个 {operation, alias?} 步骤。extrude_mesh_face 沿外法线挤出，split_mesh_face 分割矩形面，cut_rectangular_opening 在墙盒中开矩形通孔，bridge_mesh_boundaries 连接相背的独立矩形端面。place_prop_on_face 用 surface、point 和 modelAnchor 贴面，place_prop_row 用水平 surface、start、end 及 count 或 spacing 等距摆放。create_world_cylinder、create_world_arch 通过中心、尺寸和段数生成闭合候选。create_world_wedge 输入坡脚 origin、yaw、length、width、rise、material，目前只生成候选。create_stairs 生成 2–16 级直跑楼梯，可用 joinSteps 和 sideMaterial 拼接并换侧材质。create_world_face 用 3 或 4 个有序 vertices 和 material 生成独立开放面。place_linear_smartprop 放同高直檐沟或直栏杆，resize_linear_smartprop 按 objectId 和 length 调长。mirror_meshes 按世界轴和平面偏移镜像复制静态网格。place_props_along_path 按折线或三次 Bézier 弧长摆件，create_world_cable 沿平面路径扫掠封闭管线。sculpt_ground 生成局部起伏。edit_mesh_faces 用网格、拓扑及面 ID 换材质或统一投影。paint_mesh_blend 用 meshId、topologyHash、faceIds、mesh_local 笔刷和已登记混合材质涂刷第二层。材质加入 selectedMaterials，首次填写 subdivisionLevel（1–5），已有细分支持重涂。join_static_meshes 拼接两块静态网格并保留第一块 UUID。支持 transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects，删除可选择 world 或普通组内的对象，详见 map_edit_catalog 的 delete_objects；变换和复制选择 world 直属对象。', editInput,
+    z.object({ snapshotId: snapshot, locatorId: guid.optional(), parentId: guid.nullable(), instance: z.object({
+      objectId: guid, asset: z.string().nullable(),
+    }).passthrough() }).passthrough()));
+register('map_plan_edit', '规划实体、模型及几何编辑，结果用 map_apply_edit 生成候选。先用 map_edit_catalog 传 operationType 查准确参数，不要依据总 schema 猜字段。compose.steps 接受 1–32 个 {operation, alias?} 步骤。extrude_mesh_face 沿外法线挤出，split_mesh_face 分割矩形面，cut_rectangular_opening 在墙盒中开矩形通孔，bridge_mesh_boundaries 连接相背的独立矩形端面。place_prop_on_face 用 surface、point 和 modelAnchor 贴面，place_prop_row 用水平 surface、start、end 及 count 或 spacing 等距摆放。create_world_cylinder、create_world_arch 通过中心、尺寸和段数生成闭合候选。create_world_wedge 输入坡脚 origin、yaw、length、width、rise、material，目前只生成候选。create_stairs 生成 2–16 级直跑楼梯，可用 joinSteps 和 sideMaterial 拼接并换侧材质。create_world_face 用 3 或 4 个有序 vertices 和 material 生成独立开放面。place_smartprop 放置已登记的直段，edit_smartprop 按长度或端点编辑。旧檐沟和栏杆操作继续可用。mirror_meshes 按世界轴和平面偏移镜像复制静态网格。place_props_along_path 按折线或三次 Bézier 弧长摆件，create_world_cable 沿平面路径扫掠封闭管线。sculpt_ground 生成局部起伏。edit_mesh_faces 用网格、拓扑及面 ID 换材质或统一投影。paint_mesh_blend 用 meshId、topologyHash、faceIds、mesh_local 笔刷和已登记混合材质涂刷第二层。材质加入 selectedMaterials，首次填写 subdivisionLevel（1–5），已有细分支持重涂。join_static_meshes 拼接两块静态网格并保留第一块 UUID。支持 transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects，删除可选择 world 或普通组内的对象，详见 map_edit_catalog 的 delete_objects；变换和复制选择 world 直属对象。', editInput,
   input => planEdit(config, input), false, false);
 register('map_edit_catalog', '调用 map_plan_edit 前先用它查参数。列出编辑操作名；传 operationType 查放置层级与参数，实体操作再传 className。批量操作放在 compose.steps[].operation。', editCatalogInput, async input => editCatalog(input));
 register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,

@@ -176,6 +176,7 @@ internal static class WorldGeometry
                 MeshInspection.ReadMesh(doc, root, out _);
                 break;
             case "place_linear_smartprop":
+            case "place_smartprop":
                 var line = LinearSmartProp.Placement(op);
                 root = NewNode("CMapSmartProp", line.Start, line.Angles);
                 smartProp = LinearSmartProp.Initialize(doc, root, line.Profile, line.Length, Id, Reference());

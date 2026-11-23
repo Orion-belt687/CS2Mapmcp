@@ -87,6 +87,11 @@ async function* looseNames(root: string, relative: string): AsyncGenerator<strin
   }
 }
 
+async function* looseSmartProps(root: string) {
+  yield* looseNames(root, 'models');
+  yield* looseNames(root, 'smartprops');
+}
+
 export const searchInput = z.strictObject({ projectId: z.string().min(1), kind: assetKind,
   mapId: z.string().min(1).optional(), query: z.string().trim().min(1).max(256), offset: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).default(20) });
 export async function searchAssets(config: Config, input: z.infer<typeof searchInput>) {
@@ -106,7 +111,8 @@ export async function searchAssets(config: Config, input: z.infer<typeof searchI
   for (const source of sources.values()) {
     const root = location(source);
     const entries = source.kind === 'vpk' ? packedEntries(root)
-      : looseNames(root, input.kind === 'model' || input.kind === 'smartprop' ? 'models' : input.kind === 'material' ? 'materials' : '');
+      : input.kind === 'smartprop' ? looseSmartProps(root)
+      : looseNames(root, input.kind === 'model' ? 'models' : input.kind === 'material' ? 'materials' : '');
     for await (const entry of entries) {
       const compiled = typeof entry === 'string' ? entry : entry.resource;
       if (!compiled.endsWith('_c') || !compiled.toLowerCase().includes(needle)) continue;

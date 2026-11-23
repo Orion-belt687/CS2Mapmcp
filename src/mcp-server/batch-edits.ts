@@ -7,7 +7,8 @@ import { createStairs, createWorldBox, createWorldFace, createWorldWedge } from 
 import { project, type Config } from './config.js';
 import { modelHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
-import { placeSmartProp, resizeSmartProp, verifiedSmartProp } from './smart-props.js';
+import { editSmartProp, isSmartPropOperation, isSmartPropPlacement, placeLinearSmartProp,
+  placeSmartProp, resizeLinearSmartProp, verifiedSmartProp } from './smart-props.js';
 import { placePropOnFace, placePropRow } from './anchored-placement.js';
 import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, meshPair, splitMeshFace } from './mesh-topology-edits.js';
 import { createWorldCable, placePropsAlongPath } from './path-geometry.js';
@@ -27,7 +28,7 @@ const cylinder = z.strictObject({ ...curved, type: z.literal('create_world_cylin
 const arch = z.strictObject({ ...curved, type: z.literal('create_world_arch'), innerRadius: size, outerRadius: size,
   depth: size, sweepDegrees: z.number().min(15).max(180) }).refine(v => v.outerRadius - v.innerRadius >= 1);
 const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, createWorldCable,
-  staticOverlay, placeSmartProp, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
+  staticOverlay, placeSmartProp, placeLinearSmartProp, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
@@ -72,7 +73,7 @@ const paintMeshBlend = z.strictObject({
 const edit = z.union([
   editMeshFaces, paintMeshBlend,
   extrudeMeshFace, splitMeshFace, bridgeMeshBoundaries, cutRectangularOpening,
-  resizeSmartProp,
+  editSmartProp, resizeLinearSmartProp,
   updateEnvironment.safeExtend({ entityId: ref }),
   z.strictObject({ type: z.literal('transform_objects'), ...placement }),
   z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),
@@ -133,8 +134,8 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
         const { model } = placePropsAlongPath.parse(op);
         models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
       }
-      if (op.type === 'place_linear_smartprop' || op.type === 'resize_linear_smartprop') {
-        const name = op.type === 'place_linear_smartprop' ? op.asset : step.detail.asset;
+      if (isSmartPropOperation(op.type)) {
+        const name = isSmartPropPlacement(op.type) ? op.asset : step.detail.asset;
         if (typeof name !== 'string' || !Object.hasOwn(smartProps, name)) {
           const { asset, hash } = await verifiedSmartProp(config, p.projectId, name);
           smartProps[asset] = hash;

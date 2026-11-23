@@ -33,6 +33,7 @@ const hints: Record<string, string> = {
   MATERIAL_NOT_FOUND: '材质不在已登记资源来源中。用 asset_search kind=material 搜索可用材质。',
   ASSET_AMBIGUOUS: '多个资源来源含同名资源。请用户在工程配置中逐项登记来源。',
   SMARTPROP_UNSUPPORTED: '只能使用 map_edit_catalog 列出的 SmartProp 资产。',
+  SMARTPROP_PROFILE_NOT_FOUND: '用 map_edit_catalog（operationType=place_smartprop）查看已登记资产。未列出的资源需要核实资产档案。',
   SMARTPROP_RESOURCE_CHANGED: 'SmartProp 资源版本与登记不符，需要开发者重新核对定位器结构。',
   CONFIG_INVALID: '工程配置有误，需要用户修复配置文件；可用 project_inspect 查看 registrationIssues。',
   INVALID_ARGUMENT: '参数不符合 schema。用 map_edit_catalog 传 operationType 查看准确参数后重试。',

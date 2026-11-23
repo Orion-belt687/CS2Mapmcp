@@ -1,0 +1,45 @@
+[
+  {
+    "asset": "models/generic/gutter_kit_01/gutter_kit_gutters_01.vsmart",
+    "sha256": "38C758DE34AC0DA614F914AE109FC72CA85B92CAB49C480FE536DEF70C0C3AC7",
+    "level": "compiled",
+    "fits": ["line"],
+    "frame": { "lengthAxis": "+Y", "slope": { "maxRisePerUnit": 0.125, "via": "roll" } },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_CreateSizer", "CSmartPropOperation_Rotate",
+      "CSmartPropOperation_SetTintColor", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "length": { "elementPath": [409], "locator": "", "field": "m_vDeltaMax", "component": 1,
+        "default": 128, "min": 64, "max": 640 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": true,
+    "allowAdditionalConfigurations": true
+  },
+  {
+    "asset": "models/generic/trimkit_01/trimkit_01_railing_generic.vsmart",
+    "sha256": "8C7277CB3A7BBDD2FF96453245D0A3EC3CC4A6EC65366544458898C117F301DA",
+    "level": "compiled",
+    "fits": ["line"],
+    "frame": { "lengthAxis": "+Y", "slope": { "maxRisePerUnit": 0, "via": "roll" } },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropElement_ModifyState", "CSmartPropElement_PickOne", "CSmartPropElement_SmartProp",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_CreateLocator", "CSmartPropOperation_CreateSizer",
+      "CSmartPropOperation_RestoreState", "CSmartPropOperation_Rotate", "CSmartPropOperation_SaveState",
+      "CSmartPropOperation_SetVariable", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "length": { "elementPath": [586], "locator": "sizer_width", "field": "m_vDeltaMax", "component": 1,
+        "default": 32, "min": 64, "max": 320 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": true,
+    "allowAdditionalConfigurations": false,
+    "notes": "带额外嵌套控件的实例不支持改长。"
+  }
+]

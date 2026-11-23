@@ -16,6 +16,7 @@ import { createBox } from './extended-points.js';
 import { geometryFields, geometryOperation } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence, checkWiringScript } from './wiring-edits.js';
 import { batchOperation, batchFields, batchPreview, batchResources, inspectBatch } from './batch-edits.js';
+import { isSmartPropOperation } from './smart-props.js';
 
 const root = path.join(patchRoot, 'edits');
 const param = z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/);
@@ -105,11 +106,12 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   await mkdir(directory);
   let materialHashes: Record<string,string> | undefined;
   const materialNames = new Set(input.selectedMaterials ?? []);
-  if (input.operation.type === 'compose')
-    for (const { operation } of input.operation.steps)
+  const batch = batchOperation.safeParse(input.operation);
+  if (batch.success)
+    for (const { operation } of batch.data.steps)
       if (operation.type === 'place_static_overlay') materialNames.add(operation.material);
   if (materialNames.size) {
-    if (!geometryOperation.safeParse(input.operation).success && !batchOperation.safeParse(input.operation).success)
+    if (!geometryOperation.safeParse(input.operation).success && !batch.success)
       throw new AppError('INVALID_ARGUMENT', 'selectedMaterials 需要几何或批量操作。');
     materialHashes = {};
     for (const name of materialNames)
@@ -122,7 +124,7 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   const identity = { projectId: input.projectId, mapId: input.mapId, sourcePath, planId,
     ...(Object.keys(environmentResources).length ? { environmentResources } : {}) };
   let plan: z.infer<typeof planRecord>;
-  if (batchOperation.safeParse(input.operation).success) {
+  if (batch.success) {
     const edit = batchPreview.parse(raw);
     plan = batchPlan.parse({ ...edit, ...identity, materialHashes, profileId: input.profileId, resources: await inspectBatch(config, input, edit) });
   } else if (wiringOperation.safeParse(input.operation).success) {
@@ -285,8 +287,7 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
     if (plan.schemaVersion === 10 && plan.steps.some(step =>
       ['mirror_meshes', 'place_props_along_path', 'create_world_cable'].includes(String(step.operation.type))))
       throw new AppError('CANDIDATE_ONLY', '镜像、沿路径摆件和连续管线目前只生成候选，等待 Hammer 和游戏验收。');
-    if (plan.schemaVersion === 10 && plan.steps.some(step =>
-      step.operation.type === 'place_linear_smartprop' || step.operation.type === 'resize_linear_smartprop'))
+    if (plan.schemaVersion === 10 && plan.steps.some(step => isSmartPropOperation(step.operation.type)))
       throw new AppError('CANDIDATE_ONLY', '直段 SmartProp 目前只生成候选，等待 Hammer 控件验收。');
     if (plan.schemaVersion === 10 && plan.steps.some(step =>
       step.operation.type === 'place_prop_row' || step.operation.type === 'place_prop_on_face'))

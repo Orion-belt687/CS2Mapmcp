@@ -57,7 +57,7 @@ try {
   assert.equal(found.results[0].source.kind, 'vpk');
   await assert.rejects(() => plan('garage', baseline.snapshotId, { ...placement, end: [48, -280, 452] }),
     fails('SMARTPROP_LENGTH_INVALID'));
-  await assert.rejects(() => plan('garage', baseline.snapshotId, { ...placement, end: [352, -280, 456] }),
+  await assert.rejects(() => plan('garage', baseline.snapshotId, { ...placement, end: [352, -280, 493] }),
     fails('INVALID_ARGUMENT'));
   preview = await plan('garage', baseline.snapshotId, placement);
   const objectId = preview.steps[0].objectId;

@@ -33,7 +33,7 @@ internal static class MapQueries
         using var doc = Read(path);
         if (action == "mesh") return MeshInspection.Read(doc, input);
         if (action == "mesh-contact") return MeshContact.Inspect(doc, input);
-        if (action == "smartprop") return LinearSmartProp.Inspect(doc, input);
+        if (action == "smartprop") return SmartPropInstance.Inspect(doc, input);
         void CheckSnapshot(string? snapshot)
         {
             if (snapshot != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化，请重新查询。");
