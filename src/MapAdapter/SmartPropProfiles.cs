@@ -5,7 +5,7 @@ namespace Cs2MapAdapter;
 
 internal sealed record SmartPropControl(int[] ElementPath, string Locator, string Field, int Component,
     [property: JsonPropertyName("default")] float DefaultValue, float Min, float Max);
-internal sealed record SmartPropSlope(float MaxRisePerUnit, string Via);
+internal sealed record SmartPropSlope(float MaxRisePerUnit, string Via, bool AllowVertical = false);
 internal sealed record SmartPropFrame(string? LengthAxis, SmartPropSlope? Slope, string? WidthAxis, string? HeightAxis,
     float SurfaceOffset = 0, bool HorizontalOnly = false, string? PlaneRotationParameter = null);
 internal sealed record SmartPropParameterProfile(int Id, string Type, JsonElement Default, double? Min = null, double? Max = null);

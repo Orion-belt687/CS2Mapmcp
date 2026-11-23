@@ -27,7 +27,7 @@ const profile = z.strictObject({
 const lineProfile = profile.extend({
   fits: z.tuple([z.literal('line')]),
   frame: z.strictObject({ lengthAxis: z.literal('+Y'),
-    slope: z.strictObject({ maxRisePerUnit: z.number().nonnegative(), via: z.literal('roll') }) }),
+    slope: z.strictObject({ maxRisePerUnit: z.number().nonnegative(), via: z.literal('roll'), allowVertical: z.boolean().optional() }) }),
   controls: z.strictObject({ length: control.refine(entry => entry.field === 'm_vDeltaMax' && entry.component === 1) }),
 });
 const rectProfile = profile.extend({

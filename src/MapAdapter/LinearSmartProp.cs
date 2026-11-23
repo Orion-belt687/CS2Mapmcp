@@ -46,9 +46,9 @@ internal static class LinearSmartProp
         var length = line.Length();
         CheckLength(profile.Controls["length"], length);
         var run = new Vector2(line.X, line.Y).Length();
-        var maxSlope = profile.Frame.Slope!.MaxRisePerUnit;
-        if (!InBounds(start) || !InBounds(end) || run == 0 || MathF.Abs(line.Z) > run * maxSlope)
-            throw new QueryException("INVALID_ARGUMENT", $"该资产允许的升降量为水平长度 × {maxSlope}，坐标须在 ±32768 内。");
+        var slope = profile.Frame.Slope!;
+        if (!InBounds(start) || !InBounds(end) || (run == 0 ? !slope.AllowVertical : MathF.Abs(line.Z) > run * slope.MaxRisePerUnit))
+            throw new QueryException("INVALID_ARGUMENT", $"该资产允许的升降量为水平长度 × {slope.MaxRisePerUnit}，坐标须在 ±32768 内。");
         // Keep the locator on local +Y; tilt along that line using roll.
         float yaw = MathF.Atan2(-line.X, line.Y) * (180 / MathF.PI);
         float roll = MathF.Atan2(line.Z, run) * (180 / MathF.PI);
@@ -80,11 +80,13 @@ internal static class LinearSmartProp
 
     private static (Element Locator, float Length) ReadLength(Element node, SmartPropProfile profile)
     {
-        var maxSlope = profile.Frame.Slope!.MaxRisePerUnit;
+        var slope = profile.Frame.Slope!;
+        var maxSlope = slope.MaxRisePerUnit;
         if (!Equals(Field(node, "evaluationLocked"), false) || !Equals(Field(node, "scales"), Vector3.One) ||
             Field(node, "origin") is not Vector3 ||
             Field(node, "angles") is not QAngle { Pitch: 0 } angles ||
-            !(MathF.Abs(angles.Roll) <= MathF.Atan(maxSlope) * (180 / MathF.PI) + (maxSlope == 0 ? 0 : 0.00001f)) ||
+            !(slope.AllowVertical && MathF.Abs(angles.Roll) == 90 ||
+              MathF.Abs(angles.Roll) <= MathF.Atan(maxSlope) * (180 / MathF.PI) + (maxSlope == 0 ? 0 : 0.00001f)) ||
             Field(node, "shapeReferences") is not IList<Element> { Count: 0 } ||
             Field(node, "children") is not IList<Element> { Count: 0 })
             throw Unsupported("需要无外接形状、未缩放、未锁定的直段。");

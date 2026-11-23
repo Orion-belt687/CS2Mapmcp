@@ -1,95 +1,114 @@
 import { z } from 'zod';
 import { AppError } from './schemas.js';
 import { smartPropPath } from './model-schemas.js';
-import { pathPoint } from './path-geometry.js';
+import { registeredSmartProp } from './smart-prop-profiles.js';
+import { add, angle, clean, dot, intersection, length, normal, projectUp, rotation, scale, sourceAngles, sub, up,
+  type Vec3 } from './kit-geometry.js';
 import kitData from './SmartPropKits.json' with { type: 'json' };
 
-const pair = z.tuple([z.number(), z.number()]);
 const kitId = z.string().regex(/^[a-z0-9_]{1,64}$/);
-const jointSchema = z.strictObject({ asset: smartPropPath, angleDegrees: z.number().gt(0).lt(180),
-  pivot: pair, ports: z.tuple([pair, pair]) });
-const kitList = z.array(z.strictObject({ id: kitId, lineAsset: smartPropPath, joints: z.array(jointSchema).min(1) }))
-  .refine(entries => new Set(entries.map(kit => kit.id)).size === entries.length).parse(kitData);
-const kits = new Map(kitList.map(kit => [kit.id, kit]));
-export const smartPropKits = kitList;
+const vec = z.tuple([z.number(), z.number(), z.number()]);
+const mapPoint = z.tuple([z.number().min(-32768).max(32768), z.number().min(-32768).max(32768), z.number().min(-32768).max(32768)]);
+const unit = vec.refine(vector => Math.abs(length(vector) - 1) <= 1e-6);
+const portSchema = z.strictObject({ position: vec, direction: unit, up: unit })
+  .refine(port => Math.abs(dot(port.direction, port.up)) <= 1e-6);
+const joints = { ports: z.tuple([portSchema, portSchema]), symmetric: z.boolean() };
+const jointSchema = z.strictObject({ kind: z.literal('smartprop'), asset: smartPropPath, ...joints });
+const smartPropLine = z.strictObject({ kind: z.literal('smartprop'), asset: smartPropPath });
+const kitSchema = z.strictObject({ id: kitId, straight: smartPropLine,
+  joints: z.array(jointSchema).min(1).max(16), angleTolerance: z.number().gt(0).max(5).default(0.5) });
+export const smartPropKits = z.array(kitSchema).refine(entries => new Set(entries.map(kit => kit.id)).size === entries.length)
+  .parse(kitData).map(kit => ({ ...kit, lineAsset: kit.straight.asset }));
+const kits = new Map(smartPropKits.map(kit => [kit.id, kit]));
 
-export const kitRouteFit = z.strictObject({ kind: z.literal('kit_route'), kit: kitId,
-  points: z.array(pathPoint).min(2).max(16) });
-
-type Vec2 = [number, number];
+export const kitRouteFit = z.strictObject({ kind: z.literal('kit_route'), kit: kitId, points: z.array(mapPoint).min(2).max(16) });
 type Joint = z.infer<typeof jointSchema>;
-type PlacedJoint = { asset: string; yaw: number; origin: number[]; incoming: number[]; outgoing: number[]; reverse: boolean };
+type Port = z.infer<typeof portSchema>;
+type PlacedJoint = { joint: Joint; angles: Vec3; origin: Vec3; incoming: Port; outgoing: Port; reverse: boolean };
 const epsilon = 1e-6;
-const difference = (a: readonly number[], b: readonly number[]): Vec2 => [a[0] - b[0], a[1] - b[1]];
-const dot = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
-const heading = (v: Vec2) => Math.atan2(v[1], v[0]);
 const unsupported = (message: string) => new AppError('SMARTPROP_KIT_ROUTE_UNSUPPORTED', message);
+const smartProp = { type: 'place_smartprop', coordinateSpace: 'local' } as const;
 
-function direction(v: Vec2): Vec2 {
-  const length = Math.hypot(...v);
-  if (length < 0.01) throw unsupported('套件路线包含重复或过近的点。');
-  return [v[0] / length, v[1] / length];
+function direction(delta: Vec3) {
+  if (length(delta) < 0.01) throw unsupported('套件路线包含重复或过近的点。');
+  return normal(delta);
 }
 
-function matchJoint(joint: Joint, point: number[], incoming: Vec2, outgoing: Vec2): PlacedJoint | undefined {
-  const angle = Math.acos(Math.max(-1, Math.min(1, dot(incoming, outgoing)))) * 180 / Math.PI;
-  if (Math.abs(joint.angleDegrees - angle) > 0.001) return;
-  // Ports are ordered in the travel direction of the native straight asset.
-  for (const reverse of [false, true]) {
+function jointAngle(joint: Joint) {
+  const [a, b] = joint.ports;
+  return angle(scale(a.direction, -1), b.direction);
+}
+
+function matchJoint(joint: Joint, point: Vec3, incoming: Vec3, outgoing: Vec3, tolerance: number): PlacedJoint | undefined {
+  const turn = angle(incoming, outgoing);
+  if (Math.abs(jointAngle(joint) - turn) > tolerance || turn < epsilon || turn > 180 - epsilon) return;
+  const pivot = intersection(...joint.ports);
+  if (!pivot) throw unsupported(`接头 ${joint.asset} 的接口轴线没有可用交点。`);
+  for (const reverse of joint.symmetric ? [false, true] : [false]) {
     const [enter, exit] = reverse ? [joint.ports[1], joint.ports[0]] : joint.ports;
-    const localEnter = direction(difference(enter, joint.pivot));
-    const localExit = direction(difference(exit, joint.pivot));
-    const radians = heading([-incoming[0], -incoming[1]]) - heading(localEnter);
-    const sin = Math.sin(radians), cos = Math.cos(radians);
-    const rotate = ([x, y]: Vec2): Vec2 => [x * cos - y * sin, x * sin + y * cos];
-    if (dot(rotate(localExit), outgoing) < 1 - epsilon) continue;
-    const pivot = rotate(joint.pivot);
-    const origin = [point[0] - pivot[0], point[1] - pivot[1], point[2]];
-    const port = (offset: Vec2) => {
-      const rotated = rotate(offset);
-      return [origin[0] + rotated[0], origin[1] + rotated[1], origin[2]];
+    const arrive = scale(incoming, -1);
+    const rotate = rotation(normal(add(enter.direction, exit.direction)), enter.direction,
+      normal(add(arrive, outgoing)), arrive);
+    const origin = clean(sub(point, rotate(pivot)));
+    const port = (value: Port): Port => ({ position: clean(add(origin, rotate(value.position))),
+      direction: rotate(value.direction), up: rotate(value.up) });
+    const match = (value: Port, target: Vec3) => {
+      if (angle(value.direction, target) > tolerance + epsilon) return false;
+      const top = projectUp(target, up);
+      return length(top) < epsilon || angle(value.up, top) <= tolerance + epsilon;
     };
-    const degrees = Math.atan2(sin, cos) * 180 / Math.PI;
-    return { asset: joint.asset, yaw: degrees, origin, incoming: port(enter), outgoing: port(exit), reverse };
+    const a = port(enter), b = port(exit);
+    if (match(a, arrive) && match(b, outgoing))
+      return { joint, angles: sourceAngles(rotate), origin, incoming: a, outgoing: b, reverse };
   }
+}
+
+function checkSlope(segment: Vec3, maxSlope: number, allowVertical: boolean, index: number) {
+  const run = Math.hypot(segment[0], segment[1]);
+  if (run < epsilon ? !allowVertical : Math.abs(segment[2]) > run * maxSlope + epsilon)
+    throw unsupported(`第 ${index + 1} 段的坡度或竖直方向超出直段档案范围。`);
 }
 
 export function expandKitRoute(fit: z.infer<typeof kitRouteFit>) {
   const kit = kits.get(fit.kit);
   if (!kit) throw unsupported('套件未登记，请查询 map_edit_catalog 中的 kits。');
-  if (fit.points.some(point => point[2] !== fit.points[0][2]))
-    throw unsupported('套件路线的点须同高。');
-  if (Math.hypot(...difference(fit.points[0], fit.points.at(-1)!)) < 0.01)
+  if (length(sub(fit.points[0], fit.points.at(-1)!)) < 0.01)
     throw unsupported('当前套件需要首末点分开的开放路线。');
-  const edges = fit.points.slice(1).map((point, index) => direction(difference(point, fit.points[index])));
-  const points = fit.points.filter((_, i) => i === 0 || i === fit.points.length - 1 || dot(edges[i - 1], edges[i]) < 1 - epsilon);
-  const directions = points.slice(1).map((point, index) => direction(difference(point, points[index])));
-  const joints: Array<PlacedJoint | undefined> = new Array(points.length);
+  const edges = fit.points.slice(1).map((point, index) => direction(sub(point, fit.points[index])));
+  const points = fit.points.map((point, index) => ({ point, index }))
+    .filter(({ index }) => index === 0 || index === fit.points.length - 1 || angle(edges[index - 1], edges[index]) > epsilon);
+  const directions = points.slice(1).map(({ point }, index) => direction(sub(point, points[index].point)));
+  const placed = new Map<number, PlacedJoint>();
   for (let i = 1; i < points.length - 1; i++) {
-    let selected: PlacedJoint | undefined;
-    for (const joint of kit.joints) {
-      selected = matchJoint(joint, points[i], directions[i - 1], directions[i]);
-      if (selected) break;
+    const turn = angle(directions[i - 1], directions[i]);
+    const joints = [...kit.joints].sort((a, b) => Math.abs(jointAngle(a) - turn) - Math.abs(jointAngle(b) - turn));
+    let joint: PlacedJoint | undefined;
+    for (const part of joints) {
+      joint = matchJoint(part, points[i].point, directions[i - 1], directions[i], kit.angleTolerance);
+      if (joint) break;
     }
-    if (!selected) throw unsupported(`路线拐点 ${i + 1} 没有匹配的转角件。`);
-    joints[i] = selected;
+    if (!joint) throw unsupported(`路线拐点 ${points[i].index + 1} 为 ${turn.toFixed(2)}°，最接近的登记角度为 ${jointAngle(joints[0]).toFixed(2)}°。`);
+    placed.set(i, joint);
   }
   const operations = [];
-  const base = { type: 'place_smartprop', coordinateSpace: 'local' } as const;
-  for (let i = 0; i < directions.length; i++) {
-    const before = joints[i];
-    const after = joints[i + 1];
-    const start = before?.outgoing ?? points[i];
-    const end = after?.incoming ?? points[i + 1];
-    if (dot(difference(end, start), directions[i]) < 0.01)
-      throw unsupported(`第 ${i + 1} 段在扣除接头占用后没有可用长度。`);
+  for (const [i, heading] of directions.entries()) {
+    const before = placed.get(i), after = placed.get(i + 1);
+    const start = before?.outgoing.position ?? points[i].point;
+    const end = after?.incoming.position ?? points[i + 1].point;
+    const delta = sub(end, start);
+    if (dot(delta, heading) < 0.01) throw unsupported(`第 ${i + 1} 段在扣除接头占用后没有可用长度。`);
+    const profile = registeredSmartProp(kit.straight.asset);
+    const spec = profile?.fits[0] === 'line' && 'slope' in profile.frame ? profile.frame.slope : undefined;
+    if (!spec) throw unsupported('套件未登记可用的 SmartProp 直段。');
+    checkSlope(delta, spec.maxRisePerUnit, spec.allowVertical ?? false, i);
     if (before && after && before.reverse !== after.reverse)
       throw unsupported(`第 ${i + 1} 段两端要求相反的饰边朝向。`);
     const reverse = before?.reverse ?? after?.reverse ?? false;
-    operations.push({ ...base, asset: kit.lineAsset, fit: { kind: 'line',
+    operations.push({ ...smartProp, asset: kit.straight.asset, fit: { kind: 'line',
       start: reverse ? end : start, end: reverse ? start : end } });
-    if (after) operations.push({ ...base, asset: after.asset, fit: { kind: 'point',
-      origin: after.origin, angles: [0, after.yaw, 0] } });
+    if (after) operations.push({ ...smartProp, asset: after.joint.asset, fit: { kind: 'point',
+      origin: after.origin, angles: after.angles } });
+    if (operations.length > 32) throw unsupported('单个套件展开超过 32 个步骤。');
   }
   return operations;
 }

@@ -1,13 +1,16 @@
 [
   {
     "id": "inferno_railing_01",
-    "lineAsset": "models/generic/trimkit_01/trimkit_01_railing_generic.vsmart",
+    "straight": { "kind": "smartprop", "asset": "models/generic/trimkit_01/trimkit_01_railing_generic.vsmart" },
     "joints": [
       {
         "asset": "models/de_inferno/railing_kit_01/railing_kit_01_corners.vsmart",
-        "angleDegrees": 90,
-        "pivot": [0, 8],
-        "ports": [[0, 0], [-8, 8]]
+        "kind": "smartprop",
+        "ports": [
+          { "position": [0, 0, 0], "direction": [0, -1, 0], "up": [0, 0, 1] },
+          { "position": [-8, 8, 0], "direction": [-1, 0, 0], "up": [0, 0, 1] }
+        ],
+        "symmetric": true
       }
     ]
   }
