@@ -4,8 +4,8 @@ using ValveResourceFormat.ResourceTypes;
 
 try
 {
-    if (args is not ["smartprop"])
-        throw new ArgumentException("Usage: ResourceProbe smartprop < compiled-resource");
+    if (args is not ["smartprop" or "model"])
+        throw new ArgumentException("Usage: ResourceProbe <smartprop|model> < compiled-resource");
     using var input = Console.OpenStandardInput();
     using var data = new MemoryStream();
     var chunk = new byte[65536];
@@ -17,8 +17,12 @@ try
     data.Position = 0;
     using var resource = new Resource();
     resource.Read(data);
-    if (resource.DataBlock is not BinaryKV3 kv3) throw new InvalidDataException("Expected SmartProp DATA block.");
-    var result = SmartPropData.Extract(kv3.Data);
+    var result = (args[0], resource.DataBlock) switch
+    {
+        ("smartprop", BinaryKV3 kv3) => SmartPropData.Extract(kv3.Data),
+        ("model", Model model) => ModelGeometry.Read(model),
+        _ => throw new InvalidDataException("Unexpected compiled resource DATA block."),
+    };
     Console.WriteLine(JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     return 0;
 }
