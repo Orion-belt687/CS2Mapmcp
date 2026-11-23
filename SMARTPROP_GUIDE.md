@@ -169,3 +169,121 @@
 - 档案中的 `sha256` 必须与本机资源一致，不一致时沿用 `SMARTPROP_RESOURCE_CHANGED`。
 - 结构复读、Hammer 另存、Valve 编译、游戏验收分别记录，不要合并成"已完成"。
 - `default_only` 的资产一律不开放写回。
+
+## 6. 第二阶段：从“框架通用”到“取数自动、转角三维”
+
+本节写于 2026-11-23，依据是对 `smartprop` 分支 `aaf8c2c` 的代码审阅，以及 [P9-A9 实现记录](docs/development/P9/P9-A9通用SmartProp实现记录.md)。审阅只读了代码，没有构建或运行测试。本节内容优先于第 4 节中尚未完成的步骤。
+
+### 6.1 审阅结论
+
+第一阶段已经做到的：
+
+- 拟合代码（`LinearSmartProp.cs`、`RectSmartProp.cs`、`PathSmartProp.cs`）中没有资产路径或按资产分支的判断，轴向、偏移、路径引用名都从档案读取。
+- 记录中写明，登记防撞柱时 `src/` 下只有 `SmartPropProfiles.json` 发生变化。
+- `smart-prop-kits.ts` 的 `matchJoint` / `expandKitRoute` 不依赖具体资产，转角件只需提供数据。
+
+距离“任何套件的拐弯都用同一套代码”还差下面四点：
+
+| 编号 | 缺口 | 证据 |
+| --- | --- | --- |
+| G1 | 接口数据只能人工逆向。Valve 资产不声明“从哪接、朝哪”，`[0,0]`、`[-8,8]` 是读 `railing_01_crn_a.vmdl_c` 顶点推出来的；第 4 节步骤 1 的自动提取没有做，`smartprop_describe` 只能查已有档案。 | `SmartPropKits.json`；A9 记录中“栏杆套件复用……”一段 |
+| G2 | 转角模型只有二维：接口是 `[x, y]`，方向只取水平朝向，路线要求同高，角度须与登记值相差不超过 0.001°。落水管、通风管的竖向弯头、45° 弯和三通无法表达。 | `smart-prop-kits.ts` 中的 `pair`、`heading`、“套件路线的点须同高” |
+| G3 | 套件只接受 SmartProp 直段（`lineAsset`）。直段为普通模型的套件放不进来。 | `SmartPropKits.json` 的 schema |
+| G4 | 第 4 节步骤 0 没有结论。`m_ClassNames` 全部手抄，复读要求逐项一致；所有档案 `parameters` 为 `{}`、`variants` 为 `null`；3 个档案的 `level` 为 `null`。 | `SmartPropProfiles.json`；`SmartPropInstance.cs` 约 42 行 |
+
+拐弯方式可分三类，代码先判断类别再分派：
+
+1. **拼接式**：直段加转角件，例如 Inferno 栏杆，用 `kit_route`。
+2. **资产自带路径**：例如防鸟刺、`*_path.vsmart`，用 `path`，不需要转角件。
+3. **模型拼装**：直段和弯头都是普通 `.vmdl`，例如现有 `place_drainpipe_run` 使用的 `gk01_pipe_01_*`。这一类需要 G3 的扩展。
+
+### 6.2 实施步骤
+
+顺序固定：P2-0 → P2-1 → P2-2 → P2-3 → P2-4。完成 P2-1 之前不新增资产档案。每步单独提交，提交前按 AGENTS.md 请求批准。
+
+#### P2-0：补完步骤 0 对照实验（G4）
+
+按第 4 节步骤 0 执行，重点是两个问题：
+
+- Hammer 另存后，`m_ClassNames` 和 `m_ClassVersions` 是否会被改写；
+- 写入空列表或推导出的列表，能否正常求值、另存和编译。
+
+把结论写进 A9 记录的新小节。如果 Hammer 会改写类列表，就把复读校验从“逐项相等”改为“档案列表是另存后列表的子集”，或者只校验 `elementPath` 和手柄，并补一条回归：另存过的实例仍能 `edit_smartprop`。
+
+同时补齐 `level`：
+
+- 屋瓦、防鸟刺、转角件按已有证据赋值，至少为 `fit_verified`；
+- 没有 Hammer 证据的不得高于 `default_only`；
+- `level` 不再允许为 `null`，同时收紧 `smart-props.ts` 中的 schema。
+
+#### P2-1：自动提取与档案草稿（G1，解决“加一个资产要人工逆向”）
+
+1. 把 A9 记录中使用的“现有 VRF 探针”正式化：
+   - 源码进入仓库，或在 `config/*.local.json` 中登记为外部工具；
+   - 不要依赖 `.local/bin/probe` 中的旧产物；
+   - 子进程按 AGENTS.md 校验参数、路径、退出码和超时，以 UTF-8 读取输出。
+2. 新增 `smartprop_extract { projectId, asset }`，也可以作为 `smartprop_describe` 的 `draft: true` 模式。它读取已登记来源中的 `.vsmart_c`，输出：
+   - 根节点暴露的变量：`m_Variables` 中 `m_bExposeAsParameter = true` 的项，含名称、类型、默认值；
+   - 全部 `CreateSizer` / `CreateRotator` / `CreateLocator`：`m_nElementID`、输出变量名、默认值、所在轴分量；
+   - `PickOne` 的元素 ID 和选项数；
+   - 拐弯类别特征：是否含 `PlaceOnPath`（类别 2）、`FitOnLine`、嵌套 `SmartProp`、`Trace*` 操作；
+   - 引用的全部 `.vmdl`，供 P2-3 推算接口；
+   - 资源中实际出现的 `_class` 列表，作为 `classNames` 的候选，是否采用取决于 P2-0 的结论。
+3. 输出格式与 `SmartPropProfiles.json` 的条目一致，不能确定的字段填 `null`，并附 `evidence`（元素 ID 与原始值）。
+4. 搜索覆盖 `models/` 和 `smartprops/` 两个前缀，核对 `model-schemas.ts` 的 `smartPropPath`。
+
+完成标准：
+
+- 对 6 个已登记资产生成草稿，所有已登记字段（`elementPath`、`locator`、`default`、`classNames`、`pathReference`）与现有档案一致；
+- 对 3 个未登记资产生成草稿，分别是 `ladder_01.vsmart`、`gutter_kit_pipes_generic_01.vsmart`、`italy_windowkit01_window_01.vsmart`，并在记录中列出哪些字段仍需人工确认；
+- 在测试中加入“草稿与现有档案逐字段比较”。
+
+#### P2-2：三维接口与转角匹配（G2）
+
+把 `SmartPropKits.json` 中的接头描述改为三维，二维条目自动迁移：
+
+```json
+{
+  "asset": "models/de_inferno/railing_kit_01/railing_kit_01_corners.vsmart",
+  "kind": "smartprop",
+  "ports": [
+    { "position": [0, 0, 0], "direction": [0, -1, 0], "up": [0, 0, 1] },
+    { "position": [-8, 8, 0], "direction": [-1, 0, 0], "up": [0, 0, 1] }
+  ],
+  "symmetric": true
+}
+```
+
+- `direction` 指向离开接头的方向，`up` 用于确定截面滚转。`angleDegrees` 和 `pivot` 不再需要，由两个接口推出。
+- 匹配算法：对路线拐点的入向 `a` 和出向 `b`，求一个刚体旋转，使某个接口的 `-direction` 对齐 `a`，另一个接口的 `direction` 对齐 `b`，同时 `up` 与路线的参考上方向一致。允许交换两个接口（`symmetric`）。角度容差改为可配置，默认 0.5°。
+- 路线允许不同高度，但每一段都必须落在直段资产允许的坡度内；竖直段需要直段档案声明支持竖直方向。
+- 一个套件可以登记多个接头（90°、45°、竖向上弯、竖向下弯）。匹配时按角度选择，没有匹配项时返回拐点序号和最接近的可用角度。
+- 现有 Inferno 栏杆回归必须逐字段一致，只允许接口数据从二维迁移为三维。
+
+#### P2-3：接口推算（G1 的后半段）
+
+对转角件引用的模型，从网格推算候选接口，人工只需确认：
+
+- 读取模型顶点（复用 A9 中读取 `railing_01_crn_a.vmdl_c` 的方法），找到包围盒上截面面积最大的两个开口平面，或者两组共面的边界环；
+- 输出每个开口的中心、外法线和截面上方向，作为 `ports` 草稿；
+- 草稿须附置信信息（开口环是否闭合、两端截面是否相同）。置信不足时只输出包围盒端面，标为 `needs_review`。
+
+完成标准：
+
+- 对 Inferno 转角推算出的接口，与人工值 `[0,0]`、`[-8,8]` 误差在 0.5 单位以内；
+- 对落水管弯头推算出一组三维接口，在 Hammer 中由用户确认。
+
+#### P2-4：模型直段与落水管套件（G3）
+
+- 套件直段改为两种形式之一：`{ kind: "smartprop", asset }`（现状），或 `{ kind: "model", modules: [{ model, length }], filler?: "scale" | "none" }`。模型直段按模块长度拼接，余量按 `filler` 处理，不能处理时拒绝。
+- 接头同样允许 `kind: "model"`，放置时生成 `prop_static`，复用 `place_drainpipe_run` 已有的模型校验和摆放代码。
+- 首个样本：用 `gk01_pipe_01_*` 登记一个落水管套件，路线为“檐口水平段 → 竖向下弯 → 竖直段”。与现有 `place_drainpipe_run` 的输出做外观对照。之后 `place_drainpipe_run` 可以改为调用该套件，旧输出保持兼容。
+- 第二个样本由用户从选材清单中挑选一种通风管或管道套件，用来证明“同一套拐弯代码兼容不同套件”：除了档案和套件 JSON，不允许修改任何代码。在记录中列出变更文件的哈希对照，做法与 A9 中防撞柱的对照相同。
+
+### 6.3 第二阶段验收
+
+- `src/` 中的代码与资产无关：新增套件只改 `SmartPropProfiles.json` 和 `SmartPropKits.json`，有哈希对照为证。
+- 至少两种不同套件（栏杆加管道或通风管）共用同一套 `expandKitRoute`，其中至少一种包含竖向弯头。
+- 每个档案的 `level` 都非空，并附有对应证据。
+- 结构复读、Hammer 另存、Valve 编译、游戏验收分别记录。
+- 完成后更新 `CLAUDE_REVIEW.md` 第 10 项和 `docs/README.md` 能力表的 SmartProp 行，然后停止 SmartProp 开发，进入收尾路线。
