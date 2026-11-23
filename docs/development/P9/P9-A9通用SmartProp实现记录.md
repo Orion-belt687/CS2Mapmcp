@@ -105,4 +105,16 @@
 
 保存件回归将防鸟刺末端从 `[2320,388,256.125]` 移到 `[2320,380,256.125]`。原实例、路径、节点 UUID、数值引用及求值类列表保持一致。计划为 `9dc53fd2-29f4-4ea5-8ee4-fe64fa495703`，回归报告位于 `.local/p9/smartprop-hammer-xEtLm0/report.json`。
 
+资源草稿核对完成后，按 zoo 类列表登记灯具 `point`，等级为 `default_only`。`place_smartprop` 和 `edit_smartprop` 接受 `parameters: { Enable_Glass: false }` 与 `seed`。编辑保留既有参数 UUID，按需为首次覆盖增加 DMX 字段。`variant` 仅接受资产档案明确登记的选项。未登记资产从只读草稿起步，放置需有已核对的资产档案。
+
 三个直段的 `elementPath` 对应元素 ID，分别为檐沟 `[409]`、栏杆 `[586]`、铁链围栏 `[466]`。屋瓦 `[60,59]` 则是从祖先元素到控件所属元素的 ID 链。证据来自编译资源的 `m_nElementID` 和已登记实例的控件路径。
+
+### 资源草稿与三维接口
+
+用 `dotnet build src/ResourceProbe/ResourceProbe.csproj -p:RestoreLockedMode=true` 构建可选探针，再用 `smartprop_extract { projectId, asset }` 从已登记资源来源读取 `.vsmart_c`。`smartprop_describe` 对未登记资源返回同一份只读草稿。`evidence.observedClasses` 保留资源内的全部 `_class`，`classNames` 将变量类和选择条件类移出，加入 `CSmartPropRoot` 后与六个登记档案逐项相同。草稿的几何轴、可用尺寸范围、支持等级和拟合方式留空。`models/` 与 `smartprops/` 都可搜索和读取。[草稿回归](../../../tests/p9-smartprop-extract-smoke.mjs)
+
+| 未登记资产 | 提取结果 | 仍需人工确认 |
+| --- | --- | --- |
+| `ladder_01.vsmart` | 3 个暴露参数、2 个模型、无手柄 | 开合表现、安装原点、攀爬与退出空间 |
+| `gutter_kit_pipes_generic_01.vsmart` | 16 个暴露参数、23 个手柄、11 个选件、21 个模型 | 各选件用途、局部转角方向、尺寸及吸附范围 |
+| `italy_windowkit01_window_01.vsmart` | 3 个暴露参数、2 个选件、6 个模型、无手柄 | 正反面、嵌入深度和与窗洞的适配 |

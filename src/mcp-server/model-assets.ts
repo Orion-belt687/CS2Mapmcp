@@ -208,6 +208,40 @@ export async function smartPropHash(config: Config, projectId: string, name: str
   if (!validName(name, 'smartprop')) throw new AppError('SMARTPROP_RESOURCE_INVALID', 'SmartProp 资源路径无效。');
   return configuredResourceHash(config, projectId, name);
 }
+export async function probeAssetBytes(config: Config, projectId: string, name: string, kind: 'smartprop' | 'model') {
+  if (!validName(name, kind)) throw new AppError('INVALID_ARGUMENT', '资源路径无效。');
+  const compiled = name + '_c';
+  const limit = 32 * 1024 * 1024;
+  const checkSize = (size: number) => {
+    if (size === 0 || size > limit) throw new AppError('RESOURCE_INPUT_LIMIT', '编译资源必须为非空且不超过 32 MiB。');
+  };
+  let result: Buffer | undefined;
+  for (const source of uniqueAssetSources(config, projectId)) {
+    let content: Buffer | undefined;
+    if (source.kind === 'vpk') {
+      for await (const entry of packedEntries(source.directory)) {
+        if (entry.resource !== compiled) continue;
+        checkSize(entry.preload.length + entry.size);
+        content = entry.size ? Buffer.concat([entry.preload, await bytes(entry.file, entry.offset, entry.size)]) : entry.preload;
+        break;
+      }
+    } else {
+      const file = path.join(source.gameAddonRoot, compiled);
+      await noLinks(file);
+      try {
+        const info = await stat(file);
+        if (!info.isFile()) continue;
+        checkSize(info.size);
+        content = await bytes(file, 0, info.size);
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    }
+    if (!content) continue;
+    if (result) throw new AppError('ASSET_AMBIGUOUS', '多个资源来源含有同名条目：' + name);
+    result = content;
+  }
+  if (!result) throw new AppError('ASSET_NOT_FOUND', '配置的搜索来源中没有资源：' + name);
+  return result;
+}
 export async function environmentResourceHash(config: Config, projectId: string, name: string) {
   if (!validName(name, 'material') && !(name.length <= 256 && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.vpost$/.test(name)))
     throw new AppError('ENVIRONMENT_RESOURCE_INVALID', '环境资源名无效。');

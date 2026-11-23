@@ -17,6 +17,7 @@ import { AppError, id, guid, snapshot, mapInput, summaryOutput, findOutput, getO
 import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
 import { planEdit, applyEdit, editInput } from './connection-edits.js';
 import { editCatalog, editCatalogInput } from './edit-catalog.js';
+import { extractSmartProp, extractSmartPropInput } from './smartprop-extract.js';
 import { catalogInput, entityCatalog } from './point-entities.js';
 import { planCreation, createMap, creationInput, publishInput } from './map-creation.js';
 import { searchAssets, searchInput } from './model-assets.js';
@@ -90,8 +91,10 @@ register('map_inspect_mesh_contact', '按快照检查两块静态网格的接触
   mapInput.extend({ snapshotId: snapshot, objectIds: meshPair }),
   async input => query('mesh-contact', await mapPath(config, input.projectId, input.mapId), input,
     z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, objectIds: meshPair, kind: z.string(), joinableGeometry: z.boolean() }).passthrough()));
-register('smartprop_describe', '核对 SmartProp 资源哈希并读取已登记资产的支持等级、拟合方式与控件。',
+register('smartprop_describe', '核对 SmartProp 资源。已登记资产返回档案，其他已发现资源返回提取草稿。',
   describeSmartPropInput, input => describeSmartProp(config, input));
+register('smartprop_extract', '读取已登记来源的编译 SmartProp，提取配置草稿和资源证据。',
+  extractSmartPropInput, input => extractSmartProp(config, input));
 register('map_inspect_smartprop', '读取指定快照上的 SmartProp 输入字段和支持等级。已支持的直段、矩形和路径另返回相应的尺寸或节点。',
   mapInput.extend(smartPropSelection).strict(),
   async input => query('smartprop', await mapPath(config, input.projectId, input.mapId), input,

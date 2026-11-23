@@ -67,6 +67,11 @@ internal static class BatchEdits
                             (root, var changedPath) = PathSmartProp.Edit(doc, resolved);
                             detail = Json(changedPath);
                         }
+                        else if (SmartPropOptions.Requested(resolved))
+                        {
+                            (root, var changedOptions) = SmartPropOptions.Edit(doc, resolved, saved);
+                            detail = Json(changedOptions);
+                        }
                         else
                         {
                             var resized = LinearSmartProp.Edit(doc, resolved);

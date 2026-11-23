@@ -124,5 +124,23 @@
     "legacyLinear": false,
     "allowAdditionalConfigurations": false,
     "notes": "Inferno 默认样式直角件，沿用资产默认参数，接口位置已复读，用户已确认栏杆外观与碰撞。"
+  },
+  {
+    "asset": "models/generic/interior_lamp_kit_03/interior_lamp_kit_03.vsmart",
+    "sha256": "9E97E1A469881B701700F30E27FE8980380639D82D7C63FC0776F73232B04173",
+    "level": "default_only",
+    "fits": ["point"],
+    "frame": {},
+    "classNames": [
+      "CSmartPropElement_Group", "CSmartPropElement_Model", "CSmartPropElement_ModifyState",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_RandomRotation", "CSmartPropOperation_Rotate",
+      "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {},
+    "parameters": { "Enable_Glass": { "id": 21, "type": "bool", "default": true } },
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": true,
+    "notes": "沿用 zoo 类列表的点放置，启用已取证的玻璃布尔参数，等待 Hammer 另存。"
   }
 ]

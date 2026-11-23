@@ -8,9 +8,12 @@ internal sealed record SmartPropControl(int[] ElementPath, string Locator, strin
 internal sealed record SmartPropSlope(float MaxRisePerUnit, string Via);
 internal sealed record SmartPropFrame(string? LengthAxis, SmartPropSlope? Slope, string? WidthAxis, string? HeightAxis,
     float SurfaceOffset = 0, bool HorizontalOnly = false, string? PlaneRotationParameter = null);
+internal sealed record SmartPropParameterProfile(int Id, string Type, JsonElement Default, double? Min = null, double? Max = null);
+internal sealed record SmartPropVariant(int[] ElementPath, int Choice);
 internal sealed record SmartPropProfile(string Asset, string Level, string[] Fits, SmartPropFrame Frame,
     string[] ClassNames, Dictionary<string, SmartPropControl> Controls, bool LegacyLinear, bool AllowAdditionalConfigurations,
-    string? PathReference = null, bool UsesTrace = false);
+    string? PathReference = null, bool UsesTrace = false, Dictionary<string, SmartPropParameterProfile>? Parameters = null,
+    Dictionary<string, SmartPropVariant>? Variants = null);
 
 internal static class SmartPropProfiles
 {

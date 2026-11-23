@@ -199,6 +199,7 @@ internal static class WorldGeometry
                     root = NewNode("CMapSmartProp", line.Start, line.Angles);
                     smartProp = LinearSmartProp.Initialize(doc, root, line.Profile, line.Length, Id, Reference());
                 }
+                if (SmartPropOptions.Requested(op)) SmartPropOptions.Apply(doc, root, op, Id, false);
                 break;
             case "create_world_cable":
                 (root, cable) = CableGeometry.Create(doc, op, Material(op), AllocateMesh(), serial);
