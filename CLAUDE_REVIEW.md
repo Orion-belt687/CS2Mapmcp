@@ -62,7 +62,7 @@
 7. **`map_edit_catalog` 查 `compose` 只返回一个占位壳**（源码）
    - 后果：哪些操作只能放在 compose 里用（水池、喷泉、窗套、梯子等），agent 要读长描述才知道。
 8. **资源白名单很窄，而且只能撞错才发现**（源码）
-   - 圆柱和拱形只能用 2 种 dev 材质，混合材质 2 种，SmartProp 2 个资产，且锁死哈希。
+   - 圆柱和拱形只能用 2 种 dev 材质，混合材质 2 种。直段 SmartProp 的目录已列出档案与支持等级，放置仍校验资源哈希。
    - 建议：目录直接返回每个操作允许的资源列表。
 9. **坐标空间混用**（源码）
    - 创建操作用 `local`，变换和复制用 `world`，混合涂刷用 `mesh_local`。
@@ -70,9 +70,9 @@
 
 ### C. SmartProp（收尾前的最后一块）
 
-10. **每加一个资产都要改 TS 和 C# 代码**（源码）
-    - 现状：[smart-props.ts](src/mcp-server/smart-props.ts) 用 `z.enum` 和哈希常量硬编码资产，[LinearSmartProp.cs](src/MapAdapter/LinearSmartProp.cs) 也要跟着改。
-    - 建议：改成一张登记表，每项写路径、哈希、形态（点 / 直段 / 路径）、长度范围和可调变量。对外合并为通用的 `place_smartprop` 和 `map_inspect_smartprop`，目录返回可用资产。之后加资产只需加数据。
+10. **直段 SmartProp 已迁到共享档案**
+    - 檐沟与栏杆沿用旧调用。防撞柱只添加 JSON 档案，就能通过通用接口放置、复读和改长。[共享档案](src/MapAdapter/SmartPropProfiles.json) · [实现和验收](docs/development/P9/P9-A9通用SmartProp实现记录.md)
+    - `point`、`rect`、`path`、套件路由和未登记资产的自动提取仍待各自取证。
 
 ### D. 工程管理
 

@@ -41,5 +41,26 @@
     "legacyLinear": true,
     "allowAdditionalConfigurations": false,
     "notes": "带额外嵌套控件的实例不支持改长。"
+  },
+  {
+    "asset": "models/generic/bollard_kit_01/bollard_kit_01.vsmart",
+    "sha256": "17B966D574BEC7F08FDEB4BA0852D0B4518C16378EDA8D6EAC8B434844377432",
+    "level": "fit_verified",
+    "fits": ["line"],
+    "frame": { "lengthAxis": "+Y", "slope": { "maxRisePerUnit": 0, "via": "roll" } },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_CreateLocator", "CSmartPropOperation_CreateSizer",
+      "CSmartPropOperation_Scale", "CSmartPropOperation_SetTintColor", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "length": { "elementPath": [466], "locator": "", "field": "m_vDeltaMax", "component": 1,
+        "default": 128, "min": 256, "max": 420 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": false,
+    "notes": "默认样式为铁链围栏，支持同高端点和 256–420 单位的长度。Hammer 外观已确认，另存待验。"
   }
 ]

@@ -8,6 +8,7 @@
 | 想查某项功能如何设计、实际实现到哪一步？ | [开发文档逐篇索引](development/README.md)，设计和验收分列 |
 | agent 自行创建、编辑地图的后续路线是什么？ | [自主地图创作路线与阶段划分](development/planning/Agent自主地图创作路线与阶段划分.md)，确定 P5 收尾与 P6–P9 的目标和验收 |
 | P5 准备做什么？ | [官方实体节点规划](development/planning/P5地图实体与连接编辑规划.md)，覆盖节点发现、属性、创建与 I/O |
+| 如何沿直线放檐沟、栏杆或防撞柱？ | [A9 通用 SmartProp](development/P9/P9-A9通用SmartProp实现记录.md)，含通用接口、旧调用兼容和联合验收 |
 | P9 如何扩展形体、复用资源并完成可玩地图？ | [P9 开发设计](development/P9/README.md)，包含分批范围与本地试玩验收 |
 | 如何验证天空、光照、雾和视距编辑？ | [P7-D 功能验证手册](development/P7/P7-D功能验证手册.md)，含自动回归、MCP 调用及 Hammer/游戏判据 |
 | 模型、动画等想法记在哪里？ | [未来可能实现功能](development/planning/未来可能实现功能.md)，集中维护未排期方向 |
