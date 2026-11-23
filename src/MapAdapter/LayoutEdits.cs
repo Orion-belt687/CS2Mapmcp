@@ -15,7 +15,7 @@ internal static class LayoutEdits
     private static object? Field(Element e, string k) => !e.Stub && e.TryGetValue(k, out var v) ? v : null;
     private static QueryException Block(string s) => new("LAYOUT_DEPENDENCY", s);
     private static bool Node(Element e) => e.ClassName is "CMapMesh" or "CMapGroup" or "CMapEntity" or "CMapInstance";
-    private static bool DeleteNode(Element e) => Node(e) || e.ClassName is "CMapSmartProp" or "CMapStaticOverlay";
+    private static bool DeleteNode(Element e) => Node(e) || e.ClassName is "CMapSmartProp" or "CMapStaticOverlay" or "CMapPath";
     private static IEnumerable<Element> Links(object? value) => value switch {
         Element one => [one], IEnumerable<Element> many => many, _ => [] };
     private static bool Owned(string k) => k is "children" or "entity_properties" or "connectionsData" or "relayPlugData" or
@@ -33,9 +33,11 @@ internal static class LayoutEdits
                 foreach (var child in Links(attr.Value))
                 {
                     if (attr.Key == "target" && e.ClassName == "CMapInstance" && child is { Stub:false, ClassName:"CMapGroup" }) continue;
-                    bool smartData = deleting && (e.ClassName == "CMapSmartProp" && attr.Key == "nodeData" ||
+                    bool smartData = deleting && (e.ClassName == "CMapSmartProp" &&
+                        (attr.Key == "nodeData" || attr.Key == "shapeReferences" && child.ClassName == "DmElement") ||
                         e.ClassName == "DmElement" && attr.Key is "evaluationVersion" or "parameters" or "configuration" or "values" or "value" or "m_LocatorConfig");
-                    if ((!Owned(attr.Key) && !smartData) || attr.Key == "children" && !(Node(child) || deleting && DeleteNode(child)))
+                    bool pathNode = deleting && e.ClassName == "CMapPath" && child.ClassName == "CMapPathNode";
+                    if ((!Owned(attr.Key) && !smartData) || attr.Key == "children" && !(Node(child) || deleting && DeleteNode(child) || pathNode))
                         throw Block($"未知成员关系 {e.ID}.{attr.Key} → {child.ID}");
                     queue.Enqueue(child);
                 }

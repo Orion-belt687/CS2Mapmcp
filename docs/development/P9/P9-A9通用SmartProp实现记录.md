@@ -8,7 +8,7 @@
 - 在 `compose.steps[].operation` 中使用 `place_smartprop`，传 `asset`、`coordinateSpace: "local"` 与 `fit: { kind: "line", start, end }`。用 `edit_smartprop` 传 `objectId` 和 `length` 固定起点调长，也可以传 `objectId` 和 `start/end` 重新拟合。
 - 檐沟和栏杆继续支持 `place_linear_smartprop`、`resize_linear_smartprop`。原操作字段、预览、定位器身份和候选限制沿用。`map_inspect_smartprop` 增加 `instance`，含变换、原始配置、参数、形状引用和支持等级。可识别的直段仍返回 `prop`、`locatorId` 和 `locatorReferenceId`。原始浮点按项目的 IEEE 754 十六进制表示。
 - TS 和 C# 构建读取并分发同一份 [SmartPropProfiles.json](../../../src/MapAdapter/SmartPropProfiles.json)。浮点拟合沿用适配器的单精度计算。档案登记资产标识、哈希、局部轴、坡度、长度范围、求值类及手柄映射。
-- 这轮的写入范围是登记的 `line`。点放置、参数覆盖、自动提取、矩形、路径和套件路由仍按 [实施指导](../../../SMARTPROP_GUIDE.md) 分别取证。三种资产的编辑均返回独立候选。
+- 直段迁移轮登记了三种 `line` 资产，编辑均返回独立候选。矩形、原生路径、已登记点件和套件转角见下文。通用参数覆盖和自动提取仍按 [实施指导](../../../SMARTPROP_GUIDE.md) 取证。
 
 | 资产 | 定位器和默认长度 | 编辑范围 | 档案等级 |
 | --- | --- | --- | --- |
@@ -46,3 +46,41 @@
 ## 复跑
 
 `npm.cmd run build` 后运行 [p9-smartprop-profiles-smoke.mjs](../../../tests/p9-smartprop-profiles-smoke.mjs)，依次传入本机 `seed.vmap`、`pak01_dir.vpk` 和 `smartprop_zoo.vmap`。脚本输出新一轮候选目录及快照。
+
+## Streetscape 屋瓦矩形放置
+
+`place_smartprop` 的 `fit.kind: "rect"` 接受 `surface: { meshId, topologyHash, faceId }`、面上 `center`、`width`、`height`，可选 `widthDirection`。坐标空间使用 `local`，支承网格为 world 直属，中心按 world 坐标填写。适配器复用贴面工具的面和拓扑校验，四角都须在凸支承面内。水平面宽边默认沿 +X，进深方向由面法线和宽边确定。支承面用于放置时计算姿态，屋瓦保存为独立实例。
+
+首个档案是 Valve 的 `roof_shingles_generic_01.vsmart`。本机资源和 zoo 实例 `235c25c5-ffca-4d66-a8e4-b84b6a50c8be` 均记录路径 `[60,59]` 上的 `Length` 和 `Height`。两者默认 128，以 `m_vDeltaMin` 的 X、Y 分量分别记录宽度和进深。屋瓦内部转向后，资产局部宽边为 +Y，进深为 −X。档案仅开放水平朝上屋面，沿法线提起 0.5 单位。原生檐口和收边由 Valve 资产求值。Hammer 控件复核前支持等级为空。
+
+主候选和尺寸对照使用同一基线、屋顶面和中心。256 × 128 与 192 × 160 分别复读到 `Length/Height` 偏移 `[-128,0]` 和 `[-64,-32]`。过期拓扑、中心离面、矩形角点越界和尺寸越界均被拒绝。语义差异中，既有元素只更新 `world.children` 以加入新实例。可用 [矩形定向回归](../../../tests/p9-smartprop-rect-smoke.mjs) 重放，参数依次为 Streetscape 基线 VMAP 与本机 `pak01_dir.vpk`。联检主候选为 `.local/p9/streetscape-rect-TPMQQK/review/maps/mcp_streetscape_stock.vmap`，书店屋顶样片中心为 `[2084,172,256]`。
+
+## 原位改尺寸、原生路径与套件转角
+
+| 操作 | 入口和已验证范围 |
+| --- | --- |
+| 矩形原位改尺寸 | `edit_smartprop { objectId, size: { width, height }, surface }`。重新核对同一中心、朝向和面上四角，保留对象与定位器 ID。Hammer 省略的零位移按零读取，保留附加默认参数及不影响贴面的配置。有非零内部倾角、偏移手柄或外部共享的实例会拒绝修改。 |
+| 原生路径 | `place_smartprop` 接受 `fit: { kind: "path", path: { kind, points } }`。`kind` 支持 `polyline` 与 `cubic_bezier`，沿用既有控制点和采样预算。写入 world 直属 `CMapPath` 及子节点 `CMapPathNode`。`edit_smartprop { objectId, path }` 用于独占路径的同节点数原位编辑。 |
+| 套件转角 | 使用 `fit: { kind: "kit_route", kit: "inferno_railing_01", points }`。TS 用 [套件档案](../../../src/mcp-server/SmartPropKits.json) 展开成直段 `line` 和转角 `point` 步骤并按普通组合计划重放。当前套件接平面直角，接受两种走向。扣除接头后的直段须满足资产范围，饰边无法对齐的相邻转角会拒绝。 |
+
+防鸟刺样本 `25bcb17e-5beb-4de3-80c4-0126d7741d51` 的 `shapeReferences[0].value` 包含 `referenceName=Spikes_Path` 与数值型 `targetReferenceID`，对应原生路径的 `referenceID`。路径类型 `path_generic`，样本插值值为 1，闭合为 false；节点类为 `path_node_generic`，世界坐标保存在节点原点。防鸟刺档案标记 `usesTrace: true`，最终落点由 Valve 求值。删除正在引用的路径时，需一并选择其引用对象。
+
+栏杆套件复用已有直段档案中的 Inferno 默认模型。转角图元 `railing_01_crn_a.vmdl_c` 顶点在局部 Y=0 处围绕 X=0，在 X=−8 处围绕 Y=8。由此登记两侧接口 `[0,0]`、`[-8,8]`，理论拐点为 `[0,8]`。本轮样例从 `[1840,336,264]` 经 `[2000,336,264]` 转向 `[2000,480,264]`，直段分别止于 `[1992,336,264]` 与起于 `[2000,344,264]`。转角点放置沿用已登记资产的默认样式。
+
+本轮从已另存的屋瓦 VMAP 复读，保持原中心 `[2084,172,256]` 把 256 × 128 改为 288 × 160。附加参数和变体配置复读一致。单独在 224 × 192 支承面放置 192 × 160 瓦面，补足不同支承面对照。三节点防鸟刺路径改末端时保留路径和节点 ID，贝塞尔预览的采样偏差上限为 1。原生路径共享、超限节点、过期拓扑和非法转角分别有拒绝验证。重放见 [联合定向回归](../../../tests/p9-smartprop-route-smoke.mjs)，依次输入另存的屋瓦 VMAP、`pak01_dir.vpk` 和屋瓦 UUID。
+
+## Streetscape 集中验收
+
+当前候选为 `mcp_lab/mcp_streetscape_stock`，文件位于 `.local/p9/streetscape-smartprop-gallery-iUQE57/review/maps/mcp_streetscape_stock.vmap`。从 `LIBRERIA` 书店上方俯看，目录中的 6 种资产、5 种拟合方式集中在屋顶和临街屋檐。
+
+| 样例 | 位置和检查项 |
+| --- | --- |
+| `line` 斜檐沟 | 临街屋檐 `[1776,34,253]` 向东，核对微坡和檐口衔接。 |
+| `line` 平面护栏 | 屋顶西边 `[1788,104,256]` 至 `[1788,296,256]`，核对底座和两端。 |
+| `line` 铁链围栏 | 屋顶后缘 `[2040,472,256]` 至 `[2376,472,256]`，核对柱脚和链条。 |
+| `rect` 屋瓦 | 中心 `[2084,172,256]`，核对 288 × 160 的手柄、方向和收边。 |
+| `path` 折线与曲线防鸟刺 | 屋顶东边 `[2260,280,256.125]` 起是三节点折线，西侧 `[1840,108,256.125]` 起是向东弯的曲线，核对折点、弧线和贴面。 |
+| `point` 独立转角件 | 中后部 `[2080,352,256]`，核对默认样式。 |
+| `kit_route` Inferno L 形栏杆 | 西北侧拐点 `[2000,336,264]`，核对两侧接缝和饰边朝向。 |
+
+集中候选的 MCP 计划为 `2b03d898-0c69-475e-80dd-76afa0ec3122`，基线快照为 `48C5E335625F5EC6871FC5D43B7C87AA4B02F653E36A58F8C8DA1C59D9B00A08`，候选快照为 `4FA4F5B8ABE82CC3095F46978D11AEBE5A87F540BAA7E221899AC008625B577B`。结构复读确认 10 个实例，已有元素只有 `world.children` 更新。上一轮联合候选中的屋瓦、折线防鸟刺和 L 形栏杆通过 Valve 编译，该次编译 46 项成功、0 项失败。集中候选用于 Hammer 复核，日志和对象 UUID 见同一运行目录的 `report.json` 与 `tool-trace.jsonl`。

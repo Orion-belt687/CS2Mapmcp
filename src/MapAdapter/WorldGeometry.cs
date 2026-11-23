@@ -15,7 +15,10 @@ internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonEl
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StairPreview? Stairs,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FacePreview? Face,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPropPreview? SmartProp,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CablePreview? Cable);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CablePreview? Cable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RectSmartPropPreview? RectSmartProp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PathSmartPropPreview? PathSmartProp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PointSmartPropPreview? PointSmartProp = null);
 
 internal static class WorldGeometry
 {
@@ -145,6 +148,9 @@ internal static class WorldGeometry
         StairPreview? stairs = null;
         FacePreview? face = null;
         SmartPropPreview? smartProp = null;
+        RectSmartPropPreview? rectSmartProp = null;
+        PathSmartPropPreview? pathSmartProp = null;
+        PointSmartPropPreview? pointSmartProp = null;
         CablePreview? cable = null;
         switch (op.GetProperty("type").GetString())
         {
@@ -177,9 +183,22 @@ internal static class WorldGeometry
                 break;
             case "place_linear_smartprop":
             case "place_smartprop":
-                var line = LinearSmartProp.Placement(op);
-                root = NewNode("CMapSmartProp", line.Start, line.Angles);
-                smartProp = LinearSmartProp.Initialize(doc, root, line.Profile, line.Length, Id, Reference());
+                var fitKind = op.TryGetProperty("fit", out var fit) ? fit.GetProperty("kind").GetString() : "line";
+                if (fitKind == "rect")
+                    (root, rectSmartProp) = RectSmartProp.Place(doc, op, (origin, rotation) =>
+                        NewNode("CMapSmartProp", origin, rotation), Id, Reference);
+                else if (fitKind == "path")
+                    (root, pathSmartProp) = PathSmartProp.Place(doc, op, (type, origin, rotation) =>
+                        NewNode(type, origin, rotation), Id);
+                else if (fitKind == "point")
+                    (root, pointSmartProp) = SmartPropInstance.PlacePoint(doc, op, (origin, rotation) =>
+                        NewNode("CMapSmartProp", origin, rotation), Id);
+                else
+                {
+                    var line = LinearSmartProp.Placement(op);
+                    root = NewNode("CMapSmartProp", line.Start, line.Angles);
+                    smartProp = LinearSmartProp.Initialize(doc, root, line.Profile, line.Length, Id, Reference());
+                }
                 break;
             case "create_world_cable":
                 (root, cable) = CableGeometry.Create(doc, op, Material(op), AllocateMesh(), serial);
@@ -254,6 +273,6 @@ internal static class WorldGeometry
         world.GetArray<Element>("children")!.Add(root);
         return (new(8, doc.FileHash, op, seed, world.ID, root.ID,
             root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId,
-            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp, cable), added);
+            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp, cable, rectSmartProp, pathSmartProp, pointSmartProp), added);
     }
 }

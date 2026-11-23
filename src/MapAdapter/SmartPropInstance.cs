@@ -10,6 +10,7 @@ internal sealed record SmartPropConfiguration(int[] ElementPath, SmartPropLocato
 internal sealed record SmartPropParameter(int Id, string Name, object Value);
 internal sealed record SmartPropSpec(string Asset, Vector3 Origin, QAngle Angles, Vector3 Scales, string[] ClassNames,
     SmartPropParameter[] Parameters, SmartPropConfiguration[] Configurations, Element[] ShapeReferences);
+internal sealed record PointSmartPropPreview(Guid ObjectId, string Asset, float[] Origin, float[] Angles);
 
 internal static class SmartPropInstance
 {
@@ -22,6 +23,44 @@ internal static class SmartPropInstance
     internal static Element Read(MapDocument doc, Guid objectId) =>
         doc.Data.AllElements.FirstOrDefault(e => !e.Stub && e.ClassName == "CMapSmartProp" && e.ID == objectId)
             ?? throw new QueryException("SMARTPROP_NOT_FOUND", "找不到指定的 SmartProp。");
+
+    internal static bool IsWorldChild(MapDocument doc, Element node) =>
+        PointCreation.World(doc).GetArray<Element>("children")!.Count(e => e?.ID == node.ID) == 1;
+
+    internal static void RequireMovable(Element node)
+    {
+        if (!Equals(Field(node, "transformLocked"), false) || Equals(Field(node, "constrainToPrefab"), true) ||
+            Field(node, "transformPin") is Element pin && !Equals(Field(pin, "targetReferenceID"), 0UL))
+            throw Unsupported("SmartProp 或路径的变换受锁定、Prefab 或定位约束。");
+    }
+
+    internal static IList<Element> RequireConfiguration(Element node, SmartPropProfile profile)
+    {
+        var data = RequireElement(node, "nodeData");
+        var version = RequireElement(data, "evaluationVersion");
+        if (!Equals(Field(version, "m_nDefinitionVersion"), 0) ||
+            Field(version, "m_ClassNames") is not IEnumerable<string> classes || !profile.ClassNames.SequenceEqual(classes) ||
+            Field(version, "m_ClassVersions") is not IList<int> versions ||
+            versions.Count != profile.ClassNames.Length || versions.Any(v => v != 0) ||
+            Field(data, "configuration") is not IList<Element> entries || entries.Count > 128)
+            throw Unsupported("配置版本不符合已验证的本机样本。");
+        return entries;
+    }
+
+    internal static (Element Node, PointSmartPropPreview Preview) PlacePoint(MapDocument doc, JsonElement operation,
+        Func<Vector3, QAngle, Element> create, Func<Guid> id)
+    {
+        var profile = SmartPropProfiles.Find(operation.GetProperty("asset").GetString()) ??
+            throw new QueryException("SMARTPROP_PROFILE_NOT_FOUND", "该资产没有可用的 SmartProp 档案。");
+        if (!profile.Fits.Contains("point")) throw Unsupported("该资产未登记 point 拟合。");
+        var fit = operation.GetProperty("fit");
+        var origin = PointFields.Vector(fit.GetProperty("origin"));
+        var angles = fit.TryGetProperty("angles", out var value) ? PointFields.Angles(value) : new QAngle();
+        if (!PathGeometry.InBounds(origin)) throw new QueryException("INVALID_ARGUMENT", "点放置超出地图坐标范围。");
+        var node = create(origin, angles);
+        Write(doc, node, new(profile.Asset, origin, angles, Vector3.One, profile.ClassNames, [], [], []), id);
+        return (node, new(node.ID, profile.Asset, LayoutEdits.Vector(origin), [angles.Pitch, angles.Yaw, angles.Roll]));
+    }
 
     internal static void Write(MapDocument doc, Element node, SmartPropSpec spec, Func<Guid> id)
     {
@@ -137,6 +176,10 @@ internal static class SmartPropInstance
             result["locatorId"] = inspected.LocatorId;
             result["locatorReferenceId"] = inspected.LocatorReferenceId;
         }
+        if (RectSmartProp.Inspect(doc, node, profile) is { } rectangle)
+            result["rect"] = rectangle;
+        if (PathSmartProp.Inspect(doc, node, profile) is { } path)
+            result["path"] = path;
         return result;
     }
 
@@ -152,7 +195,7 @@ internal static class SmartPropInstance
         _ => SemanticSnapshot.CanonicalValue(value)
     };
 
-    internal static void RequireSingleOwner(MapDocument doc, Guid fieldId)
+    internal static void RequireSingleOwner(MapDocument doc, params Guid[] fieldIds)
     {
         // Sharing an ancestor also shares all its descendants.
         var references = new Dictionary<Guid, List<Guid>>();
@@ -173,12 +216,15 @@ internal static class SmartPropInstance
         Collect(doc.Data.PrefixAttributes, doc.Data.PrefixElementId);
         foreach (var e in doc.Data.AllElements.Where(e => !e.Stub)) Collect(e, e.ID);
         var world = PointCreation.World(doc).ID;
-        var visited = new HashSet<Guid>();
-        for (var current = fieldId; current != world;)
+        foreach (var fieldId in fieldIds)
         {
-            if (!visited.Add(current) || !references.TryGetValue(current, out var parents) || parents.Count != 1)
-                throw Unsupported("SmartProp 配置存在共享引用。");
-            current = parents[0];
+            var visited = new HashSet<Guid>();
+            for (var current = fieldId; current != world;)
+            {
+                if (!visited.Add(current) || !references.TryGetValue(current, out var parents) || parents.Count != 1)
+                    throw Unsupported("SmartProp 配置存在共享引用。");
+                current = parents[0];
+            }
         }
     }
 }

@@ -7,7 +7,7 @@ namespace Cs2MapAdapter;
 internal static class AnchoredPlacement
 {
     private const float FaceTolerance = 0.01f;
-    private sealed record Surface(Guid MeshId, int FaceId, Vector3 Normal, Vector3[] Vertices)
+    internal sealed record Surface(Guid MeshId, int FaceId, Vector3 Normal, Vector3[] Vertices)
     {
         internal Vector3 RequireContact(Vector3 point)
         {
@@ -79,7 +79,7 @@ internal static class AnchoredPlacement
             normal = LayoutEdits.Vector(surface.Normal), count = points.Count, spacing, endMargin, placements, points }));
     }
 
-    private static Surface ReadSurface(MapDocument doc, JsonElement selection)
+    internal static Surface ReadSurface(MapDocument doc, JsonElement selection)
     {
         var id = selection.GetProperty("meshId").GetGuid();
         var mesh = PointCreation.World(doc).GetArray<Element>("children")!

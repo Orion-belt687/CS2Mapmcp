@@ -62,5 +62,67 @@
     "legacyLinear": false,
     "allowAdditionalConfigurations": false,
     "notes": "默认样式为铁链围栏，支持同高端点和 256–420 单位的长度。Hammer 外观已确认，另存待验。"
+  },
+  {
+    "asset": "models/generic/roof_shingles_01/roof_shingles_generic_01.vsmart",
+    "sha256": "7AEB2AA1060B7025EF6E0D05EF3BA4C5433750137152D6B49706EFDB3CEC5B34",
+    "level": null,
+    "fits": ["rect"],
+    "frame": { "widthAxis": "+Y", "heightAxis": "-X", "surfaceOffset": 0.5, "horizontalOnly": true,
+      "planeRotationParameter": "exact_rotation_angle" },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropElement_ModifyState", "CSmartPropElement_PickOne", "CSmartPropFilter_VariableValue",
+      "CSmartPropOperation_CreateLocator", "CSmartPropOperation_CreateRotator", "CSmartPropOperation_CreateSizer",
+      "CSmartPropOperation_Rotate", "CSmartPropOperation_SetVariable", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "width": { "elementPath": [60, 59], "locator": "Length", "field": "m_vDeltaMin", "component": 0,
+        "default": 128, "min": 128, "max": 384 },
+      "height": { "elementPath": [60, 59], "locator": "Height", "field": "m_vDeltaMin", "component": 1,
+        "default": 128, "min": 80, "max": 176 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": true,
+    "notes": "水平屋面候选，宽度与进深为尺寸手柄值。原生檐口与收边由资产求值。待 Hammer 确认后登记支持等级。"
+  },
+  {
+    "asset": "models/generic/bird_spikes_01/bird_spikes_01.vsmart",
+    "sha256": "DFDB8067A06E71203BD0B30D43E624EA1B65368F6B9FDC8D914012D200BF781F",
+    "level": null,
+    "fits": ["path"],
+    "frame": {},
+    "pathReference": "Spikes_Path",
+    "usesTrace": true,
+    "classNames": [
+      "CSmartPropElement_Group", "CSmartPropElement_Model", "CSmartPropElement_PickOne",
+      "CSmartPropElement_PlaceOnPath", "CSmartPropFilter_VariableValue", "CSmartPropOperation_Rotate",
+      "CSmartPropOperation_Scale", "CSmartPropOperation_TraceInDirection", "CSmartPropOperation_Translate",
+      "CSmartPropRoot"
+    ],
+    "controls": {},
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": false,
+    "notes": "开放的原生路径，防鸟刺接触位置由 Valve 向下采样。"
+  },
+  {
+    "asset": "models/de_inferno/railing_kit_01/railing_kit_01_corners.vsmart",
+    "sha256": "13311291E6FB297D11D88FC468DF54CDAC8411D41E394094AA137C0577ABB3B0",
+    "level": null,
+    "fits": ["point"],
+    "frame": {},
+    "classNames": [
+      "CSmartPropElement_Group", "CSmartPropElement_Model", "CSmartPropFilter_VariableValue", "CSmartPropRoot"
+    ],
+    "controls": {},
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": false,
+    "notes": "Inferno 默认样式直角件，沿用资产默认参数。"
   }
 ]

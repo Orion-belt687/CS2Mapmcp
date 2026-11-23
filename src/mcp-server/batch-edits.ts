@@ -8,7 +8,8 @@ import { project, type Config } from './config.js';
 import { modelHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
 import { editSmartProp, isSmartPropOperation, isSmartPropPlacement, placeLinearSmartProp,
-  placeSmartProp, resizeLinearSmartProp, verifiedSmartProp } from './smart-props.js';
+  placeNativeSmartProp, placeSmartProp, resizeLinearSmartProp, verifiedSmartProp } from './smart-props.js';
+import { expandKitRoute } from './smart-prop-kits.js';
 import { placePropOnFace, placePropRow } from './anchored-placement.js';
 import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, meshPair, splitMeshFace } from './mesh-topology-edits.js';
 import { createWorldCable, placePropsAlongPath } from './path-geometry.js';
@@ -78,7 +79,7 @@ const edit = z.union([
   z.strictObject({ type: z.literal('transform_objects'), ...placement }),
   z.strictObject({ type: z.literal('copy_objects'), ...placement, nameSuffix: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/) }),
   z.strictObject({ type: z.literal('delete_objects'), objectIds: selection.describe(
-    '选择 world 或普通组直属的实体、网格、组、同图实例、SmartProp 或静态 Overlay UUID。不能同时选祖先与后代，刷实体内的网格须随实体删除。') }),
+    '选择 world 或普通组直属的实体、网格、组、同图实例、SmartProp、原生路径或静态 Overlay UUID。引用中的路径需与引用者一起删除。不能同时选祖先与后代，刷实体内的网格须随实体删除。') }),
   z.strictObject({ type: z.literal('join_static_meshes'), objectIds: meshPair }),
   z.strictObject({ type: z.literal('mirror_meshes'), coordinateSpace: z.literal('world'), objectIds: selection.max(8),
     topologyHashes: z.array(snapshot).min(1).max(8),
@@ -102,6 +103,23 @@ const edit = z.union([
 export const batchOperation = z.strictObject({ type: z.literal('compose'), steps: z.array(z.union([
   z.strictObject({ alias: alias.optional(), operation: create }), z.strictObject({ operation: edit }),
 ])).min(1).max(32) });
+type Batch = z.infer<typeof batchOperation>;
+export function expandSmartPropRoutes(batch: Batch): Batch {
+  const steps = batch.steps.flatMap((step): Batch['steps'] => {
+    const op = step.operation;
+    if (op.type !== 'place_smartprop' || op.fit.kind !== 'kit_route') return [step];
+    const stem = 'alias' in step ? step.alias : undefined;
+    return expandKitRoute(op.fit).map((placement, index) => {
+      const name = stem && (index === 0 ? stem : `${stem}_${index + 1}`);
+      if (name && !alias.safeParse(name).success)
+        throw new AppError('ALIAS_INVALID', '套件展开后别名超出长度限制。');
+      return { operation: placeNativeSmartProp.parse(placement), ...(name ? { alias: name } : {}) };
+    });
+  });
+  if (steps.length > 32)
+    throw new AppError('SMARTPROP_KIT_ROUTE_UNSUPPORTED', '套件展开后 compose 超过 32 个步骤。');
+  return { ...batch, steps };
+}
 export const batchFields = { schemaVersion: z.literal(10), operation: batchOperation,
   steps: z.array(z.object({ operation: z.record(z.string(), z.unknown()), objectId: guid,
     // Adapter replays and compares the operation-specific allocation and field evidence.

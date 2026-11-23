@@ -46,7 +46,7 @@ internal static class LinearSmartProp
         var length = line.Length();
         CheckLength(profile.Controls["length"], length);
         var run = new Vector2(line.X, line.Y).Length();
-        var maxSlope = profile.Frame.Slope.MaxRisePerUnit;
+        var maxSlope = profile.Frame.Slope!.MaxRisePerUnit;
         if (!InBounds(start) || !InBounds(end) || run == 0 || MathF.Abs(line.Z) > run * maxSlope)
             throw new QueryException("INVALID_ARGUMENT", $"该资产允许的升降量为水平长度 × {maxSlope}，坐标须在 ±32768 内。");
         // Keep the locator on local +Y; tilt along that line using roll.
@@ -78,12 +78,9 @@ internal static class LinearSmartProp
         return Describe(node, profile, length);
     }
 
-    private static bool IsWorldChild(MapDocument doc, Element node) =>
-        PointCreation.World(doc).GetArray<Element>("children")!.Count(e => e?.ID == node.ID) == 1;
-
     private static (Element Locator, float Length) ReadLength(Element node, SmartPropProfile profile)
     {
-        var maxSlope = profile.Frame.Slope.MaxRisePerUnit;
+        var maxSlope = profile.Frame.Slope!.MaxRisePerUnit;
         if (!Equals(Field(node, "evaluationLocked"), false) || !Equals(Field(node, "scales"), Vector3.One) ||
             Field(node, "origin") is not Vector3 ||
             Field(node, "angles") is not QAngle { Pitch: 0 } angles ||
@@ -91,14 +88,7 @@ internal static class LinearSmartProp
             Field(node, "shapeReferences") is not IList<Element> { Count: 0 } ||
             Field(node, "children") is not IList<Element> { Count: 0 })
             throw Unsupported("需要无外接形状、未缩放、未锁定的直段。");
-        var data = RequireElement(node, "nodeData");
-        var version = RequireElement(data, "evaluationVersion");
-        if (!Equals(Field(version, "m_nDefinitionVersion"), 0) ||
-            Field(version, "m_ClassNames") is not IEnumerable<string> classes || !profile.ClassNames.SequenceEqual(classes) ||
-            Field(version, "m_ClassVersions") is not IList<int> versions ||
-            versions.Count != profile.ClassNames.Length || versions.Any(v => v != 0) ||
-            Field(data, "configuration") is not IList<Element> entries || entries.Count > 128)
-            throw Unsupported("配置版本不符合已验证的本机样本。");
+        var entries = RequireConfiguration(node, profile);
         var control = profile.Controls["length"];
         if (entries.Any(e => e is null || e.Stub || e.ClassName != "DmElement"))
             throw Unsupported("配置包含无法识别的元素。");
@@ -140,9 +130,7 @@ internal static class LinearSmartProp
         RequireSingleOwner(doc, locator.ID);
         if (placement.Start != origin || !placement.Angles.Equals(angles))
         {
-            if (!Equals(Field(node, "transformLocked"), false) || Equals(Field(node, "constrainToPrefab"), true) ||
-                Field(node, "transformPin") is Element pin && !Equals(Field(pin, "targetReferenceID"), 0UL))
-                throw Unsupported("SmartProp 的变换受锁定、Prefab 或定位约束。");
+            RequireMovable(node);
             node["origin"] = placement.Start;
             node["angles"] = placement.Angles;
         }
@@ -177,6 +165,6 @@ internal static class LinearSmartProp
         var angles = (QAngle)node["angles"]!;
         return new(node.ID, profile.Asset, LayoutEdits.Vector(start), LayoutEdits.Vector(end), length,
             angles.Yaw, length - profile.Controls["length"].DefaultValue, Roll: angles.Roll == 0 ? null : angles.Roll,
-            MaxRisePerUnit: angles.Roll == 0 ? null : profile.Frame.Slope.MaxRisePerUnit);
+            MaxRisePerUnit: angles.Roll == 0 ? null : profile.Frame.Slope!.MaxRisePerUnit);
     }
 }

@@ -6,9 +6,11 @@ namespace Cs2MapAdapter;
 internal sealed record SmartPropControl(int[] ElementPath, string Locator, string Field, int Component,
     [property: JsonPropertyName("default")] float DefaultValue, float Min, float Max);
 internal sealed record SmartPropSlope(float MaxRisePerUnit, string Via);
-internal sealed record SmartPropFrame(string LengthAxis, SmartPropSlope Slope);
-internal sealed record SmartPropProfile(string Asset, string Level, string[] Fits, SmartPropFrame Frame,
-    string[] ClassNames, Dictionary<string, SmartPropControl> Controls, bool LegacyLinear, bool AllowAdditionalConfigurations);
+internal sealed record SmartPropFrame(string? LengthAxis, SmartPropSlope? Slope, string? WidthAxis, string? HeightAxis,
+    float SurfaceOffset = 0, bool HorizontalOnly = false, string? PlaneRotationParameter = null);
+internal sealed record SmartPropProfile(string Asset, string? Level, string[] Fits, SmartPropFrame Frame,
+    string[] ClassNames, Dictionary<string, SmartPropControl> Controls, bool LegacyLinear, bool AllowAdditionalConfigurations,
+    string? PathReference = null, bool UsesTrace = false);
 
 internal static class SmartPropProfiles
 {

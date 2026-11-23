@@ -72,7 +72,7 @@
 
 10. **直段 SmartProp 已迁到共享档案**
     - 檐沟与栏杆沿用旧调用。防撞柱只添加 JSON 档案，就能通过通用接口放置、复读和改长。[共享档案](src/MapAdapter/SmartPropProfiles.json) · [实现和验收](docs/development/P9/P9-A9通用SmartProp实现记录.md)
-    - `point`、`rect`、`path`、套件路由和未登记资产的自动提取仍待各自取证。
+    - `rect`、原生 `path` 和 Inferno 套件路由已产出 Streetscape 候选，`point` 支持已登记的默认转角件。自动提取、通用参数覆盖及按等级开放写回仍待实现。[后续实现记录](docs/development/P9/P9-A9通用SmartProp实现记录.md#原位改尺寸原生路径与套件转角)
 
 ### D. 工程管理
 

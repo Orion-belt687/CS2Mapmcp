@@ -57,9 +57,22 @@ internal static class BatchEdits
                         break;
                     case "resize_linear_smartprop":
                     case "edit_smartprop":
-                        var resized = LinearSmartProp.Edit(doc, resolved);
-                        root = resized.ObjectId;
-                        detail = Json(resized);
+                        if (resolved.TryGetProperty("size", out _))
+                        {
+                            (root, var changedRect) = RectSmartProp.Edit(doc, resolved);
+                            detail = Json(changedRect);
+                        }
+                        else if (resolved.TryGetProperty("path", out _))
+                        {
+                            (root, var changedPath) = PathSmartProp.Edit(doc, resolved);
+                            detail = Json(changedPath);
+                        }
+                        else
+                        {
+                            var resized = LinearSmartProp.Edit(doc, resolved);
+                            root = resized.ObjectId;
+                            detail = Json(resized);
+                        }
                         break;
                     case "place_prop_on_face":
                     case "place_prop_row":
