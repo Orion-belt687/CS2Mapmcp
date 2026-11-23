@@ -9,7 +9,7 @@ import { modelHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
 import { editSmartProp, isSmartPropOperation, isSmartPropPlacement, placeLinearSmartProp,
   placeNativeSmartProp, placeSmartProp, resizeLinearSmartProp, verifiedSmartProp } from './smart-props.js';
-import { expandKitRoute } from './smart-prop-kits.js';
+import { expandKitRoute, placeKitModel, registeredKitModelHash } from './smart-prop-kits.js';
 import { placePropOnFace, placePropRow } from './anchored-placement.js';
 import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, meshPair, splitMeshFace } from './mesh-topology-edits.js';
 import { createWorldCable, placePropsAlongPath } from './path-geometry.js';
@@ -29,7 +29,7 @@ const cylinder = z.strictObject({ ...curved, type: z.literal('create_world_cylin
 const arch = z.strictObject({ ...curved, type: z.literal('create_world_arch'), innerRadius: size, outerRadius: size,
   depth: size, sweepDegrees: z.number().min(15).max(180) }).refine(v => v.outerRadius - v.innerRadius >= 1);
 const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, createWorldCable,
-  staticOverlay, placeSmartProp, placeLinearSmartProp, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
+  staticOverlay, placeSmartProp, placeLinearSmartProp, placeKitModel, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
@@ -113,7 +113,8 @@ export function expandSmartPropRoutes(batch: Batch): Batch {
       const name = stem && (index === 0 ? stem : `${stem}_${index + 1}`);
       if (name && !alias.safeParse(name).success)
         throw new AppError('ALIAS_INVALID', '套件展开后别名超出长度限制。');
-      return { operation: placeNativeSmartProp.parse(placement), ...(name ? { alias: name } : {}) };
+      const operation = placement.type === 'place_kit_model' ? placement : placeNativeSmartProp.parse(placement);
+      return { operation, ...(name ? { alias: name } : {}) };
     });
   });
   if (steps.length > 32)
@@ -138,6 +139,14 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
   for (const [i, step] of batch.steps.entries()) {
     const op = step.operation;
     try {
+      if (op.type === 'place_kit_model') {
+        const { kit, model } = placeKitModel.parse(op);
+        const expected = registeredKitModelHash(kit, model);
+        if (!expected) throw new AppError('SMARTPROP_KIT_ROUTE_UNSUPPORTED', '模型未在指定套件登记。');
+        const hash = models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
+        if (hash !== expected) throw new AppError('SMARTPROP_RESOURCE_CHANGED', '套件模型版本变化，请重新核对接口。');
+        continue;
+      }
       if (op.type === 'create_entity' && op.model) {
         const model = placeModel.parse(op);
         const key = model.className + '/' + model.model;

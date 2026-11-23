@@ -120,3 +120,20 @@
 | `italy_windowkit01_window_01.vsmart` | 3 个暴露参数、2 个选件、6 个模型、无手柄 | 正反面、嵌入深度和与窗洞的适配 |
 
 `smartprop_infer_ports { projectId, model }` 读取嵌入 LOD0 网格的顶点和索引。它合并共面的闭合边界环，计算截面中心、外法线和上方向。两端截面证据不足时返回包围盒端面并标记 `needs_review`。当前读取单顶点缓冲、单索引缓冲的三角形网格。Inferno 转角两组各 3 个闭合环，中心投影约为 `[0.0000,0.0000]` 和 `[-8.0000,8.0000]`，重现手工接口。落水管弯头的两个 16 点截面中心约为 `[0,0,0]`、`[0,3.2929,7.2929]`，实际开口方向为 `−Z` 以及 YZ 平面内的 45° 对角方向。圆管的 `rollSymmetric` 来自相同截面，允许滚转自由。推算依据保存在 `.local/p9/smartprop-p20/ports.json`。
+
+### 三维管件集中候选
+
+`kit_route` 以两接口轴线的交点定位弯头，用刚体旋转对齐端口，默认角度容差 0.5°。直段按档案限制坡度和竖直方向。普通模型模块按记录长度拼装，`filler: "scale"` 可在轴向缩短余量件。Inferno 栏杆正反路线的三步操作与上一版的端点、原点、角度逐项相同。新增两个模型套件共用同一个 `expandKitRoute`。
+
+| 验收样例 | 观看位置 |
+| --- | --- |
+| 落水管 `gutter_downpipe_01` | 东墙外从 `[2412,184,232]` 起。水平管经两个 45° 弯头变成竖管，检查四个接缝。 |
+| 4 英寸管件 `pipe_kit_01_04_inch`，90° | 东墙外从 `[2424,320,232]` 起，竖直段在 `Y=368`。 |
+| 同套 4 英寸管件，45° | 屋顶后部 `[2128,448,272]` 起，拐点 `[2200,448,272]`。 |
+| 旧 `place_drainpipe_run` 对照 | 东墙后段约 `Y=460`，使用原生偏置管件。 |
+
+候选 `.local/p9/streetscape-smartprop-3d-EiKVhJ/review/maps/mcp_streetscape_stock.vmap` 延续集中验收图，逻辑身份仍为 `mcp_lab/mcp_streetscape_stock`。MCP 计划 `3daf8c2d-7d4a-46e3-adf7-06e1ea2674c3`，快照 `74137D6704B5545F9CF08CF5AC987809BC9E1C5D1C7C43367E73AAEF96B7F829`。复读确认两套管件的 13 个 `prop_static` 模块、坐标及缩放，旧版本对照另有一组。已有元素的语义差异只有 `world.children`。重新规划自动校验每个模型的登记哈希。人工验收确认水管、扶手渲染与碰撞正确。[三维回归](../../../tests/p9-smartprop-kit-3d-smoke.mjs)
+
+从 `review/maps/mcp_streetscape_stock.vmap` 经 Valve 隔离暂存编译到 `compile-output/maps/mcp_streetscape_stock.vpk`。日志记录 50 项成功、0 项失败，VPK SHA-256 为 `52B498D032BC0C4DF202122B14E895530A8C6680127917F273D4E95E75AC706A`。
+
+登记用户选定的 4 英寸套件前后比较了 `src/` 中 126 个文件，只有 `src/mcp-server/SmartPropKits.json` 变化。其 SHA-256 由 `70522E67F28F69F670D64055315D8D1630D4182141E99B360CA9737715F86842` 变为 `8E248251EE093A28113186D2040C3D8E03A957E6B77A60176E5639E7BC498FA9`，原始清单见 `.local/p9/smartprop-p20/before-4inch.sha256` 和 `after-4inch.sha256`。

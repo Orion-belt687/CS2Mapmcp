@@ -38,7 +38,7 @@ const hints: Record<string, string> = {
   SMARTPROP_VARIANT_INVALID: '查看 smartprop_describe 中的已登记变体。',
   SMARTPROP_RECT_SIZE_INVALID: '用 smartprop_describe 核对 width 和 height 控件的尺寸范围。',
   SMARTPROP_PATH_SHARED: '确认目标原生路径只由当前 SmartProp 使用，或用 place_smartprop 新建一条路径。',
-  SMARTPROP_KIT_ROUTE_UNSUPPORTED: '查看 map_edit_catalog 的 kits，按登记角度、坡度和可用段长重新布置。',
+  SMARTPROP_KIT_ROUTE_UNSUPPORTED: '查看 map_edit_catalog 的 kits，按登记角度、直段坡度及模块长度重新布置。',
   RESOURCE_PROBE_UNAVAILABLE: '运行 dotnet build src/ResourceProbe/ResourceProbe.csproj，再调用资源提取或接口推算。',
   RESOURCE_PROBE_FAILED: '核对已登记来源中的编译资源，以及探针支持的数据块。',
   SMARTPROP_RESOURCE_CHANGED: 'SmartProp 资源版本与登记不符，需要开发者重新核对定位器结构。',

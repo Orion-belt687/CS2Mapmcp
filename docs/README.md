@@ -9,7 +9,7 @@
 | agent 自行创建、编辑地图的后续路线是什么？ | [自主地图创作路线与阶段划分](development/planning/Agent自主地图创作路线与阶段划分.md)，确定 P5 收尾与 P6–P9 的目标和验收 |
 | P5 准备做什么？ | [官方实体节点规划](development/planning/P5地图实体与连接编辑规划.md)，覆盖节点发现、属性、创建与 I/O |
 | 如何沿直线放檐沟、栏杆或防撞柱？ | [A9 通用 SmartProp](development/P9/P9-A9通用SmartProp实现记录.md)，含通用接口、旧调用兼容和联合验收 |
-| 如何铺一块屋瓦、沿路径布防鸟刺或转角接栏杆？ | Streetscape 联合候选已复读。定位和接口见 [A9 通用 SmartProp](development/P9/P9-A9通用SmartProp实现记录.md#原位改尺寸原生路径与套件转角)。 |
+| 如何铺屋瓦、沿路径布防鸟刺或在三维空间接管？ | `smartprop_extract` 生成资产草稿、`smartprop_infer_ports` 推算接口，`kit_route` 展开已登记栏杆与管件。验证记录见 [A9 第二阶段](development/P9/P9-A9通用SmartProp实现记录.md#第二阶段验收)。 |
 | P9 如何扩展形体、复用资源并完成可玩地图？ | [P9 开发设计](development/P9/README.md)，包含分批范围与本地试玩验收 |
 | 如何验证天空、光照、雾和视距编辑？ | [P7-D 功能验证手册](development/P7/P7-D功能验证手册.md)，含自动回归、MCP 调用及 Hammer/游戏判据 |
 | 模型、动画等想法记在哪里？ | [未来可能实现功能](development/planning/未来可能实现功能.md)，集中维护未排期方向 |

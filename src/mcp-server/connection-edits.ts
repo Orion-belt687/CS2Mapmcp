@@ -288,7 +288,7 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
     if (plan.schemaVersion === 10 && plan.steps.some(step =>
       ['mirror_meshes', 'place_props_along_path', 'create_world_cable'].includes(String(step.operation.type))))
       throw new AppError('CANDIDATE_ONLY', '镜像、沿路径摆件和连续管线目前只生成候选，等待 Hammer 和游戏验收。');
-    if (plan.schemaVersion === 10 && plan.steps.some(step => isSmartPropOperation(step.operation.type)))
+    if (plan.schemaVersion === 10 && plan.steps.some(step => isSmartPropOperation(step.operation.type) || step.operation.type === 'place_kit_model'))
       throw new AppError('CANDIDATE_ONLY', 'SmartProp 目前只生成独立候选。');
     if (plan.schemaVersion === 10 && plan.steps.some(step =>
       step.operation.type === 'place_prop_row' || step.operation.type === 'place_prop_on_face'))

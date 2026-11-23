@@ -13,5 +13,59 @@
         "symmetric": true
       }
     ]
+  },
+  {
+    "id": "gutter_downpipe_01",
+    "straight": {
+      "kind": "model",
+      "modules": [{ "model": "models/generic/gutter_kit_01/gk01_pipe_01_128_a.vmdl", "length": 128,
+        "sha256": "738F751B74AF400FE3EC95BB08BF3B7CBF39D51BAD671E22E2818B24316539ED" }],
+      "filler": "scale", "axis": "+Z", "up": [1, 0, 0], "maxRisePerUnit": 1.01, "allowVertical": true, "rollSymmetric": true
+    },
+    "joints": [
+      {
+        "kind": "model", "asset": "models/generic/gutter_kit_01/gk01_pipe_01_crn_01_a.vmdl",
+        "sha256": "46F98F91B541CF89D7848F04D3E6697B5B5E4E810190FCADB574EA8D49DC4B20",
+        "rollSymmetric": true,
+        "ports": [
+          { "position": [0, 0, 0], "direction": [0, 0, -1], "up": [0, -1, 0] },
+          { "position": [0, 3.2929, 7.2929], "direction": [0, 0.7071067811865476, 0.7071067811865476],
+            "up": [0, -0.7071067811865476, 0.7071067811865476] }
+        ],
+        "symmetric": true
+      }
+    ]
+  },
+  {
+    "id": "pipe_kit_01_04_inch",
+    "straight": {
+      "kind": "model",
+      "modules": [{ "model": "models/generic/pipe_kit_01_04_inch/pk01_04inch_pipe_01a.vmdl", "length": 128,
+        "sha256": "652FC151004AAF7E4E874F36B028DA15A29E1CD7F23E17DE92C06A65A0F9CDDA" }],
+      "filler": "scale", "axis": "+Z", "up": [1, 0, 0], "maxRisePerUnit": 1.01, "allowVertical": true, "rollSymmetric": true
+    },
+    "joints": [
+      {
+        "kind": "model", "asset": "models/generic/pipe_kit_01_04_inch/pk01_04inch_corner_01a.vmdl",
+        "sha256": "03DD4AC00D8D01A9777A695867DE69AABB242606CCB70F18B04BE2C1A9C29F2C",
+        "rollSymmetric": true,
+        "ports": [
+          { "position": [0, 0, 0], "direction": [0, 0, -1], "up": [0, 1, 0] },
+          { "position": [0, -3.25, 3], "direction": [0, -1, 0], "up": [0, 0, 1] }
+        ],
+        "symmetric": true
+      },
+      {
+        "kind": "model", "asset": "models/generic/pipe_kit_01_04_inch/pk01_04inch_corner_01b.vmdl",
+        "sha256": "9288F91D94E1048A9DD862DB645926960B882154741AA2AF2DFABF37AAB338B5",
+        "rollSymmetric": true,
+        "ports": [
+          { "position": [0, 0, 0], "direction": [0, 0, -1], "up": [0, 1, 0] },
+          { "position": [0, -1.00685, 2.24062], "direction": [0, -0.7071067811865476, 0.7071067811865476],
+            "up": [0, 0.7071067811865476, 0.7071067811865476] }
+        ],
+        "symmetric": true
+      }
+    ]
   }
 ]

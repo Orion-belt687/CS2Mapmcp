@@ -88,6 +88,7 @@ internal static class BatchEdits
                         break;
                     case "create_entity":
                     case "create_point_entity":
+                    case "place_kit_model":
                         var allocation = replay ? saved : Json(PointCreation.Plan(doc, request));
                         if (!JsonElement.DeepEquals(resolved, allocation.GetProperty("operation")))
                             throw new QueryException("PLAN_INVALID", "创建参数与身份清单不符。");
