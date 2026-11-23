@@ -66,7 +66,7 @@
   {
     "asset": "models/generic/roof_shingles_01/roof_shingles_generic_01.vsmart",
     "sha256": "7AEB2AA1060B7025EF6E0D05EF3BA4C5433750137152D6B49706EFDB3CEC5B34",
-    "level": null,
+    "level": "fit_verified",
     "fits": ["rect"],
     "frame": { "widthAxis": "+Y", "heightAxis": "-X", "surfaceOffset": 0.5, "horizontalOnly": true,
       "planeRotationParameter": "exact_rotation_angle" },
@@ -86,12 +86,12 @@
     "variants": null,
     "legacyLinear": false,
     "allowAdditionalConfigurations": true,
-    "notes": "水平屋面候选，宽度与进深为尺寸手柄值。原生檐口与收边由资产求值。待 Hammer 确认后登记支持等级。"
+    "notes": "水平屋面候选，宽度与进深为尺寸手柄值。Hammer 已确认手柄方向。"
   },
   {
     "asset": "models/generic/bird_spikes_01/bird_spikes_01.vsmart",
     "sha256": "DFDB8067A06E71203BD0B30D43E624EA1B65368F6B9FDC8D914012D200BF781F",
-    "level": null,
+    "level": "fit_verified",
     "fits": ["path"],
     "frame": {},
     "pathReference": "Spikes_Path",
@@ -107,12 +107,12 @@
     "variants": null,
     "legacyLinear": false,
     "allowAdditionalConfigurations": false,
-    "notes": "开放的原生路径，防鸟刺接触位置由 Valve 向下采样。"
+    "notes": "开放的原生路径，防鸟刺接触位置由 Valve 向下采样。Hammer 已确认渲染，折线及曲线保存件均可复读。"
   },
   {
     "asset": "models/de_inferno/railing_kit_01/railing_kit_01_corners.vsmart",
     "sha256": "13311291E6FB297D11D88FC468DF54CDAC8411D41E394094AA137C0577ABB3B0",
-    "level": null,
+    "level": "fit_verified",
     "fits": ["point"],
     "frame": {},
     "classNames": [
@@ -123,6 +123,6 @@
     "variants": null,
     "legacyLinear": false,
     "allowAdditionalConfigurations": false,
-    "notes": "Inferno 默认样式直角件，沿用资产默认参数。"
+    "notes": "Inferno 默认样式直角件，沿用资产默认参数，接口位置已复读，用户已确认栏杆外观与碰撞。"
   }
 ]

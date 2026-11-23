@@ -51,7 +51,7 @@
 
 `place_smartprop` 的 `fit.kind: "rect"` 接受 `surface: { meshId, topologyHash, faceId }`、面上 `center`、`width`、`height`，可选 `widthDirection`。坐标空间使用 `local`，支承网格为 world 直属，中心按 world 坐标填写。适配器复用贴面工具的面和拓扑校验，四角都须在凸支承面内。水平面宽边默认沿 +X，进深方向由面法线和宽边确定。支承面用于放置时计算姿态，屋瓦保存为独立实例。
 
-首个档案是 Valve 的 `roof_shingles_generic_01.vsmart`。本机资源和 zoo 实例 `235c25c5-ffca-4d66-a8e4-b84b6a50c8be` 均记录路径 `[60,59]` 上的 `Length` 和 `Height`。两者默认 128，以 `m_vDeltaMin` 的 X、Y 分量分别记录宽度和进深。屋瓦内部转向后，资产局部宽边为 +Y，进深为 −X。档案仅开放水平朝上屋面，沿法线提起 0.5 单位。原生檐口和收边由 Valve 资产求值。Hammer 控件复核前支持等级为空。
+首个档案是 Valve 的 `roof_shingles_generic_01.vsmart`。本机资源和 zoo 实例 `235c25c5-ffca-4d66-a8e4-b84b6a50c8be` 均记录路径 `[60,59]` 上的 `Length` 和 `Height`。两者默认 128，以 `m_vDeltaMin` 的 X、Y 分量分别记录宽度和进深。屋瓦内部转向后，资产局部宽边为 +Y，进深为 −X。档案仅开放水平朝上屋面，沿法线提起 0.5 单位。原生檐口和收边由 Valve 资产求值。用户已确认 Hammer 拖动方向，档案等级为 `fit_verified`。
 
 主候选和尺寸对照使用同一基线、屋顶面和中心。256 × 128 与 192 × 160 分别复读到 `Length/Height` 偏移 `[-128,0]` 和 `[-64,-32]`。过期拓扑、中心离面、矩形角点越界和尺寸越界均被拒绝。语义差异中，既有元素只更新 `world.children` 以加入新实例。可用 [矩形定向回归](../../../tests/p9-smartprop-rect-smoke.mjs) 重放，参数依次为 Streetscape 基线 VMAP 与本机 `pak01_dir.vpk`。联检主候选为 `.local/p9/streetscape-rect-TPMQQK/review/maps/mcp_streetscape_stock.vmap`，书店屋顶样片中心为 `[2084,172,256]`。
 
@@ -84,3 +84,25 @@
 | `kit_route` Inferno L 形栏杆 | 西北侧拐点 `[2000,336,264]`，核对两侧接缝和饰边朝向。 |
 
 集中候选的 MCP 计划为 `2b03d898-0c69-475e-80dd-76afa0ec3122`，基线快照为 `48C5E335625F5EC6871FC5D43B7C87AA4B02F653E36A58F8C8DA1C59D9B00A08`，候选快照为 `4FA4F5B8ABE82CC3095F46978D11AEBE5A87F540BAA7E221899AC008625B577B`。结构复读确认 10 个实例，已有元素只有 `world.children` 更新。上一轮联合候选中的屋瓦、折线防鸟刺和 L 形栏杆通过 Valve 编译，该次编译 46 项成功、0 项失败。集中候选用于 Hammer 复核，日志和对象 UUID 见同一运行目录的 `report.json` 与 `tool-trace.jsonl`。
+
+## 第二阶段验收
+
+### 类列表和参数写法
+
+选用无尺寸或旋转手柄的 `models/generic/interior_lamp_kit_03/interior_lamp_kit_03.vsmart`。Valve zoo 实例 `1726ac74-4560-48a6-ab4f-666c22faec61` 的 `Enable_Glass` 为 `parameterID=21`，资源显式声明暴露且默认 `true`。三份候选都写为 DMX 布尔 `false`，灯具实例为 `78a7795d-89a6-43c6-58e8-ae69022f43eb`，位于书店屋顶 `[2080,352,256]`。实验目录为 `.local/p9/smartprop-p20/`，各目录下都是 `maps/mcp_streetscape_stock.vmap`。
+
+| 对照 | 写入 `m_ClassNames` 和 `m_ClassVersions` | 结构和 Valve 编译 |
+| --- | --- | --- |
+| `a-zoo` | zoo 的 8 类，版本逐项取自 zoo | 复读一致，50 项成功、0 失败 |
+| `b-derived` | 原始资源 `_class` 去重后的 10 类，版本为 0 | 复读一致，50 项成功、0 失败 |
+| `c-empty` | 两个空数组 | 复读一致，50 项成功、0 失败 |
+
+三份编译日志都记录灯具材质和 998 个网格三角形。2026-11-23，用户确认灯具、水管、防鸟刺、围栏扶手和手柄正常渲染，亦确认拖动方向和碰撞。`a-zoo` 与 `b-derived` 的灯具各由用户移高 64 单位便于观察，均未显示外围玻璃罩。两份生成件仍保有原始哈希，玻璃外观来自用户实测。
+
+`c-empty/maps/mcp_streetscape_stock.vmap` 的最新 Hammer 保存快照为 `3879ED048E971DEFC602A082A520D10823D4759E91EB9BAED405D2F5C256590E`。按资产匹配到新 UUID `4e3c0da0-c385-4b0e-adb3-c34f2bd4907d`，两个空数组改为与 zoo 一致的 8 个类名和 8 个版本 `0`。其中 `Enable_Glass` 读为 `true`。保存件同时复读到 288 × 160 的屋瓦、折线与曲线防鸟刺原生路径，以及 Inferno 转角件。复读要求包含档案全部类名，保留 Hammer 保存后的类数组和值。仍拒绝重复类名、缺少必要类或出现未支持的版本。[Hammer 保存件回归](../../../tests/p9-smartprop-hammer-smoke.mjs)
+
+屋瓦、防鸟刺和转角件结合用户验收、结构复读与接口证据登记为 `fit_verified`。`compiled` 檐沟和护栏、`fit_verified` 铁链围栏沿用原证据。
+
+保存件回归将防鸟刺末端从 `[2320,388,256.125]` 移到 `[2320,380,256.125]`。原实例、路径、节点 UUID、数值引用及求值类列表保持一致。计划为 `9dc53fd2-29f4-4ea5-8ee4-fe64fa495703`，回归报告位于 `.local/p9/smartprop-hammer-xEtLm0/report.json`。
+
+三个直段的 `elementPath` 对应元素 ID，分别为檐沟 `[409]`、栏杆 `[586]`、铁链围栏 `[466]`。屋瓦 `[60,59]` 则是从祖先元素到控件所属元素的 ID 链。证据来自编译资源的 `m_nElementID` 和已登记实例的控件路径。

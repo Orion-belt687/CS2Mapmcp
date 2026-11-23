@@ -39,11 +39,15 @@ internal static class SmartPropInstance
         var data = RequireElement(node, "nodeData");
         var version = RequireElement(data, "evaluationVersion");
         if (!Equals(Field(version, "m_nDefinitionVersion"), 0) ||
-            Field(version, "m_ClassNames") is not IEnumerable<string> classes || !profile.ClassNames.SequenceEqual(classes) ||
+            Field(version, "m_ClassNames") is not IList<string> classes || classes.Count > 512 ||
             Field(version, "m_ClassVersions") is not IList<int> versions ||
-            versions.Count != profile.ClassNames.Length || versions.Any(v => v != 0) ||
+            versions.Count != classes.Count || versions.Any(v => v != 0) ||
             Field(data, "configuration") is not IList<Element> entries || entries.Count > 128)
             throw Unsupported("配置版本不符合已验证的本机样本。");
+        // Hammer can rebuild the evaluation class list on save. Keep the observed list unchanged.
+        var classSet = classes.ToHashSet(StringComparer.Ordinal);
+        if (classSet.Count != classes.Count || classSet.Any(string.IsNullOrEmpty) || !classSet.IsSupersetOf(profile.ClassNames))
+            throw Unsupported("求值类列表缺少档案所需类型或包含重复项。");
         return entries;
     }
 
