@@ -15,7 +15,7 @@ import { environmentResourceNames } from './environment.js';
 import { createBox } from './extended-points.js';
 import { geometryFields, geometryOperation, withStairDefaults } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence, checkWiringScript } from './wiring-edits.js';
-import { batchOperation, batchFields, batchPreview, batchResources, expandSmartPropRoutes, inspectBatch } from './batch-edits.js';
+import { batchOperation, batchFields, batchPreview, batchResources, expandSmartPropRoutes, inspectBatch, inspectBatchMaterials } from './batch-edits.js';
 import { isSmartPropOperation } from './smart-props.js';
 
 const root = path.join(patchRoot, 'edits');
@@ -105,23 +105,22 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   await mkdir(root, { recursive: true });
   await mkdir(directory);
   let materialHashes: Record<string,string> | undefined;
-  const materialNames = new Set(input.selectedMaterials ?? []);
-  const batch = batchOperation.safeParse(input.operation);
-  if (batch.success)
-    for (const { operation } of batch.data.steps)
-      if (operation.type === 'place_static_overlay') materialNames.add(operation.material);
-  if (materialNames.size) {
-    if (!geometryOperation.safeParse(input.operation).success && !batch.success)
+  const parsedBatch = batchOperation.safeParse(input.operation);
+  const batch = parsedBatch.success ? expandSmartPropRoutes(parsedBatch.data) : null;
+  // Normalize new requests in schema order for replay. Saved plans keep their authored joinSteps value.
+  const operation = editInput.shape.operation.parse(batch
+    ? { ...batch, steps: batch.steps.map(step => ({ ...step, operation: withStairDefaults(step.operation) })) }
+    : withStairDefaults(input.operation));
+  if (batch) {
+    const hashes = await inspectBatchMaterials(config, input.projectId, batch, input.selectedMaterials ?? []);
+    if (Object.keys(hashes).length) materialHashes = hashes;
+  } else if (input.selectedMaterials?.length) {
+    if (!geometryOperation.safeParse(input.operation).success)
       throw new AppError('INVALID_ARGUMENT', 'selectedMaterials 需要几何或批量操作。');
     materialHashes = {};
-    for (const name of materialNames)
+    for (const name of new Set(input.selectedMaterials))
       materialHashes[name] = await discoveredHash(config, input.projectId, name);
   }
-  const expanded = batch.success ? expandSmartPropRoutes(batch.data) : null;
-  // Normalize new requests in schema order for replay. Saved plans keep their authored joinSteps value.
-  const operation = editInput.shape.operation.parse(expanded
-    ? { ...expanded, steps: expanded.steps.map(step => ({ ...step, operation: withStairDefaults(step.operation) })) }
-    : withStairDefaults(input.operation));
   const raw = await invoke('edit-plan', sourcePath, directory, { ...input, operation, materialHashes });
   const environmentResources: Record<string,string> = {};
   for (const name of environmentResourceNames(input.operation))
@@ -129,7 +128,7 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   const identity = { projectId: input.projectId, mapId: input.mapId, sourcePath, planId,
     ...(Object.keys(environmentResources).length ? { environmentResources } : {}) };
   let plan: z.infer<typeof planRecord>;
-  if (batch.success) {
+  if (batch) {
     const edit = batchPreview.parse(raw);
     plan = batchPlan.parse({ ...edit, ...identity, materialHashes, profileId: input.profileId, resources: await inspectBatch(config, input, edit) });
   } else if (wiringOperation.safeParse(input.operation).success) {
@@ -279,6 +278,10 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
     throw new AppError('PLAN_INVALID', `计划 ${input.planId} 登记于 ${plan.projectId}/${plan.mapId}，请求为 ${input.projectId}/${input.mapId}；请核对地图和源路径。`);
   checkReport(plan, report, digest(raw), path.join(directory, 'candidate.vmap'));
   if (committing) {
+    if (plan.schemaVersion === 10 && plan.steps.some(({ operation }) =>
+      ['create_water_surface', 'place_fountain_jet', 'fit_window_trim', 'place_climbable_ladder',
+        'place_railing_run', 'place_drainpipe_run'].includes(String(operation.type))))
+      throw new AppError('CANDIDATE_ONLY', '街景组件目前只生成候选，等待 Hammer 和游戏验收。');
     if ((plan.schemaVersion === 8 && (plan.face || plan.stairs?.joined)) ||
         (plan.schemaVersion === 10 && plan.steps.some(({ operation }) => operation.type === 'create_world_face'
           || operation.type === 'create_stairs' && operation.joinSteps === true)))

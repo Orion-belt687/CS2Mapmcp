@@ -100,6 +100,12 @@ internal static class BatchEdits
                     case "place_static_overlay":
                     case "create_world_wedge":
                     case "create_world_face":
+                    case "create_water_surface":
+                    case "fit_window_trim":
+                    case "place_climbable_ladder":
+                    case "place_railing_run":
+                    case "place_fountain_jet":
+                    case "place_drainpipe_run":
                     case "create_stairs":
                     case "create_world_cylinder":
                     case "create_world_arch":

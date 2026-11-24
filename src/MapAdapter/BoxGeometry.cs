@@ -105,6 +105,18 @@ internal static class BoxGeometry
             ResizeFaces(data, vertices.ToArray(), vertices, Vector3.One, Size(op) / 2, true, material, material);
         });
 
+    internal static void SetFaceMaterial(Element mesh, Vector3 normal, string material)
+    {
+        var data = (Element)mesh["meshData"]!;
+        var faceEdges = data.GetArray<int>("faceEdgeIndices")!;
+        var corners = data.GetArray<int>("edgeVertexDataIndices")!;
+        var normals = Stream<Vector3>(data, "faceVertexData", "normal:0");
+        var face = Enumerable.Range(0, faceEdges.Count).Single(i => normals[corners[faceEdges[i]]] == normal);
+        var materials = data.GetArray<string>("materials")!;
+        Stream<int>(data, "faceData", "materialindex:0")[face] = materials.Count;
+        materials.Add(material);
+    }
+
     internal static Element CreateFromMeshTemplate(MapDocument doc, MeshIdentity identity, Vector3 origin,
         string material, int seed, QAngle angles, Action<Element> writeMeshData)
     {

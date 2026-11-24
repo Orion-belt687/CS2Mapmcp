@@ -5,7 +5,7 @@ import { createBox, buttonFields, soundEntityUpdates } from './extended-points.j
 import { assetOperation, inspectRegisteredScript, scriptResource } from './script-asset-edits.js';
 import { createStairs, createWorldBox, createWorldFace, createWorldWedge } from './world-geometry.js';
 import { project, type Config } from './config.js';
-import { modelHash } from './model-assets.js';
+import { discoveredHash, modelHash, particleHash } from './model-assets.js';
 import { updateEnvironment } from './environment.js';
 import { editSmartProp, isSmartPropOperation, isSmartPropPlacement, placeLinearSmartProp,
   placeNativeSmartProp, placeSmartProp, resizeLinearSmartProp, verifiedSmartProp } from './smart-props.js';
@@ -13,6 +13,9 @@ import { expandKitRoute, placeKitModel, registeredKitModelHash } from './smart-p
 import { placePropOnFace, placePropRow } from './anchored-placement.js';
 import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, meshPair, splitMeshFace } from './mesh-topology-edits.js';
 import { createWorldCable, placePropsAlongPath } from './path-geometry.js';
+import { createWaterSurface, drainpipeModels, fitWindowTrim, ladderClip, ladderMaterial, placeClimbableLadder,
+  placeDrainpipeRun, placeFountainJet, placeRailingRun } from './streetscape.js';
+import { modelPath } from './model-schemas.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
@@ -29,7 +32,10 @@ const cylinder = z.strictObject({ ...curved, type: z.literal('create_world_cylin
 const arch = z.strictObject({ ...curved, type: z.literal('create_world_arch'), innerRadius: size, outerRadius: size,
   depth: size, sweepDegrees: z.number().min(15).max(180) }).refine(v => v.outerRadius - v.innerRadius >= 1);
 const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, createWorldCable,
-  staticOverlay, placeSmartProp, placeLinearSmartProp, placeKitModel, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
+  createWaterSurface, fitWindowTrim, placeClimbableLadder, placeRailingRun,
+  placeDrainpipeRun, placeFountainJet,
+  staticOverlay,
+  placeSmartProp, placeLinearSmartProp, placeKitModel, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
 const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('local'), entityId: ref };
@@ -126,14 +132,28 @@ export const batchFields = { schemaVersion: z.literal(10), operation: batchOpera
     // Adapter replays and compares the operation-specific allocation and field evidence.
     detail: z.record(z.string(), z.unknown()) })).min(1).max(32), aliases: z.record(z.string(), guid) };
 export const batchResources = z.object({ models: z.record(z.string(), snapshot), scripts: z.record(z.string(),
-  scriptResource.extend({ scriptInputSnapshotId: snapshot })), smartProps: z.record(z.string(), snapshot).optional() });
+  scriptResource.extend({ scriptInputSnapshotId: snapshot })), smartProps: z.record(z.string(), snapshot).optional(),
+  particles: z.record(z.string(), snapshot).optional() });
 
 export const batchPreview = z.object({ ...batchFields, snapshotId: snapshot });
+export async function inspectBatchMaterials(config: Config, projectId: string, batch: z.infer<typeof batchOperation>, names: string[]) {
+  const materials = new Set(names);
+  for (const { operation: op } of batch.steps) {
+    if (op.type === 'create_water_surface' || op.type === 'place_static_overlay') materials.add(op.material);
+    if (op.type === 'place_climbable_ladder') {
+      materials.add(ladderClip);
+      materials.add(ladderMaterial);
+    }
+  }
+  return Object.fromEntries(await Promise.all([...materials].map(async name =>
+    [name, await discoveredHash(config, projectId, name)])));
+}
 export async function inspectBatch(config: Config, input: { projectId: string; mapId: string; profileId?: string },
   batch: z.infer<typeof batchPreview>) {
   const p = project(config, input.projectId);
   const models: Record<string,string> = {};
   const smartProps: Record<string,string> = {};
+  const particles: Record<string,string> = {};
   const scripts: z.infer<typeof batchResources>['scripts'] = {};
   const registrations = new Map<string, string[]>();
   for (const [i, step] of batch.steps.entries()) {
@@ -146,6 +166,14 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
         const hash = models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
         if (hash !== expected) throw new AppError('SMARTPROP_RESOURCE_CHANGED', '套件模型版本变化，请重新核对接口。');
         continue;
+      }
+      if (op.type === 'place_drainpipe_run')
+        for (const model of drainpipeModels) models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
+      if (op.type === 'place_fountain_jet' && typeof op.effect === 'string')
+        particles[op.effect] ??= await particleHash(config, p.projectId, op.effect);
+      if (op.type === 'place_climbable_ladder' && op.visualAsset || op.type === 'place_railing_run' && op.assetKit) {
+        const { modelParts } = z.object({ modelParts: z.array(z.object({ model: modelPath })).min(1) }).parse(step.detail.streetscape);
+        for (const { model } of modelParts) models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
       }
       if (op.type === 'create_entity' && op.model) {
         const model = placeModel.parse(op);
@@ -184,5 +212,6 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
       throw new AppError(e instanceof AppError ? e.code : 'RESOURCE_CHECK_FAILED', `步骤 ${i+1} (${op.type})：${e instanceof Error ? e.message : e}`);
     }
   }
-  return { models, scripts, ...(Object.keys(smartProps).length > 0 ? { smartProps } : {}) };
+  return { models, scripts, ...(Object.keys(smartProps).length > 0 ? { smartProps } : {}),
+    ...(Object.keys(particles).length ? { particles } : {}) };
 }

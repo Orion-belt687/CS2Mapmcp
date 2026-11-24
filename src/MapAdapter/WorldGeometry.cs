@@ -16,6 +16,7 @@ internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonEl
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FacePreview? Face,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPropPreview? SmartProp,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CablePreview? Cable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? Streetscape = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RectSmartPropPreview? RectSmartProp = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PathSmartPropPreview? PathSmartProp = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PointSmartPropPreview? PointSmartProp = null);
@@ -140,6 +141,15 @@ internal static class WorldGeometry
             e["transformPin"] = pin;
             return e;
         }
+        Element NativeProp(string model, Vector3 origin, QAngle angles, Vector3 scale, bool solid)
+        {
+            var prop = NewNode("CMapEntity", origin, angles);
+            prop["scales"] = scale;
+            var properties = Streetscape.Entity(doc, prop, Id, "prop_static");
+            properties["model"] = model;
+            properties["solid"] = solid ? "6" : "0";
+            return prop;
+        }
 
         Element root;
         Guid? originalInstanceId = null;
@@ -152,6 +162,7 @@ internal static class WorldGeometry
         PathSmartPropPreview? pathSmartProp = null;
         PointSmartPropPreview? pointSmartProp = null;
         CablePreview? cable = null;
+        object? streetscape = null;
         switch (op.GetProperty("type").GetString())
         {
             case "place_static_overlay":
@@ -168,6 +179,39 @@ internal static class WorldGeometry
             case "create_world_box":
             case "create_world_wedge":
                 root = Mesh(op, op.GetProperty("type").GetString() == "create_world_wedge");
+                break;
+            case "create_water_surface":
+            case "fit_window_trim":
+            case "place_climbable_ladder":
+            case "place_railing_run":
+                if (op.TryGetProperty("material", out _)) Material(op);
+                if (op.GetProperty("type").GetString() == "place_climbable_ladder" &&
+                    (!materials.Contains(Streetscape.Clip) || !materials.Contains(Streetscape.Ladder)))
+                    throw new QueryException("MATERIAL_NOT_FOUND", "梯子需要登记 toolsclip 和 toolsinvisibleladder 材质。");
+                root = NewNode(op.GetProperty("type").GetString() == "create_water_surface" ? "CMapEntity" : "CMapGroup",
+                    Vector3.Zero);
+                streetscape = Streetscape.Build(doc, root, op, Id, (center, size, angles, material) =>
+                    BoxGeometry.Create(doc, AllocateMesh(), JsonSerializer.SerializeToElement(new {
+                        origin = LayoutEdits.Vector(center), size = LayoutEdits.Vector(size)
+                    }, JsonFiles.Options), material, serial, angles), NativeProp);
+                break;
+            case "place_fountain_jet":
+                root = NewNode("CMapEntity");
+                var effect = op.GetProperty("effect").GetString();
+                if (effect != Streetscape.Fountain) throw new QueryException("INVALID_ARGUMENT", "喷泉需要已验证的粒子资源。");
+                var particle = Streetscape.Entity(doc, root, Id, "info_particle_system");
+                var active = !op.TryGetProperty("startActive", out var activeField) || activeField.GetBoolean();
+                particle["effect_name"] = effect;
+                particle["start_active"] = active ? "1" : "0";
+                particle["targetname"] = "";
+                streetscape = new { entityId = root.ID, className = "info_particle_system", effect, startActive = active,
+                    origin = op.GetProperty("origin"), angles = op.TryGetProperty("angles", out var effectAngles)
+                        ? PointFields.Angles(effectAngles) : new QAngle() };
+                break;
+            case "place_drainpipe_run":
+                root = NewNode("CMapGroup", Vector3.Zero);
+                root["deformationMode"] = 1;
+                streetscape = Streetscape.Drainpipe(root, op, (model, origin, angles, scale) => NativeProp(model, origin, angles, scale, false));
                 break;
             case "create_world_face":
                 var polygon = FaceGeometry.Parse(op, Material(op));
@@ -274,6 +318,6 @@ internal static class WorldGeometry
         world.GetArray<Element>("children")!.Add(root);
         return (new(8, doc.FileHash, op, seed, world.ID, root.ID,
             root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId,
-            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp, cable, rectSmartProp, pathSmartProp, pointSmartProp), added);
+            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp, cable, streetscape, rectSmartProp, pathSmartProp, pointSmartProp), added);
     }
 }

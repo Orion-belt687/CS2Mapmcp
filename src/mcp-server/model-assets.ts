@@ -58,7 +58,7 @@ async function* packedEntries(directory: string) {
 }
 
 type Source = z.infer<typeof assetSource>;
-const packedExtensions = new Set(['vmdl_c', 'vmat_c', 'vpost_c', 'vsmart_c', 'vsnd_c', 'vsndevts_c']);
+const packedExtensions = new Set(['vmdl_c', 'vmat_c', 'vpost_c', 'vsmart_c', 'vsnd_c', 'vsndevts_c', 'vpcf_c']);
 const assetKind = z.enum(['model', 'material', 'postprocessing', 'smartprop', 'sound', 'soundevent_bank']);
 type AssetKind = z.infer<typeof assetKind>;
 function location(source: Source) {
@@ -241,6 +241,10 @@ export async function probeAssetBytes(config: Config, projectId: string, name: s
   }
   if (!result) throw new AppError('ASSET_NOT_FOUND', '配置的搜索来源中没有资源：' + name);
   return result;
+}
+export async function particleHash(config: Config, projectId: string, name: string) {
+  if (!/^particles\/(?:[\w-]+\/)*[\w-]+\.vpcf$/.test(name)) throw invalid();
+  return configuredResourceHash(config, projectId, name);
 }
 export async function environmentResourceHash(config: Config, projectId: string, name: string) {
   if (!validName(name, 'material') && !(name.length <= 256 && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.vpost$/.test(name)))
