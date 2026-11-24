@@ -16,10 +16,17 @@ export const createWorldFace = z.strictObject({ type: z.literal('create_world_fa
 export const createStairs = z.strictObject({ type: z.literal('create_stairs'), coordinateSpace: local,
   origin: patchVector, yaw: z.number().min(-180).max(180), stepCount: z.int().min(2).max(16),
   treadDepth: dimension, width: dimension, riserHeight: dimension.optional(), totalRise: dimension.optional(),
-  joinSteps: z.boolean().optional(), material, sideMaterial: material.optional(),
+  joinSteps: z.boolean().optional().describe('新计划默认焊接为一个闭合网格并移除内部面。false 保留每一级的独立网格。'),
+  material, sideMaterial: material.optional(),
 }).refine(value => (value.riserHeight === undefined) !== (value.totalRise === undefined),
-  'riserHeight 和 totalRise 须且只能提供一个').refine(value => value.sideMaterial === undefined || value.joinSteps === true,
-  'sideMaterial 需要 joinSteps=true');
+  'riserHeight 和 totalRise 须且只能提供一个').refine(value => value.sideMaterial === undefined || value.joinSteps !== false,
+  'sideMaterial 需要焊接模式。');
+
+export function withStairDefaults<T extends { type: string; joinSteps?: boolean }>(operation: T): T {
+  return operation.type === 'create_stairs' && operation.joinSteps === undefined
+    ? { ...operation, joinSteps: true }
+    : operation;
+}
 export const geometryOperation = z.discriminatedUnion('type', [
   createWorldBox, createWorldWedge, createWorldFace, createStairs,
   z.strictObject({ type: z.literal('create_mesh_group'), coordinateSpace: local, ...transform,

@@ -34,7 +34,7 @@ async function call(name, args, expectedError) {
 }
 
 const stairs = { type: 'create_stairs', coordinateSpace: 'local', origin: [128, 208, 128], yaw: 0,
-  stepCount: 8, treadDepth: 24, width: 96, material: 'materials/dev/dev_measuregeneric01.vmat' };
+  stepCount: 8, treadDepth: 24, width: 96, joinSteps: false, material: 'materials/dev/dev_measuregeneric01.vmat' };
 const directPlan = operation => call('map_plan_edit', { snapshotId: a1.snapshotId, operation });
 const apply = planId => call('map_apply_edit', { planId });
 

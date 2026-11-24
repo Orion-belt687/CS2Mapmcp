@@ -13,7 +13,7 @@ import { createEntity, placeModel, updateEntity } from './point-entities.js';
 import { discoveredHash, modelHash, environmentResourceHash } from './model-assets.js';
 import { environmentResourceNames } from './environment.js';
 import { createBox } from './extended-points.js';
-import { geometryFields, geometryOperation } from './world-geometry.js';
+import { geometryFields, geometryOperation, withStairDefaults } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence, checkWiringScript } from './wiring-edits.js';
 import { batchOperation, batchFields, batchPreview, batchResources, expandSmartPropRoutes, inspectBatch } from './batch-edits.js';
 import { isSmartPropOperation } from './smart-props.js';
@@ -117,7 +117,11 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
     for (const name of materialNames)
       materialHashes[name] = await discoveredHash(config, input.projectId, name);
   }
-  const operation = batch.success ? expandSmartPropRoutes(batch.data) : input.operation;
+  const expanded = batch.success ? expandSmartPropRoutes(batch.data) : null;
+  // Normalize new requests in schema order for replay. Saved plans keep their authored joinSteps value.
+  const operation = editInput.shape.operation.parse(expanded
+    ? { ...expanded, steps: expanded.steps.map(step => ({ ...step, operation: withStairDefaults(step.operation) })) }
+    : withStairDefaults(input.operation));
   const raw = await invoke('edit-plan', sourcePath, directory, { ...input, operation, materialHashes });
   const environmentResources: Record<string,string> = {};
   for (const name of environmentResourceNames(input.operation))
