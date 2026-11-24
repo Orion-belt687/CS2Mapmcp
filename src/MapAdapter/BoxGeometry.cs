@@ -32,7 +32,8 @@ internal static class BoxGeometry
     internal static Element Create(MapDocument doc, PointPlan plan)
     {
         var op = plan.Operation;
-        var material = op.GetProperty("className").GetString() switch
+        var className = op.GetProperty("className").GetString();
+        var material = className switch
         {
             "func_button" or "func_brush" => "materials/dev/reflectivity_30.vmat",
             "func_movelinear" => "materials/tools/toolsinvisible.vmat",
@@ -41,11 +42,12 @@ internal static class BoxGeometry
         };
         if (op.TryGetProperty("material", out var requested))
         {
-            if (op.GetProperty("className").GetString() != "func_button" ||
-                requested.GetString() != "materials/tools/toolsinvisible.vmat" ||
-                !WorldGeometry.Materials(doc).Contains(requested.GetString()!))
-                throw new QueryException("MATERIAL_NOT_FOUND", "按钮仅支持使用地图中已有的 toolsinvisible 材质。");
-            material = requested.GetString()!;
+            var name = requested.GetString()!;
+            var valid = className == "func_brush" && name == "materials/tools/toolsblockbullets_cs.vmat" ||
+                className == "func_button" && name == "materials/tools/toolsinvisible.vmat" &&
+                WorldGeometry.Materials(doc).Contains(name);
+            if (!valid) throw new QueryException("MATERIAL_NOT_FOUND", "请求的刷体材质不在该实体的支持范围内。");
+            material = name;
         }
         return Create(doc, plan.Mesh!, op, material, plan.RandomSeed, new QAngle());
     }

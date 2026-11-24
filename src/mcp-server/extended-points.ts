@@ -63,7 +63,9 @@ export const volumeTypes = [
     movedir: patchVector, speed: z.int().positive().max(32768), moveDistance: z.number().min(0.125).max(32768),
     startPosition: z.number().min(0).max(1).optional(), nonSolid: z.boolean().optional(), ...moveSounds }),
   z.strictObject({ ...box, className: z.literal('trigger_soundscape'), soundscapeTarget: name }),
-  z.strictObject({ ...box, className: z.enum(['trigger_multiple', 'func_brush']) }),
+  z.strictObject({ ...box, className: z.literal('trigger_multiple') }),
+  z.strictObject({ ...box, className: z.literal('func_brush'), startDisabled: z.boolean().optional(),
+    material: z.literal('materials/tools/toolsblockbullets_cs.vmat').optional() }),
   z.strictObject({ ...box, className: z.literal('trigger_hurt'), damage: z.int().min(0).max(10000).optional() }),
   z.strictObject({ ...box, className: z.literal('func_buyzone'), team: z.union([z.literal(2), z.literal(3)]) }),
   z.strictObject({ ...box, className: z.literal('func_bomb_target'), site: z.enum(['A', 'B']) })

@@ -51,7 +51,10 @@ internal static class CommonEntityFields
                 };
                 foreach (var (key, value) in SoundEntityFields.MoveProperties(op)) mover[key] = value;
                 return mover;
-            case "func_brush": return new() { ["StartDisabled"] = "0", ["Solidity"] = "0", ["renderamt"] = "255" };
+            case "func_brush": return new() {
+                ["StartDisabled"] = op.TryGetProperty("startDisabled", out var disabled) && disabled.GetBoolean() ? "1" : "0",
+                ["Solidity"] = "0", ["renderamt"] = "255"
+            };
             case "trigger_multiple": return new() { ["spawnflags"] = "1", ["wait"] = "1", ["StartDisabled"] = "0" };
             case "trigger_hurt": return new() { ["spawnflags"] = "1", ["damage"] = Number("damage", 10, 0, 10000), ["StartDisabled"] = "0" };
             case "func_buyzone":
