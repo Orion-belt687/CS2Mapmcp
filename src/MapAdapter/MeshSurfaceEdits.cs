@@ -7,6 +7,17 @@ namespace Cs2MapAdapter;
 internal static class MeshSurfaceEdits
 {
     private const double Tolerance = 1d / 1024;
+    // Square representative texture dimensions checked in the compiled VMAT DATA blocks.
+    private static readonly Dictionary<string, (string Hash, int Pixels)> VerifiedTextureSizes = new(StringComparer.Ordinal)
+    {
+        ["materials/de_dust/hr_dust/hr_dust_plaster_01.vmat"] = ("43828DC363DBA82821FA9EDC7CEB7E7DF6ED1AF9AC1293A00DB89C27D601FC22", 2048),
+        ["materials/cs_italy/cobblestone/italy_cobblestone_01.vmat"] = ("8ECBB28056C0AB86D74C6D5F5AB869AF8DFAADCF9CD090F35FC094545A4C240F", 2048),
+        ["materials/cs_italy/plaster/plaster_clean_1.vmat"] = ("C2FC25839143CE1028D0CE508F2D0F17FBC01844FA8FED259488BAD77742145E", 2048),
+        ["materials/cs_italy/plaster/italy_plaster_01.vmat"] = ("D92435B7CBD1CED600B21C04A14BC9532A94083980C7C48E8D19872E2CE56A6D", 2048),
+        ["materials/cs_italy/stone/italy_stone_cladding_01.vmat"] = ("4A7E3574FA0B65062C97EB5303C368624A7A240F95FABE0819C149C8F84494DF", 2048),
+        ["materials/cs_italy/ground/sidewalk_concrete_slabs_02.vmat"] = ("CD74CFEC7B65A7C4FB1603F971335E13C8CC97F8E9B245832C757AB32E51015B", 2048),
+        ["materials/cbble/roof_tile_1/roof_tile_1a.vmat"] = ("FCC7E0ED64640972BE11146FB15697F9A4B32D01BF30C563FA59612AA6F2E74B", 2048)
+    };
     private sealed record Projection(Vector3 Anchor, Vector3 U, Vector3 V, double TileU, double TileV, Vector2 Offset)
     {
         internal Vector2 At(Vector3 point) => new(
@@ -220,11 +231,9 @@ internal static class MeshSurfaceEdits
         var devPixels = BoxGeometry.TexturePixels(material);
         if (devPixels > 0) return devPixels;
         if (MeshBlendEdits.MaterialPixels(doc, material) is int blendPixels) return blendPixels;
-        // The compiled VMAT declares both representative texture dimensions.
-        if (material == "materials/de_dust/hr_dust/hr_dust_plaster_01.vmat" &&
-            doc.SelectedMaterialHashes.TryGetValue(material, out var hash) &&
-            hash == "43828DC363DBA82821FA9EDC7CEB7E7DF6ED1AF9AC1293A00DB89C27D601FC22")
-            return 2048;
+        if (VerifiedTextureSizes.TryGetValue(material, out var verified) &&
+            doc.SelectedMaterialHashes.TryGetValue(material, out var hash) && hash == verified.Hash)
+            return verified.Pixels;
         throw new QueryException("MATERIAL_DIMENSIONS_UNVERIFIED",
             "缺少已验证的目标材质纹理尺寸。请将受支持的实景材质加入 selectedMaterials 并核对资源版本。");
     }
