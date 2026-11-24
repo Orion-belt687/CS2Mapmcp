@@ -12,16 +12,16 @@ internal static class LayoutEdits
 {
     internal static float[] Vector(Vector3 v) => [v.X, v.Y, v.Z];
     private static float[] Angles(QAngle a) => [a.Pitch,a.Yaw,a.Roll];
-    private static object? Field(Element e, string k) => !e.Stub && e.TryGetValue(k, out var v) ? v : null;
+    internal static object? Field(Element e, string k) => !e.Stub && e.TryGetValue(k, out var v) ? v : null;
     private static QueryException Block(string s) => new("LAYOUT_DEPENDENCY", s);
-    private static bool Node(Element e) => e.ClassName is "CMapMesh" or "CMapGroup" or "CMapEntity" or "CMapInstance";
+    internal static bool Node(Element e) => e.ClassName is "CMapMesh" or "CMapGroup" or "CMapEntity" or "CMapInstance";
     private static bool DeleteNode(Element e) => Node(e) || e.ClassName is "CMapSmartProp" or "CMapStaticOverlay" or "CMapPath";
-    private static IEnumerable<Element> Links(object? value) => value switch {
+    internal static IEnumerable<Element> Links(object? value) => value switch {
         Element one => [one], IEnumerable<Element> many => many, _ => [] };
     private static bool Owned(string k) => k is "children" or "entity_properties" or "connectionsData" or "relayPlugData" or
         "transformPin" or "meshData" or "vertexData" or "faceVertexData" or "edgeData" or "faceData" or "subdivisionData" or "streams";
 
-    private static Dictionary<Guid,Element> Members(Element[] roots, bool deleting = false)
+    internal static Dictionary<Guid,Element> Members(Element[] roots, bool deleting = false)
     {
         var result = new Dictionary<Guid,Element>();
         var queue = new Queue<Element>(roots);
@@ -45,8 +45,8 @@ internal static class LayoutEdits
         return result;
     }
 
-    private sealed record NameLink(Element Owner, string Key, string Name);
-    private static List<NameLink> NameReferences(MapDocument doc, Dictionary<Guid,Element> members,
+    internal sealed record NameLink(Element Owner, string Key, string Name);
+    internal static List<NameLink> NameReferences(MapDocument doc, Dictionary<Guid,Element> members,
         Dictionary<string,string> names, string type)
     {
         var links = new List<NameLink>();
@@ -264,7 +264,7 @@ internal static class LayoutEdits
         return (Target(roots[0]).ID,preview);
     }
 
-    private static Dictionary<Guid,Element> Copy(MapDocument doc, Dictionary<Guid,Element> members, Guid seed)
+    internal static Dictionary<Guid,Element> Copy(MapDocument doc, Dictionary<Guid,Element> members, Guid seed)
     {
         var copies = new Dictionary<Guid,Element>();
         foreach (var e in members.Values)

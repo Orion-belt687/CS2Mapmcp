@@ -167,12 +167,13 @@ async function resourceHash(source: Source, name: string): Promise<string | unde
   }
 }
 
-export async function readSoundEventBank(config: Config, projectId: string, name: string) {
+export async function readSoundEventBank(config: Config, projectId: string, name: string, sourceKind?: Source['kind']) {
   if (!validName(name, 'soundevent_bank')) throw new AppError('INVALID_ARGUMENT', '需要规范的 .vsndevts 资源路径。');
   const compiled = name + '_c';
   const maxLength = 4 * 1024 * 1024;
   let result: { source: Source; bytes: Buffer } | undefined;
   for (const source of uniqueAssetSources(config, projectId)) {
+    if (sourceKind && source.kind !== sourceKind) continue;
     let content: Buffer | undefined;
     if (source.kind === 'vpk') {
       for await (const entry of packedEntries(source.directory)) {

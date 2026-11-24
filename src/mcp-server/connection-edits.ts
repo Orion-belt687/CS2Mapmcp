@@ -16,6 +16,7 @@ import { createBox } from './extended-points.js';
 import { geometryFields, geometryOperation, withStairDefaults } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence, checkWiringScript } from './wiring-edits.js';
 import { batchOperation, batchFields, batchPreview, batchResources, expandSmartPropRoutes, inspectBatch, inspectBatchMaterials } from './batch-edits.js';
+import { checkedImportPaths } from './selection-import.js';
 import { isSmartPropOperation } from './smart-props.js';
 
 const root = path.join(patchRoot, 'edits');
@@ -111,7 +112,9 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   const operation = editInput.shape.operation.parse(batch
     ? { ...batch, steps: batch.steps.map(step => ({ ...step, operation: withStairDefaults(step.operation) })) }
     : withStairDefaults(input.operation));
+  let importPaths: Record<string, string> | undefined;
   if (batch) {
+    importPaths = await checkedImportPaths(config, input, sourcePath, batch);
     const hashes = await inspectBatchMaterials(config, input.projectId, batch, input.selectedMaterials ?? []);
     if (Object.keys(hashes).length) materialHashes = hashes;
   } else if (input.selectedMaterials?.length) {
@@ -121,7 +124,7 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
     for (const name of new Set(input.selectedMaterials))
       materialHashes[name] = await discoveredHash(config, input.projectId, name);
   }
-  const raw = await invoke('edit-plan', sourcePath, directory, { ...input, operation, materialHashes });
+  const raw = await invoke('edit-plan', sourcePath, directory, { ...input, operation, materialHashes, importPaths });
   const environmentResources: Record<string,string> = {};
   for (const name of environmentResourceNames(input.operation))
     environmentResources[name] = await environmentResourceHash(config, input.projectId, name);
@@ -161,6 +164,8 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
       plan = connectionPlan.parse({ ...edit, ...mapping, ...evidence });
     }
   }
+  if (importPaths && Object.keys(importPaths).length && batch)
+    await checkedImportPaths(config, input, sourcePath, batch);
   await writeFile(path.join(directory, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   const { sourcePath: _, ...visible } = plan;
   if ('worldId' in plan || plan.schemaVersion === 8) return { ...visible, status: 'planned', parentArray: 'root.world.children' };
@@ -237,6 +242,7 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   if (plan.projectId !== input.projectId || plan.mapId !== input.mapId || plan.planId !== input.planId || plan.sourcePath !== source)
     throw new AppError('PLAN_INVALID', '计划与项目、地图或源路径不匹配。');
   if (await hashFile(source) !== plan.snapshotId) throw new AppError('MAP_CHANGED', '源图已变化，请重新生成计划。');
+  const importPaths = plan.schemaVersion === 10 ? await checkedImportPaths(config, plan, source, plan.operation) : undefined;
   await checkResources(config, plan, source);
   const previous = await readOptional(reportPath);
   if (previous !== null) {
@@ -249,7 +255,9 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   // Exclusive claim stays on disk. A crash never causes a partial candidate to be reused.
   try { await mkdir(path.join(directory, 'apply.lock')); }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError('PLAN_BUSY', '计划正在生成候选或已中断。请稍后重试或重新生成计划。'); throw e; }
-  const result = candidate.parse(await invoke('edit-apply', source, directory, plan));
+  const result = candidate.parse(await invoke('edit-apply', source, directory, { ...plan, importPaths }));
+  if (plan.schemaVersion === 10 && importPaths && Object.keys(importPaths).length)
+    await checkedImportPaths(config, plan, source, plan.operation);
   if (result.schemaVersion !== plan.schemaVersion || JSON.stringify(result.operation) !== JSON.stringify(plan.operation))
     throw new AppError('PLAN_INVALID', '候选操作与计划不符。');
   if (plan.schemaVersion === 9 && (result.schemaVersion !== 9 || JSON.stringify(result.details) !== JSON.stringify(plan.details)))
@@ -280,7 +288,7 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
   if (committing) {
     if (plan.schemaVersion === 10 && plan.steps.some(({ operation }) =>
       ['create_water_surface', 'place_fountain_jet', 'fit_window_trim', 'place_climbable_ladder',
-        'place_railing_run', 'place_drainpipe_run'].includes(String(operation.type))))
+        'place_railing_run', 'import_selection', 'place_drainpipe_run'].includes(String(operation.type))))
       throw new AppError('CANDIDATE_ONLY', '街景组件目前只生成候选，等待 Hammer 和游戏验收。');
     if ((plan.schemaVersion === 8 && (plan.face || plan.stairs?.joined)) ||
         (plan.schemaVersion === 10 && plan.steps.some(({ operation }) => operation.type === 'create_world_face'

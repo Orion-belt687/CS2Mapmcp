@@ -15,6 +15,7 @@ import { bridgeMeshBoundaries, cutRectangularOpening, extrudeMeshFace, meshPair,
 import { createWorldCable, placePropsAlongPath } from './path-geometry.js';
 import { createWaterSurface, drainpipeModels, fitWindowTrim, ladderClip, ladderMaterial, placeClimbableLadder,
   placeDrainpipeRun, placeFountainJet, placeRailingRun } from './streetscape.js';
+import { importResources, importSelection, inspectImport } from './selection-import.js';
 import { modelPath } from './model-schemas.js';
 
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
@@ -34,7 +35,7 @@ const arch = z.strictObject({ ...curved, type: z.literal('create_world_arch'), i
 const create = z.union([createWorldBox, createWorldWedge, createWorldFace, createStairs, cylinder, arch, createWorldCable,
   createWaterSurface, fitWindowTrim, placeClimbableLadder, placeRailingRun,
   placeDrainpipeRun, placeFountainJet,
-  staticOverlay,
+  importSelection, staticOverlay,
   placeSmartProp, placeLinearSmartProp, placeKitModel, placePropOnFace, placePropRow, placePropsAlongPath, createEntity, createBox, placeModel,
   z.strictObject({ type: z.literal('create_point_entity'), coordinateSpace: z.literal('local'), className: z.literal('point_script'),
     targetName: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), origin: patchVector })]);
@@ -133,7 +134,8 @@ export const batchFields = { schemaVersion: z.literal(10), operation: batchOpera
     detail: z.record(z.string(), z.unknown()) })).min(1).max(32), aliases: z.record(z.string(), guid) };
 export const batchResources = z.object({ models: z.record(z.string(), snapshot), scripts: z.record(z.string(),
   scriptResource.extend({ scriptInputSnapshotId: snapshot })), smartProps: z.record(z.string(), snapshot).optional(),
-  particles: z.record(z.string(), snapshot).optional() });
+  particles: z.record(z.string(), snapshot).optional(),
+  imports: z.array(importResources).optional() });
 
 export const batchPreview = z.object({ ...batchFields, snapshotId: snapshot });
 export async function inspectBatchMaterials(config: Config, projectId: string, batch: z.infer<typeof batchOperation>, names: string[]) {
@@ -156,6 +158,7 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
   const particles: Record<string,string> = {};
   const scripts: z.infer<typeof batchResources>['scripts'] = {};
   const registrations = new Map<string, string[]>();
+  const imports = [];
   for (const [i, step] of batch.steps.entries()) {
     const op = step.operation;
     try {
@@ -165,6 +168,10 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
         if (!expected) throw new AppError('SMARTPROP_KIT_ROUTE_UNSUPPORTED', '模型未在指定套件登记。');
         const hash = models['prop_static/' + model] ??= await modelHash(config, p.projectId, 'prop_static', model);
         if (hash !== expected) throw new AppError('SMARTPROP_RESOURCE_CHANGED', '套件模型版本变化，请重新核对接口。');
+        continue;
+      }
+      if (op.type === 'import_selection') {
+        imports.push(await inspectImport(config, p.projectId, importSelection.parse(op), step.detail));
         continue;
       }
       if (op.type === 'place_drainpipe_run')
@@ -213,5 +220,6 @@ export async function inspectBatch(config: Config, input: { projectId: string; m
     }
   }
   return { models, scripts, ...(Object.keys(smartProps).length > 0 ? { smartProps } : {}),
-    ...(Object.keys(particles).length ? { particles } : {}) };
+    ...(Object.keys(particles).length ? { particles } : {}),
+    ...(imports.length ? { imports } : {}) };
 }

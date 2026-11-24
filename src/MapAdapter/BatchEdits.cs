@@ -42,6 +42,13 @@ internal static class BatchEdits
                 JsonElement detail;
                 switch (type)
                 {
+                    case "import_selection":
+                        var sourceMapId = resolved.GetProperty("sourceMapId").GetString()!;
+                        if (!input.TryGetProperty("importPaths", out var paths) || !paths.TryGetProperty(sourceMapId, out var from))
+                            throw new QueryException("IMPORT_SOURCE_INVALID", "跨图源路径须由 MCP 地图配置解析。");
+                        (root, var imported) = SelectionImport.Apply(doc, resolved, saved, from.GetString()!);
+                        detail = Json(imported);
+                        break;
                     case "transform_objects": case "copy_objects": case "delete_objects": case "rename_entity":
                     case "edit_world_box": case "join_static_meshes": case "sculpt_ground": case "mirror_meshes":
                     case "extrude_mesh_face": case "split_mesh_face": case "bridge_mesh_boundaries": case "cut_rectangular_opening":

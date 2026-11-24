@@ -20,14 +20,14 @@ export const soundEventListInput = z.strictObject({
   limit: z.int().min(1).max(100).default(20),
 });
 
-export async function listSoundEvents(config: Config, input: z.infer<typeof soundEventListInput>) {
-  const gameRoot = project(config, input.projectId).soundToolsGameRoot;
+export async function soundBankNames(config: Config, projectId: string, bank: string, sourceKind?: 'addon' | 'vpk') {
+  const gameRoot = project(config, projectId).soundToolsGameRoot;
   if (!gameRoot) throw new AppError('SOUND_TOOLS_NOT_CONFIGURED', '为工程配置 soundToolsGameRoot（CS2 的 game 目录）。');
   const executable = path.join(gameRoot, 'bin/win64/resourceinfo.exe');
   const csgo = path.join(gameRoot, 'csgo');
   await noLinks(executable);
   await noLinks(path.join(csgo, 'gameinfo.gi'));
-  const { source, bytes } = await readSoundEventBank(config, input.projectId, input.bank);
+  const { source, bytes } = await readSoundEventBank(config, projectId, bank, sourceKind);
   const directory = await mkdtemp(path.join(tmpdir(), 'cs2-mcp-sound-'));
   const file = path.join(directory, 'bank.vsndevts_c');
   let dump: string;
@@ -49,10 +49,15 @@ export async function listSoundEvents(config: Config, input: z.infer<typeof soun
   try { ({ root } = parseResourceKv3(dump)); }
   catch { throw new AppError('SOUND_FORMAT_UNSUPPORTED', '事件库 DATA 超出支持的 KV3 结构。'); }
   if (!root || Array.isArray(root) || typeof root !== 'object') throw new AppError('SOUND_FORMAT_UNSUPPORTED', '事件库需要 KV3 对象。');
+  const names = Object.keys(root).filter(name => /^[A-Za-z0-9_.-]{1,160}$/.test(name)).sort((a, b) => a.localeCompare(b, 'en'));
+  return { bank, source, sha256: createHash('sha256').update(bytes).digest('hex').toUpperCase(), names };
+}
+
+export async function listSoundEvents(config: Config, input: z.infer<typeof soundEventListInput>) {
+  const bank = await soundBankNames(config, input.projectId, input.bank);
   const needle = input.query.toLowerCase();
-  const names = Object.keys(root).filter(name => /^[A-Za-z0-9_.-]{1,160}$/.test(name) && name.toLowerCase().includes(needle))
-    .sort((a, b) => a.localeCompare(b, 'en'));
+  const names = bank.names.filter(name => name.toLowerCase().includes(needle));
   const end = input.offset + input.limit;
-  return { bank: input.bank, source, sha256: createHash('sha256').update(bytes).digest('hex').toUpperCase(),
+  return { ...bank,
     total: names.length, nextOffset: end < names.length ? end : null, names: names.slice(input.offset, end) };
 }
