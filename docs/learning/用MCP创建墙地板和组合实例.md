@@ -1,4 +1,19 @@
-# 用 MCP 创建墙、地板和组合实例
+# 给墙开窗，并让洞口延续墙面材质
+
+本练习需要一面 world 直属、未旋转的独立盒形墙。已有合适墙体时可从第 2 步开始。以下用厚度沿 X 的墙举例，所有坐标单位都是 Hammer 单位。
+
+1. **先放带材质的墙。** 按下节的 `create_world_box` 示例建墙。要做灰泥外墙，可用 `asset_search` 查 `kind="material"`、`query="hr_dust_plaster_01"`，将选中的完整逻辑名同时填入 `operation.material` 和请求顶层的 `selectedMaterials` 数组。用 `map_apply_edit` 生成候选。开窗需要读取这面墙的面 ID；在可写的独立练习图中按[源图提交步骤](MCP源图提交与恢复.md)提交基础墙，再查新快照。也可以把候选登记为另一张测试图，后续都用那张图的 ID。
+2. **选外墙面。** 用 `map_geometry_catalog` 传 `spatial: {"kind":"mesh"}` 定位墙网格，再用 `map_inspect_mesh` 传项目、地图、快照和 `meshId`。记下 `topologyHash` 与外墙面的 `faceId`。按下节尺寸，墙中心为 `[240,608,60]`，外侧之一在 `X=246`，面内范围为 `Y=560–656`、`Z=0–120`。
+3. **在选面上开孔。** 调用 `map_plan_edit`，传当前项目、地图、快照和下列 `operation`。替换墙 UUID、拓扑哈希，并将示例面号 0 换成刚查到的 X=246 侧面号。两角都在该平面且距墙边至少 1 单位。省略内壁材质即可沿用所选墙面的材质和洞口边缘 UV。
+
+```json
+{"type":"compose","steps":[{"operation":{
+  "type":"cut_rectangular_opening","objectId":"<墙网格 UUID>","topologyHash":"<拓扑哈希>",
+  "faceId":0,"coordinateSpace":"world","min":[246,584,40],"max":[246,632,88]
+}}]}
+```
+
+4. **检查贯通和收边。** 用上一步的编辑 `planId` 调 `map_apply_edit`，打开返回的候选，从两侧看四个内壁与外墙的纹理衔接。开洞目前只开放候选。若工程有匹配的地图构建任务，可叠加该候选编译，分别检查窗中心和窗旁实墙的碰撞。车库样例有对应的[编译与采样记录](../development/P9/P9-A7b网格挤出分割桥接与开洞.md)。
 
 一面固定的墙可以直接放在地图的 world 下。需要在多个位置摆放同一套台阶、平台或掩体时，可以先把几个长方体组成一组，再放置引用这个组的实例。三个操作都通过 `map_plan_edit` 规划，通过 `map_apply_edit` 生成候选 VMAP。
 

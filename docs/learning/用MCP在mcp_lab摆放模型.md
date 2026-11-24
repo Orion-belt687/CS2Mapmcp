@@ -1,4 +1,21 @@
-# 用 MCP 在 mcp_lab 摆放一个金属桶
+# 从模板建图，放置第一个模型
+
+目标是在一张新练习图里放一个固定陈设，拿到含该模型的候选。先用 `project_inspect` 查工程的 `mapTemplates`、`sourceWritesEnabled` 和已占用的地图 ID。新图发布需要启用工程写入。如果模板清单为空，先按[模板配置样例](../development/P7/P7-B模板建图与灯光展厅.md)登记源图及其快照。
+
+1. 用 `map_plan_create` 传入工程、清单中的模板 ID 和空闲的新图 ID，例如 `{"projectId":"mcp_lab","templateId":"mcp_lab_base","mapId":"first_room"}`。核对返回的源图目标路径。
+2. 调用 `map_create_from_template`，传相同的 `projectId`、新 `mapId` 和上一步的 `planId`。收到 `created` 后，用 **新图 ID** 调用 `map_summary` 取得快照。
+3. 用 `asset_search` 传 `{"projectId":"mcp_lab","kind":"model","query":"steel_drum"}`，从结果中选 `classes` 含 `prop_static` 的条目，复制其 `name`。用 `map_find_entities` 查新图出生点，按模板布局选择地面上的空位。
+4. 调用 `map_plan_edit`。以下坐标是示例，模型路径和快照取自前两步。核对计划，再用 `{"projectId":"mcp_lab","mapId":"first_room","planId":"<模型编辑计划 ID>"}` 调用 `map_apply_edit`。以返回的 `candidatePath` 打开候选，确认模型落在所选位置。
+
+```json
+{
+  "projectId": "mcp_lab", "mapId": "first_room", "snapshotId": "<新图快照>",
+  "operation": {"type":"create_entity","className":"prop_static","coordinateSpace":"local",
+                "origin":[192,352,0],"model":"<搜索结果中的 .vmdl 逻辑名>"}
+}
+```
+
+## 进阶：在原练习图放物理桶
 
 地图里的桶有两个独立的选择。模型资源决定它的外观，并提供制作者做好的碰撞形状。实体类决定地图怎样使用这个模型。同一个桶可以摆成固定陈设，也可以作为能受力移动的道具。
 

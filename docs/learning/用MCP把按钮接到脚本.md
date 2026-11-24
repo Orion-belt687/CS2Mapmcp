@@ -1,10 +1,10 @@
 # 用 MCP 把按钮接到脚本
 
-用 `mcp_lab` 的 `lab_button` 做练习。它已有一条按下时调用 `lab_script` 的连接。下面用一个计划在旁边创建新的 `point_script`，挂载已登记的 `lab_io_alt.vjs`，再给同一个按钮加一条调用 `LabB` 的连接。原连接仍会触发。
+本练习给已有按钮新增一条连接：按下按钮后，新的 `point_script` 收到 `LabB` 并写出日志。先用 `project_inspect` 确认分析配置 `lab_io_alt` 对应本图和 `maps/scripts/lab_io_alt.vjs`，脚本源码已注册 `LabB`。试玩还需要能构建这张图并加载相应脚本的环境。[回调源码样例](../../tests/fixtures/mcp-lab/lab_io_alt.js)
 
 ## 一次生成组合候选
 
-1. 调用 `map_summary` 取得当前 `snapshotId`。用 `map_find_entities` 按 `className="func_button"`、`targetName="lab_button"` 查出按钮的 UUID。
+1. 在 `mcp_lab/mcp_lab` 调用 `map_find_entities`，传 `className="func_button"`。选一个 world 直属按钮，取其 UUID 和结果页的 `snapshotId`。最近的组合回归用的是 `lab_demo_press`，旧样例中叫 `lab_button`。用当前查询值即可；示例中的脚本节点名 `p5d_script` 也应在图内唯一。
 2. 用下列请求调用 `map_plan_edit`。把两个尖括号占位符换成上一步的值。这里的 `newScript` 只在这一份计划内有效，Hammer 里保存的实体名称是 `p5d_script`。
 
 ```json
@@ -25,7 +25,8 @@
 ```
 
 3. 在预览中核对 `details.targetName`、`details.outgoingBefore`、`details.outgoingAfter` 和 `script.registration`。后者给出 `LabB` 的源码位置。若新名称会使已有的普通名称连接也匹配这个节点，`details.existingIncoming` 列出这些连接 UUID。
-4. 把 `projectId`、`mapId` 和返回的 `planId` 传给 `map_apply_edit`。三个步骤共用一个基准，在整图复读通过后返回一个 `candidatePath`。可以用 Hammer 打开这份候选；本例按键后的预期新增日志是 `[mcp_lab/P5-B] lab_button LabB`，文字取自所挂的测试脚本。
+4. 把 `projectId`、`mapId` 和返回的 `planId` 传给 `map_apply_edit`。三个步骤共用一个基准，复读通过后返回 `candidatePath`。到这里已验证的是地图中保存的连接。
+5. **在游戏中验一次触发。** 给匹配本图的 `build_start` 任务传 `mapCandidate: {"mapId":"mcp_lab","planId":"<接线计划 ID>"}`，用 `build_status` 确认成功。按工程部署映射安装这版地图和对应的编译脚本，再加载本轮地图，按一次选中的按钮。控制台应新增一条 `[mcp_lab/P5-B] lab_button LabB`；其中 `lab_button` 是源码里的固定文字。没有匹配构建任务时，将结果记为“候选连线通过，按键待验”。[部署与试玩示例](../development/P8/README.md)
 
 ## 编辑已有按钮的连线
 
