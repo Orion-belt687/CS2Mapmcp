@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { editInput } from './connection-edits.js';
+import { editInput } from './map-edit-records.js';
 import { batchOperation } from './batch-edits.js';
 import { createEntity, placeModel } from './point-entities.js';
 import { createBox } from './extended-points.js';

@@ -44,7 +44,7 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
   }
   await noLinks(source);
   await noLinks(directory);
-  const record = edit ? await editWriteRecord(config, input, source, directory, action === 'commit')
+  const record = edit ? await editWriteRecord(config, input, source, action === 'commit')
     : await patchWriteRecord(input, source, directory);
   if (action === 'commit' && input.candidateSnapshotId !== record.candidateSnapshotId)
     throw new AppError('CANDIDATE_CHANGED', '提交的候选哈希与报告不一致。');

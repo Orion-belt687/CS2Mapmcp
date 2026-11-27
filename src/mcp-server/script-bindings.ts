@@ -6,6 +6,7 @@ import { analyzeBindingSources } from './script-projects.js';
 import { assetInput, bindingsInput, connectionInput, graphOutput } from './binding-schemas.js';
 import { digest } from './script-project-fs.js';
 import { inspectResource } from './resource-declarations.js';
+import { queryMap } from './map-edit-input.js';
 
 function page<T>(items: T[], input: { limit: number; cursor?: string }, identity: unknown) {
   const binding = digest(JSON.stringify(identity)); let offset = 0;
@@ -18,12 +19,12 @@ function page<T>(items: T[], input: { limit: number; cursor?: string }, identity
   return { total: items.length, items: items.slice(offset, end), nextCursor: end < items.length ? Buffer.from(JSON.stringify({ binding, offset: end })).toString('base64url') : null };
 }
 export async function getConnections(config: Config, input: z.infer<typeof connectionInput>) {
-  const graph = await query('connections', await mapPath(config, input.projectId, input.mapId), { snapshotId: input.snapshotId }, graphOutput);
+  const graph = await queryMap(config, 'connections', input, { snapshotId: input.snapshotId }, graphOutput);
   if (input.entityId && !graph.entities.some(e => e.entityId === input.entityId)) throw new AppError('ENTITY_NOT_FOUND', '没有找到实体。');
   const selected = graph.connections.filter(c => !input.entityId ||
     input.direction !== 'incoming' && c.sourceEntityId === input.entityId || input.direction !== 'outgoing' && c.targetEntityIds.includes(input.entityId!));
   const { cursor: _, ...identity } = input;
-  return { snapshotId: graph.snapshotId, ...page(selected, input, identity),
+  return { snapshotId: graph.snapshotId, ...('candidatePlanId' in graph ? { candidatePlanId: graph.candidatePlanId } : {}), ...page(selected, input, identity),
     unresolvedTargetCount: graph.connections.filter(c => c.resolution === 'unresolved').length, limitations: graph.limitations };
 }
 function profileFor(config: Config, projectId: string, profileId: string) {

@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { findInput, getInput, guid, mapInput, patchVector, snapshot } from './schemas.js';
+import { candidateQuery, findInput, getInput, guid, mapQueryInput, patchVector, snapshot } from './schemas.js';
 
 const area = z.object({ min: patchVector, max: patchVector }).strict()
   .refine(v => v.min.every((n, i) => n <= v.max[i]), 'min 必须逐轴小于或等于 max');
 const near = z.object({ center: patchVector, radius: z.number().nonnegative() }).strict();
 const filters = z.object({ area: area.optional(), near: near.optional() }).strict();
 const paging = { limit: findInput.shape.limit, cursor: findInput.shape.cursor };
-export const spatialFind = findInput.extend({ spatial: filters.optional() });
-export const spatialGet = getInput.extend({ spatial: filters.optional(), ...paging });
-export const spatialGeometry = mapInput.extend({ spatial: filters.extend({
+export const spatialFind = findInput.extend({ ...candidateQuery, spatial: filters.optional() });
+export const spatialGet = getInput.extend({ ...candidateQuery, spatial: filters.optional(), ...paging });
+export const spatialGeometry = mapQueryInput.extend({ spatial: filters.extend({
   kind: z.enum(['mesh', 'group', 'instance', 'overlay', 'smartprop', 'unsupported']).optional(),
 }).optional(), ...paging });
 

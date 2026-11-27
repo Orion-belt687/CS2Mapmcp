@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { id } from './schemas.js';
+import { candidateQuery, id } from './schemas.js';
 
 // Workflow guidance shown to any MCP client; keep it short and in sync with the tool registrations.
 export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地图修改先生成候选，不直接改源图。
@@ -8,19 +8,20 @@ export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地
 2. 用 map_summary 取 snapshotId。之后每个查询和计划都绑定这个快照；返回 MAP_CHANGED 时重新读取快照并重查对象。
 3. 编辑前先调用 map_edit_catalog 列出操作，再传 operationType 查参数，不要按 map_plan_edit 的总 schema 猜字段。相关修改放进一个 compose（1–32 步），步骤间用 alias 引用新建对象。
 4. map_plan_edit 只做预览，map_apply_edit 生成 .local 下的候选。map_plan_patch / map_apply_patch 只能移动单个 CT 出生点，不是通用编辑入口。
-5. 后一次计划仍从登记源图开始，不会接着上一份候选。返回 CANDIDATE_ONLY 的操作（几何、材质、地形、街景等）无法写回源图，需要多轮改动时尽量合进同一个 compose。
+5. 要接着候选修改，查询时传 candidatePlanId，规划时传 baseCandidatePlanId 和该候选的 snapshotId。build_start 可将最终候选的 mapId、planId 放进 mapCandidate，交给同地图的已启用任务。
 6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。map_commit_candidate、text_commit_* 和 deploy_apply 会写文件，需要用户授权并关闭 Hammer。
 7. 资源只能用已登记来源里的：先 asset_search，再按 map_entity_catalog 和 map_edit_catalog 的允许范围使用。搜索到资源不代表可放置、可编辑或可写回。
 8. 结构复读、Valve 编译、部署、游戏内观感分属不同层级，向用户汇报时说明做到了哪一层。`;
 
 // Next-step hints for common error codes; returned beside code/message.
 const hints: Record<string, string> = {
-  MAP_CHANGED: '源图已变化。重新调用 map_summary 取新的 snapshotId，并重查目标对象、面 ID 和 topologyHash 后再规划。',
+  MAP_CHANGED: '重新对同一地图或候选调用 map_summary，再查询目标对象、面 ID 和 topologyHash。',
   INPUT_CHANGED: '计划依赖的输入已变化。重新查询快照并重新规划。',
   CANDIDATE_CHANGED: '候选文件在计划后被修改。重新 map_apply_edit 或重新规划。',
   MESH_TOPOLOGY_CHANGED: '网格拓扑已变化。用 map_inspect_mesh 重新取 topologyHash 和面 ID。',
+  CANDIDATE_NOT_READY: '先用 map_apply_edit 成功生成候选，再按同一项目和地图的 planId 查询或接续。',
   SNAPSHOT_REQUIRED: '先用 map_summary 或 text_read 获取 snapshotId。',
-  CANDIDATE_ONLY: '该操作只能生成候选，不能写回源图。可把候选交给 build_start 构建试玩；后续修改请与本次修改合进同一个 compose 重新规划。',
+  CANDIDATE_ONLY: '可用候选 planId 继续查询、规划和隔离构建。写回源图前需要单独确定可写入的基准及操作。',
   SOURCE_WRITES_DISABLED: '项目未启用源图写入，需要用户在工程配置中开启 sourceWritesEnabled。',
   TEXT_WRITES_DISABLED: '项目未启用文本写入，需要用户在工程配置中开启 textWritesEnabled。',
   SOURCE_BUSY: '另一项写入正在进行，等待完成后重试；不要强行删除锁。',
@@ -62,15 +63,15 @@ export function registerPrompts(server: McpServer) {
 2. map_plan_create 预览，向用户确认 mapId 和路径后再调用 map_create_from_template。
 3. map_summary 取 snapshotId，先规划布局（主区域尺寸、出生点、路线），向用户说明。
 4. 用 map_edit_catalog 查参数，把白模、材质、细节放进同一个 compose，调用 map_plan_edit 和 map_apply_edit。
-5. 汇报候选 planId、改动对象和尚未完成的部分；新图的构建和部署映射需要用户另外配置。`));
+5. 汇报候选 planId 和改动对象。需要构建时，从 project_inspect 选择绑定新地图 ID 的已启用任务；缺少任务时请用户补登记。`));
   server.registerPrompt('continue_map_edit', {
     title: '接续编辑地图',
     description: '读取地图当前基线并规划下一轮修改。',
-    argsSchema: { ...mapArgs, request: z.string().max(1024).describe('本轮要做的修改') },
-  }, ({ projectId, mapId, request }) => text(`接续编辑 ${projectId}/${mapId}，本轮要求：“${request}”。
-1. map_summary 取当前 snapshotId；如果交接记录里的快照与之不同，先说明差异。
-2. 用 map_find_entities、map_geometry_catalog 或 map_inspect_mesh 定位受影响对象，不要沿用旧 UUID、面 ID 或 topologyHash。
-3. 用 map_edit_catalog 查参数，生成 map_plan_edit 预览并说明改动，再调用 map_apply_edit。
+    argsSchema: { ...mapArgs, ...candidateQuery, request: z.string().max(1024).describe('本轮要做的修改') },
+  }, ({ projectId, mapId, candidatePlanId, request }) => text(`接续编辑 ${projectId}/${mapId}，本轮要求：“${request}”。
+1. 用 map_summary 取 snapshotId。${candidatePlanId ? `查询传 candidatePlanId=${candidatePlanId}。` : '有交接候选时传 candidatePlanId，否则查询登记源图。'}
+2. 用 map_find_entities、map_geometry_catalog 或 map_inspect_mesh 在同一地图版本上重新定位对象、面 ID 和 topologyHash。
+3. 用 map_edit_catalog 查参数。map_plan_edit 使用所查到的快照，接续候选时同时传 baseCandidatePlanId，然后调用 map_apply_edit。
 4. 用户要求试玩时再调用 build_start / deploy_*；用户认可且操作支持写回时，才在 Hammer 关闭后调用 map_commit_candidate。
 5. 汇报快照、planId、构建或部署 ID，以及哪些效果只做了结构复读、哪些已经编译或经玩家确认。`));
 }

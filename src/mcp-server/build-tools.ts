@@ -12,7 +12,7 @@ import { digest, within, key } from './script-project-fs.js';
 
 import { analyzeLogText, redactLog } from './log-analysis.js';
 import { readCandidate, loadBatch } from './candidate-workflows.js';
-import { publishedEdit } from './connection-edits.js';
+import { publishedEdit } from './map-edit-input.js';
 
 export async function startBuild(config: Config, input: z.infer<typeof buildStartInput>) {
   if (input.candidatePlanId && input.candidateBatchId) throw new AppError('BUILD_CANDIDATE_INVALID', '单文件候选与批次不能同时指定。');
@@ -118,7 +118,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       }
       if (map && mapEntry && selection) {
         const entry = record.inputs.find(v => key(path.resolve(sourceRoot, v.path)) === key(map.source));
-        if (!entry || entry.sha256 !== map.snapshotId)
+        if (!entry || entry.sha256 !== map.rootSourceSnapshotId)
           throw new AppError('BUILD_MAP_INPUT_MISMATCH', '隔离输入缺少登记源图或源图快照已变化。');
         const candidate = await stableBytes(map.candidatePath);
         if (candidate.sha256 !== map.candidateSnapshotId)
@@ -126,7 +126,8 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         await writeFile(await safeChild(work, entry.path), candidate.bytes);
         entry.sha256 = candidate.sha256;
         entry.bytes = candidate.bytes.length;
-        record.mapCandidate = { ...selection, inputPath: entry.path, sourceSnapshotId: map.snapshotId, candidateSnapshotId: candidate.sha256 };
+        record.mapCandidate = { ...selection, inputPath: entry.path, sourceSnapshotId: map.rootSourceSnapshotId,
+          candidateSnapshotId: candidate.sha256, ...(map.baseCandidate ? { baseCandidate: map.baseCandidate } : {}) };
       }
       checkInputBytes(record.inputs.reduce((sum, file) => sum + file.bytes, 0));
       for (const [relative, hash] of originals) if ((await fileIdentity(await safeChild(sourceRoot, relative), 16 * 1024 * 1024)).sha256 !== hash)

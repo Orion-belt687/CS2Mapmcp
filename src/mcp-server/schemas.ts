@@ -7,6 +7,9 @@ export const id = z.string().min(1).max(128);
 export const guid = z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
 export const snapshot = z.string().regex(/^[A-F0-9]{64}$/);
 export const mapInput = z.object({ projectId: id, mapId: id }).strict();
+export const candidateQuery = { candidatePlanId: guid.optional().describe('已发布的 map_apply_edit 候选计划 UUID；省略时查询登记源图。') };
+export const mapQueryInput = mapInput.extend(candidateQuery);
+export const candidateBase = z.strictObject({ planId: guid, snapshotId: snapshot, rootSourceSnapshotId: snapshot });
 export const findInput = mapInput.extend({ className: z.string().max(256).optional(), targetName: z.string().max(256).optional(),
   limit: z.number().int().min(1).max(50).default(20), cursor: z.string().max(8192).optional() });
 export const getInput = mapInput.extend({ entityId: guid, snapshotId: snapshot });
