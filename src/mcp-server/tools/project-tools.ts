@@ -1,0 +1,39 @@
+import { z } from 'zod';
+import { runProcess } from '../adapter.js';
+import { buildStartInput, buildStatusInput } from '../build-schemas.js';
+import { startBuild, statusBuild } from '../build-tools.js';
+import { project, projectMaps, type Config } from '../config.js';
+import { discoverDebug } from '../debug-tools.js';
+import { previewDeploy, changeDeploy, deploymentInput, previewInput as deployPreviewInput } from '../deployment.js';
+import type { RegistryIssue } from '../map-registry.js';
+import { id } from '../schemas.js';
+import type { RegisterTool } from './register-tool.js';
+
+export function registerProjectTools(register: RegisterTool, config: Config) {
+  register('project_inspect', '列出项目配置的地图及 adapter 可用状态。', z.object({ projectId: id }).strict(), async ({ projectId }) => {
+    const p = project(config, projectId);
+    const registrationIssues: RegistryIssue[] = [];
+    let querySupport: string[] = [];
+    let adapterAvailable = false;
+    try { querySupport = z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])).queries; adapterAvailable = true; } catch { /* reported explicitly */ }
+    return { projectId, mapTemplates: p.mapTemplates ?? [], maps: (await projectMaps(p, registrationIssues)).map(m => ({ mapId: m.mapId })), registrationIssues, adapterAvailable, querySupport, readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
+      textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup', 'create_batch', 'check_candidates', 'commit_batch', 'restore_batch', 'recover_batch'],
+      debug: await discoverDebug(config, projectId),
+      deploymentTargets: p.deploymentTargets ?? [],
+      buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, mapId: t.mapId, enabled: t.enabled })),
+      logProfiles: p.logProfiles.map(x => ({ profileId: x.profileId, analysisProfileId: x.analysisProfileId, phases: x.phases.map(v => ({ phaseId: v.phaseId })), bundles: x.bundles.map(v => ({ bundleId: v.bundleId })) })),
+      analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, scriptEntityName: x.scriptEntityName, scriptAsset: x.scriptAsset, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
+      scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read', 'api_diff'] : [],
+      scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
+  });
+
+  register('build_start', '执行已审查并启用的固定构建任务，在 .local 副本准备输入，可叠加本项目文本候选和 valve_map 任务绑定的地图编辑候选；异步记录工具/输入/日志/产物，不安装依赖、不部署或运行游戏。构建配置是可执行代码，仅在用户要求构建时调用。', buildStartInput, input => startBuild(config, input), { readOnlyHint: false, idempotentHint: false, openWorldHint: true });
+
+  register('build_status', '查询指定项目构建记录及有限脱敏诊断，复核产物/日志哈希；成功只代表隔离构建，不代表已部署或游戏验证。', buildStatusInput, input => statusBuild(config, input));
+
+  register('deploy_preview', '按地图登记的 addon 和成功构建生成 VPK 与外置脚本清单，保存原始快照和预期操作。', deployPreviewInput, input => previewDeploy(config, input), { readOnlyHint: false, idempotentHint: false });
+
+  register('deploy_apply', '按预览备份并安装整套试玩产物，返回逐项进度和恢复参数；只接受部署 ID。', deploymentInput, input => changeDeploy(config, 'apply', input), { readOnlyHint: false, destructiveHint: true });
+
+  register('deploy_restore', '按部署 ID 恢复原文件并移除本次新增的匹配文件，报告后续修改冲突。', deploymentInput, input => changeDeploy(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
+}

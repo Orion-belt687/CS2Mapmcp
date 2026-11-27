@@ -70,7 +70,7 @@ document.SaveCopy(candidatePath);
 
 ## 5. 写工具的接口需要哪些变化
 
-当前 [server.ts](../../src/mcp-server/server.ts) 的注册辅助函数允许分别传入 `readOnlyHint` 和 `idempotentHint`。四个查询工具保持只读；计划与候选工具都声明会写文件。计划每次创建新编号，不标为幂等；应用成功计划可重复返回原结果，标为幂等。
+当前注册辅助函数接受 `readOnlyHint` 和 `idempotentHint`。查询工具保持只读。计划与候选工具都声明会写文件。每次规划创建新编号，应用已成功的计划可重复返回原结果。[注册辅助函数](../../src/mcp-server/tools/register-tool.ts) · [地图工具注册](../../src/mcp-server/tools/map-tools.ts)
 
 注解是向客户端描述工具行为；它不会自动实现备份、权限或快照检查。输入 schema 也只解决参数形状问题，例如“三个有限数字”；“实体是否存在、类别是否支持、文件版本是否变化”必须读取真实数据后判断。
 

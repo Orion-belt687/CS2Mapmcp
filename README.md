@@ -49,6 +49,23 @@ npm.cmd run build
 
 [制图能力与教程](docs/README.md) · [已知限制](docs/known-limitations.md) · [协作与验证约定](AGENTS.md)
 
+## 修改 MCP 工具
+
+[server.ts](src/mcp-server/server.ts) 加载工程配置、注册各组工具并连接 stdio。[register-tool.ts](src/mcp-server/tools/register-tool.ts) 统一处理参数、工具注解和 MCP 回执。修改某个工具时，先在对应组里查工具名，再沿注册里的调用找到业务实现。
+
+| 工具 | 注册入口 |
+| --- | --- |
+| 模板、地图查询、几何、编辑、候选及源图写回 | [map-tools.ts](src/mcp-server/tools/map-tools.ts) |
+| 资源查找、声音事件、SmartProp 和资源声明 | [asset-tools.ts](src/mcp-server/tools/asset-tools.ts) |
+| 脚本检查、地图与脚本关联、API 基线 | [script-tools.ts](src/mcp-server/tools/script-tools.ts) |
+| 文本读取、单文件或批次候选与写回 | [text-tools.ts](src/mcp-server/tools/text-tools.ts) |
+| 项目登记检查、隔离构建、部署 | [project-tools.ts](src/mcp-server/tools/project-tools.ts) |
+| 调试会话、日志归档与分析 | [debug-tools.ts](src/mcp-server/tools/debug-tools.ts) |
+
+`src/` 存放 TypeScript 服务、C# 适配器和调试实现。`scripts/` 存放可手动执行或由已登记任务调用的配套脚本。`npm.cmd run build` 从 [scripts/build.ps1](scripts/build.ps1) 启动开发构建；需要构建某张地图时，由 MCP `build_start` 调用项目配置中的固定任务。
+
+`.local/dist/` 和 `.local/bin/` 存放可重建的编译产物，客户端从前者启动 Node 服务，服务从后者调用 C# 适配器。`.local/` 内还有候选、备份、构建记录和日志，清理时应区分这些记录与编译产物。只改工具注册或 TypeScript 实现时，执行 `npm.cmd run build:ts` 后重启 MCP 服务即可。
+
 ## 第三方依赖
 
 DMX 读写使用 [Datamodel.NET / KeyValues2 1.0.0](https://www.nuget.org/packages/KeyValues2/1.0.0)，采用 MIT 许可，Copyright © 2013 Tom Edwards and ValveResourceFormat contributors。发布包含该二进制的产品时须附带相应许可与版权声明。[上游仓库](https://github.com/ValveResourceFormat/Datamodel.NET)
