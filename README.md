@@ -1,15 +1,19 @@
 # CS2Mapmcp
 
-通过本地 MCP 客户端查询和编辑 CS2 的 Hammer 源图（VMAP）。在配置好的 addon 中，agent 可以从模板建图、摆放模型、选面换材质、连接按钮与地图脚本，并构建候选地图。
+通过本地 MCP 客户端查询、编辑和构建 CS2 的 Hammer 地图（VMAP）。编辑先生成独立候选，可以复读、继续编辑或交给已登记的构建任务。
 
-**想知道某个东西能不能做？** [按制图任务查能力](docs/README.md)，可直接查斜栏杆、可爬梯、窗洞、门声和天空盒的支持范围与验收结果。
+## 从这里开始
+
+- 第一次接入，先[安装并配置项目](#首次运行)，再[连接客户端读取地图](#在客户端读第一张图)。
+- 想做一张练习图，从[制图教程](docs/learning/README.md)选一条路线。
+- 查某项操作的入口和验证结果，见[当前能力](docs/README.md)和[已知限制](docs/known-limitations.md)。
+- 查实现、验收记录和未完成的缺陷，见[开发索引](docs/development/README.md)和[逐项进度](CLAUDE_REVIEW.md#收尾进度)。
 
 ## 首次运行
 
-在 Windows PowerShell 中操作。项目已在 Node.js 24 上验证；客户端的 PATH 需要能找到 `node` 和 `dotnet`。项目使用 .NET SDK 10.0.300，允许同一功能带的补丁版本。[SDK 配置](global.json)
+在 Windows PowerShell 中进入仓库根目录。项目已在 Node.js 24 上验证，客户端的 PATH 需要能找到 `node` 和 `dotnet`。项目使用 .NET SDK 10.0.300，允许同一功能带的补丁版本。[SDK 配置](global.json)
 
 ```powershell
-Set-Location -LiteralPath 'C:\AProgramminglang\CS2Mapmcp'
 $env:DOTNET_CLI_HOME = Join-Path (Get-Location) '.local\dotnet-home'
 dotnet restore 'src\MapAdapter\MapAdapter.csproj' --locked-mode
 npm.cmd ci --cache .local/npm-cache
@@ -43,13 +47,13 @@ npm.cmd run build
 }
 ```
 
-连接后可直接告诉 agent：
+连接后可以把下面这段话交给 agent。
 
 > 调用 `project_inspect` 检查项目 `mcp_lab`，确认能看到地图 `mcp_lab` 且 `adapterAvailable` 为 true。然后调用 `map_summary` 读取这张图，告诉我地图格式、实体数和 `snapshotId`。
 
-收到源图的格式、实体数与快照，就完成了首次查询。若 `adapterAvailable` 为 false，先检查构建结果和客户端的 PATH；若返回 `MAP_READ_FAILED`，核对工程根目录与地图相对路径。准备编辑时，先查 `map_edit_catalog`，再用 `map_plan_edit` 和 `map_apply_edit` 生成可审阅的候选。
+收到源图的格式、实体数与快照，就完成了首次查询。`adapterAvailable` 为 false 时检查构建结果和客户端的 PATH。收到 `MAP_READ_FAILED` 时核对工程根目录与地图相对路径。
 
-[制图能力与教程](docs/README.md) · [已知限制](docs/known-limitations.md) · [协作与验证约定](AGENTS.md)
+准备编辑时，先用 `map_edit_catalog` 查操作，再用 `map_plan_edit` 和 `map_apply_edit` 生成候选。[候选续编与构建流程](docs/development/MCP候选续编与构建.md#一次-mcp-工作流)
 
 ## 修改 MCP 工具
 
@@ -66,7 +70,7 @@ npm.cmd run build
 
 `src/` 存放 TypeScript 服务、C# 适配器和调试实现。`npm.cmd run build` 从 [scripts/build.ps1](scripts/build.ps1) 启动开发构建，地图由 MCP `build_start` 调用项目的固定任务。`scripts/experiments/` 存放依赖特定地图或历史版本的回放脚本。[脚本入口清单](scripts/README.md)
 
-`.local/dist/` 和 `.local/bin/` 存放可重建的编译产物，客户端从前者启动 Node 服务，服务从后者调用 C# 适配器。`.local/` 内还有候选、备份、构建记录和日志，清理时应区分这些记录与编译产物。只改工具注册或 TypeScript 实现时，执行 `npm.cmd run build:ts` 后重启 MCP 服务即可。
+`.local/dist/` 存放 Node 服务，`.local/bin/` 存放 C# 适配器。只改 TypeScript 时，执行 `npm.cmd run build:ts` 后重启 MCP 服务。[协作与验证约定](AGENTS.md) · [本机产物保留与清理](docs/development/本机产物保留与清理.md)
 
 ## 第三方依赖
 

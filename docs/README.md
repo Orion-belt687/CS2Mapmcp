@@ -1,8 +1,8 @@
 # 按制图任务查能力
 
-首次连接服务见[安装与第一次查询](../README.md)。已经连上的 agent 可以调用 `map_edit_catalog` 列出编辑操作，再传 `operationType` 查参数和调用层级；创建实体时可加 `className`。例如，要摆静态模型，传 `{"operationType":"create_entity","className":"prop_static"}`。
+首次连接服务见[安装与第一次查询](../README.md#从这里开始)。编辑前用 `map_edit_catalog` 查操作。传 `operationType` 可查参数和调用层级，创建实体时可加 `className`。静态模型使用 `{"operationType":"create_entity","className":"prop_static"}`。
 
-下表以 2026-11-20 的能力审查为基础，SmartProp 已更新至 A9 第二阶段。**候选**是独立的 VMAP 副本。用 `candidatePlanId` 查询已发布候选，用 `baseCandidatePlanId` 和候选快照继续编辑，或交给同一地图的固定构建任务。表中分别说明哪些结果已复读、编译或由玩家确认。[候选续编与构建](development/MCP候选续编与构建.md) · [已知限制](known-limitations.md) · [历史能力审查](development/MCP能力审查-2026-11-20.md)
+**候选**是独立的 VMAP 副本。用 `candidatePlanId` 查询已发布候选，用 `baseCandidatePlanId` 和候选快照继续编辑，也可交给同一地图的固定构建任务。下表按制图任务区分结构复读、Valve 编译和人工验收。[候选续编与构建](development/MCP候选续编与构建.md) · [已知限制](known-limitations.md)
 
 | 我想做什么 | 当前入口和边界 | 已验证到哪里 |
 | --- | --- | --- |
@@ -18,6 +18,4 @@
 | 换天空盒、设太阳和雾 | 用 `map_entity_catalog` 查 `env_sky`、`light_environment` 等实体字段，再用 `map_plan_edit` 引用已有天空材质或设置环境参数。从图像制作新天空资源仍缺专用流程。 | 太阳亮度经 Hammer 另存并复读；该轮整套天空与雾的游戏画面待验。[环境验收汇总](development/MCP能力审查-2026-11-20.md) |
 | 编译、部署并试玩 | `build_start` / `build_status` 执行登记任务；`deploy_preview` / `deploy_apply` 部署地图 VPK 和一份外置脚本。额外声音依赖要另行处理。 | 展厅有部署、人工试玩和恢复记录。部署进程中断后的恢复另有夹具回归。[试玩记录](development/P8/README.md) · [恢复验证](development/MCP能力审查-2026-11-20.md) |
 
-动手制图可选一条路线：[从模板建图并放置第一个模型](learning/用MCP在mcp_lab摆放模型.md) · [做一面有窗洞和特色材质的墙](learning/用MCP创建墙地板和组合实例.md) · [让按钮触发脚本并检查按键日志](learning/用MCP把按钮接到脚本.md)。
-
-[全部教程](learning/README.md) · [开发记录与规划索引](development/README.md) · [MG_HACHIMI 地图故障记录](development/MG_HACHIMI/README.md)
+[制图教程](learning/README.md) · [开发记录与规划](development/README.md)
