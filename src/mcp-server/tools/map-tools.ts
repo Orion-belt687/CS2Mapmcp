@@ -36,7 +36,7 @@ export function registerMapTools(register: RegisterTool, config: Config) {
   register('map_geometry_catalog', '读取材质和可实例化组。传 spatial={} 分页查询对象 UUID 和父级。kind=overlay 返回投影面边界及材质，kind=smartprop 返回资产路径，SmartProp 的边界未知时请省略区域筛选。', spatialGeometry,
     async input => queryMap<{ snapshotId: string }>(config, 'geometry', input, input, input.spatial ? spatialPage : geometryCatalog));
 
-  register('map_inspect_mesh', '绑定快照只读检查小型开放或闭合网格的顶点、面环、法线、材质和面角 UV；返回原始数据流证据，不代表支持写入。',
+  register('map_inspect_mesh', '绑定快照检查小型开放或闭合网格的顶点、面环、法线、材质和面角 UV。顶点使用 mesh_local。世界摆放用 map_geometry_catalog 的 spatial 查询，写入须另查编辑操作的支持范围。',
     mapQueryInput.extend({ snapshotId: snapshot, meshId: guid }).strict(),
     async input => queryMap(config, 'mesh', input, input, z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, meshId: guid, topologyHash: snapshot }).passthrough()));
 

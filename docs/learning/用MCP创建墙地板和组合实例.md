@@ -17,6 +17,18 @@
 
 一面固定的墙可以直接放在地图的 world 下。需要在多个位置摆放同一套台阶、平台或掩体时，可以先把几个长方体组成一组，再放置引用这个组的实例。三个操作都通过 `map_plan_edit` 规划，通过 `map_apply_edit` 生成候选 VMAP。
 
+## 坐标怎么选
+
+先用 `map_edit_catalog` 查目标操作的 `coordinateSpace`。查询与编辑要使用同一份地图或候选的快照。
+
+| 编辑入参 | 从哪里取坐标 | 例子 |
+| --- | --- | --- |
+| `local` | 普通实体查询的 `origin` 和空间查询的 `local` 是 VMAP 存储的源值。新建 world 直属对象时填它在地图中的位置。 | `create_world_box` 的 `origin` 是墙中心，`create_mesh_group.parts` 的坐标以组的枢轴为基准。 |
+| `world` | 用 `map_geometry_catalog` 或实体查询的 `spatial` 参数取实际摆放。读取对应 `instancePath` 的 `world.origin` 和世界边界。需要换算顶点时，用该摆放的 `world.matrix`。 | `transform_objects` 的旋转中心和位移、`cut_rectangular_opening` 的两角使用世界坐标。 |
+| `mesh_local` | 用 `map_inspect_mesh` 的 `vertices` 和对应的面 ID。 | `paint_mesh_blend` 的刷点 `brush.start` / `end` 使用所选网格的局部坐标。 |
+
+空间查询用世界坐标筛选范围。同一个源对象可有多个实例摆放，按 `instancePath` 区分。世界位置无法判定时先看 `issue`。[空间查询的字段与矩阵](../development/P6/P6-A空间查询实现记录.md)
+
 ## 放一面墙
 
 用 `{"projectId":"mcp_lab","mapId":"mcp_lab"}` 调用 `map_geometry_catalog`，取得当前 `snapshotId` 和可选的 `materials`。目录包含地图网格中识别到的材质以及两种内置开发材质。练习时选用可见的 `materials/dev/dev_measuregeneric01.vmat`，便于在 Hammer 中观察比例。

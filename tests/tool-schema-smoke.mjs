@@ -57,6 +57,23 @@ try {
   assert.deepEqual(prop.variants.map(v => v.at), children.get('create_entity').at);
   assert.ok(prop.variants.every(v => v.parameters.properties.model));
   console.log('Compose catalog exposes ' + children.size + ' general steps and the fixed wiring variant.');
+  const instructions = client.getInstructions();
+  assert.ok(instructions);
+  for (const [operationType, coordinateSpace] of [
+    ['create_world_box', 'local'],
+    ['transform_objects', 'world'],
+    ['cut_rectangular_opening', 'world'],
+    ['paint_mesh_blend', 'mesh_local'],
+  ]) {
+    const { variants: operations } = await catalog({ operationType });
+    assert.ok(operations.length > 0, operationType);
+    for (const { parameters } of operations) {
+      const schema = parameters.$ref ? parameters.$defs[parameters.$ref.split('/').at(-1)] : parameters;
+      assert.equal(schema.properties.coordinateSpace.const, coordinateSpace, operationType);
+    }
+    assert.match(instructions, new RegExp(operationType + '[^。]*用 ' + coordinateSpace + '(?=[；，。])'));
+  }
+  assert.match(tools.find(tool => tool.name === 'map_inspect_mesh').description, /顶点使用 mesh_local/);
   for (const tool of tools) checkSchema(tool.inputSchema, tool.name);
   console.log('tools/list exposes all ' + tools.length + ' tools with object-valued array items.');
 

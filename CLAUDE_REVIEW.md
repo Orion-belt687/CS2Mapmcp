@@ -22,7 +22,7 @@
 | 6 | `map_plan_edit` 的 schema 太大 | 已关闭 | `bf5e7ac` 将当轮实测公开 schema 从 71,024 降到 1,267 UTF-8 字节，保留完整校验。回归上限为 4,096 字节。[测试](tests/tool-schema-smoke.mjs) |
 | 7 | `map_edit_catalog` 查 `compose` 只返回占位信息 | 已关闭 | `bf5e7ac` 列出 42 种子操作及调用层级、步数、别名规则，保留固定三步接线。[目录实现](src/mcp-server/edit-catalog.ts) · [测试](tests/tool-schema-smoke.mjs) |
 | 8 | 资源范围需要试错才能发现 | 部分完成 | SmartProp 目录已展示档案和套件，部分操作已列材质。仍需让各受限操作在提交计划前可查适用资源和范围。[目录实现](src/mcp-server/edit-catalog.ts) |
-| 9 | 坐标空间混用 | 待做 | 各操作已有字段约束。需统一说明查询返回坐标以及选用 `local`、`world`、`mesh_local` 的条件。[当前几何定义](src/mcp-server/world-geometry.ts) |
+| 9 | 坐标空间混用 | 已关闭 | 坐标说明与网格查询提示已说明 local、world、mesh_local。协议测试核对建墙、变换、开窗和涂刷的操作 schema，候选链路复验建墙与开窗。[坐标对照](docs/learning/用MCP创建墙地板和组合实例.md#坐标怎么选) · [协议测试](tests/tool-schema-smoke.mjs) |
 | 10 | SmartProp 新资产需要改两端代码 | 已关闭 | 檐沟与栏杆旧调用继续可用，防撞柱只加档案。资源取证与已登记三维路由有结构和人工验收记录。[验收](docs/development/P9/P9-A9通用SmartProp实现记录.md#第二阶段验收) · [剩余限制](docs/known-limitations.md#smartprop) |
 | 11 | 工具注册过密，难以维护 | 已关闭 | `9ca435b` 将 54 个工具按职责拆为六组，逐项比对名称、描述、schema 和注解。[源码入口](README.md#修改-mcp-工具) |
 | 12 | `npm test` 只覆盖 P1 | 已关闭 | `35d4179` 收拢 19 项离线回归，并从源码快照还原依赖和构建后运行。真图检查沿用 `npm run test:cs2`。[离线入口](tests/offline-smoke.mjs) |

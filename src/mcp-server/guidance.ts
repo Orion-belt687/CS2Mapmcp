@@ -8,6 +8,8 @@ export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地
 2. 用 map_summary 取 snapshotId。之后每个查询和计划都绑定这个快照；返回 MAP_CHANGED 时重新读取快照并重查对象。
    建筑白模以玩家实际站立的地坪为标高基准。Hammer 的 CT/T 站姿预览模型约 72 Hammer 单位高，可对照门净高、窗台和按钮。第一人称眼高和通行碰撞需分别验证。
 3. 编辑前用 map_edit_catalog 查 operationType 的详细参数和调用层级。查 operationType=compose 可找子操作、步骤外形和 alias 规则。map_plan_edit 的公开 schema 只列通用字段。
+   坐标以该操作的 coordinateSpace 为准。普通实体查询的 origin 是 local 源坐标。传 spatial={} 可同时查 local 源值和 world.origin 实际摆放，范围筛选与 bounds 用 world。
+   create_world_box 用 local，墙中心填 root.world 下的位置。transform_objects 和 cut_rectangular_opening 用 world；组或实例的实际位置从空间查询取。map_inspect_mesh 的顶点是 mesh_local，paint_mesh_blend 的刷点也用 mesh_local。
 4. map_plan_edit 只做预览，map_apply_edit 生成 .local 下的候选。map_plan_patch / map_apply_patch 只能移动单个 CT 出生点，不是通用编辑入口。
 5. 要接着候选修改，查询时传 candidatePlanId，规划时传 baseCandidatePlanId 和该候选的 snapshotId。build_start 可将最终候选的 mapId、planId 放进 mapCandidate，交给同地图的已启用任务。
 6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。map_commit_candidate、text_commit_* 和 deploy_apply 会写文件，需要用户授权并关闭 Hammer。
