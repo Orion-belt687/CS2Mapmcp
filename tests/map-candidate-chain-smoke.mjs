@@ -6,8 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { z } from 'zod';
 
-const [template, gameRoot] = process.argv.slice(2);
-assert.ok(template, 'node tests/map-candidate-chain-smoke.mjs <binary-9-vmap-40-template.vmap> [CS2-game-directory]');
+const [template = 'tests/fixtures/editable.vmap', gameRoot] = process.argv.slice(2);
 const parent = path.resolve('.local/closure');
 await mkdir(parent, { recursive: true });
 const root = await mkdtemp(path.join(parent, 'test-'));

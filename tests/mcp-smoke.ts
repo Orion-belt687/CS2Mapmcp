@@ -48,7 +48,7 @@ try {
   const summary = summaryOutput.parse(await call('map_summary', input));
   assert.equal(summary.snapshotId, before);
   const found = findOutput.parse(await call('map_find_entities', { ...input, className: 'info_player_counterterrorist' }));
-  assert.ok(found.entities.length > 0, '真实地图必须包含 CT 出生点');
+  assert.ok(found.entities.length > 0, '查询样本必须包含 CT 出生点');
   const first = found.entities[0];
   const detail = getOutput.parse(await call('map_get_entity', { ...input, entityId: first.entityId, snapshotId: found.snapshotId }));
   assert.deepEqual(detail.entity, first);
@@ -95,7 +95,7 @@ try {
   assert.equal(after, before, '源地图哈希必须保持不变');
   const report = { status: 'passed', calls, sourceSha256Before: before, sourceSha256After: after,
     elements: summary.elements, entities: summary.entityCount, ctSpawns: found.total, example: detail.entity,
-    checks: ['stdio discovery', 'real CT query/detail', 'pagination', 'typed references', 'snapshot change', 'invalid IDs', 'path boundary', 'parse error', 'input limit', 'timeout', 'output limit'] };
+    checks: ['stdio discovery', 'CT query/detail', 'pagination', 'typed references', 'snapshot change', 'invalid IDs', 'path boundary', 'parse error', 'input limit', 'timeout', 'output limit'] };
   await writeFile(path.join(run, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ ...report, reportDirectory: run }, null, 2));
 } finally { await client.close(); }

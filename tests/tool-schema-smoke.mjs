@@ -17,7 +17,7 @@ const compose = { type: 'compose', steps: [
 const client = new Client({ name: 'tool-schema-smoke', version: '1' });
 try {
   await client.connect(new StdioClientTransport({
-    command: process.execPath, args: ['.local/dist/src/mcp-server/server.js'], stderr: 'pipe'
+    command: process.execPath, args: ['.local/dist/src/mcp-server/server.js'], env: process.env, stderr: 'pipe'
   }));
   const { tools } = await client.listTools();
   const directory = 'src/mcp-server/tools';

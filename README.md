@@ -16,6 +16,8 @@ npm.cmd ci --cache .local/npm-cache
 npm.cmd run build
 ```
 
+`npm.cmd test` 运行离线回归，使用仓库夹具和临时工程配置。它用 Node.js、.NET 和 Git，无需设置本机 addon 或安装 CS2。请先按上面步骤还原依赖并构建。源图与文本写回测试使用临时副本，仍会检查 CS2 和 Hammer 是否已关闭。要用本机已登记的 `mcp_lab` 跑原读图检查，可调用 `npm.cmd run test:cs2`。
+
 工程登记写在 `config/projects.local.json`。已有配置可直接沿用。首次接入时，下面是只读查询 `mcp_lab` 所需的完整最小配置。确认 `rootPath` 指向本机 addon 的 **content 源目录**，且该目录下存在 `maps/mcp_lab.vmap`。要接入自己的地图，可替换项目 ID、地图 ID 和路径。[包含资源、脚本等字段的完整示例](config/projects.example.json)
 
 ```json
