@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { patchVector } from '../.local/dist/src/mcp-server/schemas.js';
 import { createEntity } from '../.local/dist/src/mcp-server/point-entities.js';
 import { wiringOperation } from '../.local/dist/src/mcp-server/wiring-edits.js';
+
+const compose = { type: 'compose', steps: [
+  { type: 'create_point_entity', alias: 'script', targetName: 'lab_script', origin: [0, 0, 0] },
+  { type: 'set_script_asset', entityAlias: 'script', newAsset: 'maps/scripts/lab_io.vjs' },
+  { type: 'add_connection', sourceEntityId: '11111111-1111-4111-8111-111111111111',
+    parameter: 'LabA', targetAlias: 'script' }
+] };
 
 const client = new Client({ name: 'tool-schema-smoke', version: '1' });
 try {
@@ -12,8 +20,10 @@ try {
     command: process.execPath, args: ['.local/dist/src/mcp-server/server.js'], stderr: 'pipe'
   }));
   const { tools } = await client.listTools();
-  const source = await readFile('src/mcp-server/server.ts', 'utf8');
-  const expected = [...source.matchAll(/register\('([^']+)'/g)].map(match => match[1]).sort();
+  const directory = 'src/mcp-server/tools';
+  const files = (await readdir(directory)).filter(file => file.endsWith('-tools.ts'));
+  const sources = await Promise.all(files.map(file => readFile(`${directory}/${file}`, 'utf8')));
+  const expected = sources.flatMap(source => [...source.matchAll(/register\('([^']+)'/g)].map(match => match[1])).sort();
   assert.deepEqual(tools.map(tool => tool.name).sort(), expected);
   assert.ok(expected.includes('map_plan_patch') && expected.includes('map_plan_edit'));
   function checkSchema(value, path) {
@@ -21,8 +31,64 @@ try {
     assert.equal(Array.isArray(value.items), false, path + ' has tuple-valued items');
     for (const [key, child] of Object.entries(value)) checkSchema(child, path + '.' + key);
   }
+  async function catalog(args) {
+    const result = await client.callTool({ name: 'map_edit_catalog', arguments: args });
+    assert.equal(Boolean(result.isError), false, JSON.stringify(result.content));
+    return result.structuredContent;
+  }
+  const { variants } = await catalog({ operationType: 'compose' });
+  const batch = variants.find(variant => variant.wrapper);
+  const fixed = variants.find(variant => variant.parameters);
+  assert.equal(fixed.parameters.properties.steps.minItems, 3);
+  assert.equal(fixed.parameters.properties.steps.maxItems, 3);
+  assert.deepEqual(batch.stepLimits, { min: 1, max: 32 });
+  assert.equal(batch.alias.at, 'operation.steps[].alias');
+  assert.equal(batch.alias.reference, '@<alias>');
+  assert.ok(new RegExp(batch.alias.parameters.pattern).test('point_1'));
+  const children = new Map(batch.childOperations.map(child => [child.operationType, child]));
+  assert.equal(children.size, batch.childOperations.length);
+  assert.deepEqual(children.get('create_world_box').at, ['operation', 'operation.steps[].operation']);
+  assert.equal(children.get('create_world_box').aliasAllowed, true);
+  assert.deepEqual(children.get('cut_rectangular_opening').at, ['operation.steps[].operation']);
+  assert.equal(children.get('cut_rectangular_opening').aliasAllowed, false);
+  assert.equal(children.get('place_linear_smartprop').aliasAllowed, true);
+  assert.ok(!children.has('remove_connection'));
+  const prop = await catalog({ operationType: 'create_entity', className: 'prop_static' });
+  assert.deepEqual(prop.variants.map(v => v.at), children.get('create_entity').at);
+  assert.ok(prop.variants.every(v => v.parameters.properties.model));
+  console.log('Compose catalog exposes ' + children.size + ' general steps and the fixed wiring variant.');
   for (const tool of tools) checkSchema(tool.inputSchema, tool.name);
   console.log('tools/list exposes all ' + tools.length + ' tools with object-valued array items.');
+
+  const planSchema = tools.find(tool => tool.name === 'map_plan_edit').inputSchema;
+  const bytes = Buffer.byteLength(JSON.stringify(planSchema), 'utf8');
+  assert.ok(bytes <= 4096, `map_plan_edit schema is ${bytes} UTF-8 bytes; limit is 4096.`);
+  assert.deepEqual(planSchema.required, ['projectId', 'mapId', 'snapshotId', 'operation']);
+  console.log('map_plan_edit inputSchema: ' + bytes + ' UTF-8 bytes (limit 4096).');
+
+  // A valid operation reaches the registry and gets PROJECT_NOT_FOUND. Invalid operations stop at validation.
+  const identity = { projectId: 'missing-' + randomUUID(), mapId: 'draft', snapshotId: 'A'.repeat(64) };
+  async function rejectedPlan(operation, code) {
+    const result = await client.callTool({ name: 'map_plan_edit', arguments: { ...identity, operation } });
+    assert.ok(result.isError);
+    assert.equal(result.structuredContent?.code, code, JSON.stringify(result.content));
+    return result.structuredContent;
+  }
+  const wall = { type: 'create_world_box', coordinateSpace: 'local', origin: [0, 0, 128],
+    size: [128, 16, 96], material: 'materials/dev/reflectivity_30.vmat' };
+  const legacy = { type: 'place_linear_smartprop', coordinateSpace: 'local',
+    asset: 'models/generic/gutter_kit_01/gutter_kit_gutters_01.vsmart', start: [0, 0, 0], end: [320, 0, 0] };
+  const step = { alias: 'wall_1', operation: wall };
+  for (const operation of [wall, compose, { type: 'compose', steps: [step, { operation: legacy }] }])
+    await rejectedPlan(operation, 'PROJECT_NOT_FOUND');
+  const { size: _, ...incomplete } = wall;
+  for (const operation of [incomplete, { ...wall, extra: true }, { type: 'compose', steps: [] },
+    { type: 'compose', steps: Array(33).fill(step) }, { ...compose, steps: [...compose.steps].reverse() },
+    { type: 'compose', steps: [{ ...step, alias: '@wall' }] }, { type: 'unregistered' }]) {
+    const invalid = await rejectedPlan(operation, 'INVALID_ARGUMENT');
+    assert.match(invalid.hint, /map_edit_catalog/);
+  }
+  console.log('The compact envelope forwards legacy fields and preserves strict operation validation.');
 } finally {
   await client.close();
 }
@@ -37,12 +103,6 @@ assert.equal(createEntity.safeParse(light).success, true);
 for (const color of [[0, 1], [0, 1, 2, 3], [-1, 0, 0], [0, 0, 256], [0, 0, 0.5]]) {
   assert.equal(createEntity.safeParse({ ...light, color }).success, false);
 }
-const compose = { type: 'compose', steps: [
-  { type: 'create_point_entity', alias: 'script', targetName: 'lab_script', origin: [0, 0, 0] },
-  { type: 'set_script_asset', entityAlias: 'script', newAsset: 'maps/scripts/lab_io.vjs' },
-  { type: 'add_connection', sourceEntityId: '11111111-1111-4111-8111-111111111111',
-    parameter: 'LabA', targetAlias: 'script' }
-] };
 assert.equal(wiringOperation.safeParse(compose).success, true);
 for (const steps of [compose.steps.slice(0, 2), [...compose.steps, compose.steps[2]],
   [compose.steps[1], compose.steps[0], compose.steps[2]],

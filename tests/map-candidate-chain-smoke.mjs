@@ -4,6 +4,7 @@ import { appendFile, copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { z } from 'zod';
 
 const [template, gameRoot] = process.argv.slice(2);
 assert.ok(template, 'node tests/map-candidate-chain-smoke.mjs <binary-9-vmap-40-template.vmap> [CS2-game-directory]');
@@ -57,6 +58,9 @@ try {
 
   const wall = { type: 'create_world_box', coordinateSpace: 'local', origin: [1100, 0, 72],
     size: [192, 16, 144], material: 'materials/dev/reflectivity_30.vmat' };
+  const wallCatalog = await requestTool('map_edit_catalog', { operationType: wall.type });
+  assert.ok(wallCatalog.variants.some(variant => variant.at === 'operation' &&
+    z.fromJSONSchema(variant.parameters).safeParse(wall).success));
   const a = await call('map_plan_edit', { ...map, snapshotId: rootSnapshot, operation: wall });
   await call('map_summary', { ...map, candidatePlanId: a.planId }, 'CANDIDATE_NOT_READY');
   const A = await apply(a.planId);
@@ -70,9 +74,17 @@ try {
   const meshA = await call('map_inspect_mesh', { ...selectA, snapshotId, meshId: a.rootId });
   const face = meshA.faces.find(f => f.normal[1] < -0.99);
   assert.equal(meshA.faces.length, 6);
+  const compose = await requestTool('map_edit_catalog', { operationType: 'compose' });
+  const childOperations = compose.variants.find(variant => variant.wrapper).childOperations;
+  assert.deepEqual(childOperations.find(child => child.operationType === 'cut_rectangular_opening').at,
+    ['operation.steps[].operation']);
   const operation = { type: 'compose', steps: [{ operation: { type: 'cut_rectangular_opening',
     objectId: meshA.meshId, topologyHash: meshA.topologyHash, faceId: face.faceId, coordinateSpace: 'world',
     min: [1068, -8, 40], max: [1132, -8, 104] } }] };
+  const opening = operation.steps[0].operation;
+  const openingCatalog = await requestTool('map_edit_catalog', { operationType: opening.type });
+  assert.ok(openingCatalog.variants.some(variant => variant.at === 'operation.steps[].operation' &&
+    z.fromJSONSchema(variant.parameters).safeParse(opening).success));
   const child = { ...map, snapshotId, baseCandidatePlanId: a.planId, operation };
   await call('map_plan_edit', { ...child, snapshotId: rootSnapshot }, 'MAP_CHANGED');
   const b = await call('map_plan_edit', child);
@@ -133,8 +145,11 @@ try {
   await writeFile(path.join(root, 'transcript.json'), JSON.stringify(transcript, null, 2));
 }
 
-async function call(name, args = {}, expected) {
-  const request = { projectId, ...args };
+function call(name, args = {}, expected) {
+  return requestTool(name, { projectId, ...args }, expected);
+}
+
+async function requestTool(name, request, expected) {
   const result = await client.callTool({ name, arguments: request }, undefined, { timeout: 120000 });
   const data = result.structuredContent;
   transcript.push({ name, request, state: data?.state, code: data?.code ?? data?.failureCode });

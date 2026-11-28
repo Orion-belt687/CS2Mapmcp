@@ -6,10 +6,10 @@ import { planEdit, applyEdit } from '../connection-edits.js';
 import { editCatalog, editCatalogInput } from '../edit-catalog.js';
 import { planCreation, createMap, creationInput, publishInput } from '../map-creation.js';
 import { queryMap } from '../map-edit-input.js';
-import { editInput } from '../map-edit-records.js';
+import { editInput, mapPlanEditInput } from '../map-edit-records.js';
 import { planPatch, applyPatch } from '../patches.js';
 import { catalogInput, entityCatalog } from '../point-entities.js';
-import { guid, snapshot, mapQueryInput, summaryOutput, findOutput, getOutput, planInput, applyInput, commitInput, restoreInput } from '../schemas.js';
+import { AppError, guid, snapshot, mapQueryInput, summaryOutput, findOutput, getOutput, planInput, applyInput, commitInput, restoreInput } from '../schemas.js';
 import { getConnections } from '../script-bindings.js';
 import { writeSource } from '../source-writes.js';
 import { spatialFind, spatialGet, spatialGeometry, spatialPage } from '../spatial.js';
@@ -45,32 +45,18 @@ export function registerMapTools(register: RegisterTool, config: Config) {
     async input => queryMap(config, 'mesh-contact', input, input,
       z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, objectIds: meshPair, kind: z.string(), joinableGeometry: z.boolean() }).passthrough()));
 
-  register('map_edit_catalog', '调用 map_plan_edit 前先用它查参数。列出编辑操作名；传 operationType 查放置层级与参数，实体操作再传 className。批量操作放在 compose.steps[].operation。', editCatalogInput, async input => editCatalog(input));
+  register('map_edit_catalog',
+    '列出操作名。传 operationType 查详细参数和调用层级，实体操作可加 className。查 compose 可列子操作和别名规则。',
+    editCatalogInput, async input => editCatalog(input));
 
   register('map_plan_edit',
-    '规划实体、模型及几何编辑，结果用 map_apply_edit 生成候选。' +
-    '接续时传 baseCandidatePlanId 和父候选快照。' +
-    '先用 map_edit_catalog 传 operationType 查准确参数，不要依据总 schema 猜字段。' +
-    'compose.steps 接受 1–32 个 {operation, alias?} 步骤。' +
-    'extrude_mesh_face 沿外法线挤出，split_mesh_face 分割矩形面，cut_rectangular_opening 在墙盒中开矩形通孔，bridge_mesh_boundaries 连接相背的独立矩形端面。' +
-    'place_prop_on_face 用 surface、point 和 modelAnchor 贴面，place_prop_row 用水平 surface、start、end 及 count 或 spacing 等距摆放。' +
-    'create_world_cylinder、create_world_arch 通过中心、尺寸和段数生成闭合候选。' +
-    'create_world_wedge 输入坡脚 origin、yaw、length、width、rise、material，目前只生成候选。' +
-    'create_stairs 默认将 2–16 级直跑楼梯焊接为一个闭合网格，并去掉内部面；joinSteps=false 生成独立踏步，sideMaterial 可合并侧面并换材质。' +
-    'create_world_face 用 3 或 4 个有序 vertices 和 material 生成独立开放面。' +
-    'place_smartprop 支持 line、rect、path、已登记 point 与 kit_route。' +
-    'edit_smartprop 可改直段端点或长度、矩形尺寸以及独占路径节点。' +
-    '旧檐沟和栏杆操作继续可用。' +
-    '水池、喷泉、窗套、扶手、落水管、梯子和跨图选件通过 compose 调用，参数见 map_edit_catalog。' +
-    'mirror_meshes 按世界轴和平面偏移镜像复制静态网格。' +
-    'place_props_along_path 按折线或三次 Bézier 弧长摆件，create_world_cable 沿平面路径扫掠封闭管线。' +
-    'sculpt_ground 生成局部起伏。' +
-    'edit_mesh_faces 用网格、拓扑及面 ID 换材质或统一投影。' +
-    'paint_mesh_blend 用 meshId、topologyHash、faceIds、mesh_local 笔刷和已登记混合材质涂刷第二层。' +
-    '材质加入 selectedMaterials，首次填写 subdivisionLevel（1–5），已有细分支持重涂。' +
-    'join_static_meshes 拼接两块静态网格并保留第一块 UUID。' +
-    '支持 transform_objects、copy_objects、edit_world_box、rename_entity、delete_objects，删除可选择 world 或普通组内的对象，详见 map_edit_catalog 的 delete_objects；变换和复制选择 world 直属对象。', editInput,
-    input => planEdit(config, input), { readOnlyHint: false, idempotentHint: false });
+    '规划地图编辑，再用 map_apply_edit 生成候选。先用 map_edit_catalog 查操作参数。接续时传父候选 baseCandidatePlanId 和候选快照。',
+    mapPlanEditInput, async input => {
+      const parsed = editInput.safeParse(input);
+      if (!parsed.success)
+        throw new AppError('INVALID_ARGUMENT', 'operation 与支持的参数不符。请用 map_edit_catalog 按 operationType（实体操作可加 className）查询。');
+      return planEdit(config, parsed.data);
+    }, { readOnlyHint: false, idempotentHint: false });
 
   register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
     input => applyEdit(config, input), { readOnlyHint: false });

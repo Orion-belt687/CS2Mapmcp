@@ -18,7 +18,9 @@ import { createWaterSurface, drainpipeModels, fitWindowTrim, ladderClip, ladderM
 import { importResources, importSelection, inspectImport } from './selection-import.js';
 import { modelPath } from './model-schemas.js';
 
-const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
+export const minBatchSteps = 1;
+export const maxBatchSteps = 32;
+export const batchAlias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
 const curved = { coordinateSpace: z.literal('local'), origin: patchVector, angles: patchVector.optional(),
   material: z.enum(['materials/dev/reflectivity_30.vmat', 'materials/dev/dev_measuregeneric01.vmat']),
@@ -108,8 +110,8 @@ const edit = z.union([
     parameter: z.string().min(1).max(256).regex(/^[^\x00-\x1F\x7F]+$/) }),
 ]);
 export const batchOperation = z.strictObject({ type: z.literal('compose'), steps: z.array(z.union([
-  z.strictObject({ alias: alias.optional(), operation: create }), z.strictObject({ operation: edit }),
-])).min(1).max(32) });
+  z.strictObject({ alias: batchAlias.optional(), operation: create }), z.strictObject({ operation: edit }),
+])).min(minBatchSteps).max(maxBatchSteps) });
 type Batch = z.infer<typeof batchOperation>;
 export function expandSmartPropRoutes(batch: Batch): Batch {
   const steps = batch.steps.flatMap((step): Batch['steps'] => {
@@ -118,20 +120,20 @@ export function expandSmartPropRoutes(batch: Batch): Batch {
     const stem = 'alias' in step ? step.alias : undefined;
     return expandKitRoute(op.fit).map((placement, index) => {
       const name = stem && (index === 0 ? stem : `${stem}_${index + 1}`);
-      if (name && !alias.safeParse(name).success)
+      if (name && !batchAlias.safeParse(name).success)
         throw new AppError('ALIAS_INVALID', '套件展开后别名超出长度限制。');
       const operation = placement.type === 'place_kit_model' ? placement : placeNativeSmartProp.parse(placement);
       return { operation, ...(name ? { alias: name } : {}) };
     });
   });
-  if (steps.length > 32)
-    throw new AppError('SMARTPROP_KIT_ROUTE_UNSUPPORTED', '套件展开后 compose 超过 32 个步骤。');
+  if (steps.length > maxBatchSteps)
+    throw new AppError('SMARTPROP_KIT_ROUTE_UNSUPPORTED', `套件展开后 compose 超过 ${maxBatchSteps} 个步骤。`);
   return { ...batch, steps };
 }
 export const batchFields = { schemaVersion: z.literal(10), operation: batchOperation,
   steps: z.array(z.object({ operation: z.record(z.string(), z.unknown()), objectId: guid,
     // Adapter replays and compares the operation-specific allocation and field evidence.
-    detail: z.record(z.string(), z.unknown()) })).min(1).max(32), aliases: z.record(z.string(), guid) };
+    detail: z.record(z.string(), z.unknown()) })).min(minBatchSteps).max(maxBatchSteps), aliases: z.record(z.string(), guid) };
 export const batchResources = z.object({ models: z.record(z.string(), snapshot), scripts: z.record(z.string(),
   scriptResource.extend({ scriptInputSnapshotId: snapshot })), smartProps: z.record(z.string(), snapshot).optional(),
   particles: z.record(z.string(), snapshot).optional(),

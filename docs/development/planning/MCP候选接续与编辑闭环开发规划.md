@@ -40,7 +40,14 @@
 
 先让 `map_edit_catalog` 对 `operationType: "compose"` 返回包装结构、步数、别名用法和可用子操作清单。每项说明可直接调用、可置于 `compose`，或两个层级都支持。查询具体操作时继续返回精确参数 schema，可用 `className` 缩小范围。目录和运行时从同一批操作定义派生。[现有操作目录](../../../src/mcp-server/edit-catalog.ts)
 
-再缩小 `tools/list` 中 `map_plan_edit` 的 schema 与长描述。公开层描述身份、快照、基准候选、直接操作与 `compose` 的外形。具体字段约束仍在现有 Zod 操作定义中执行，详细 schema 从目录获取。新旧调用的有效参数、缺字段和错误类型要有定向回归。变更前先实测当前分支的 UTF-8 字节数，再在同一测量口径下记录压缩结果与回归上限。[MCP 注册入口](../../../src/mcp-server/server.ts)
+再缩小 `tools/list` 中 `map_plan_edit` 的 schema 与长描述。公开层描述身份、快照、基准候选、直接操作与 `compose` 的外形。具体字段约束仍在现有 Zod 操作定义中执行，详细 schema 从目录获取。[地图工具注册入口](../../../src/mcp-server/tools/map-tools.ts)
+
+2026-11-28 已完成：
+
+- `map_edit_catalog({ "operationType": "compose" })` 返回两个变体。固定接线是三条扁平步骤，依次创建 `point_script`、挂载脚本并新增或改接连接。`entityAlias` 和 `targetAlias` 引用第一步的 `alias`。通用批量使用 `steps: [{operation, alias?}]`，目录从实际步骤定义列出 42 种操作。子操作的 `at` 区分顶层和批量位置，`aliasAllowed` 表示该类型是否存在支持定义别名的变体。具体参数再按 `operationType` 查询，涉及实体时用 `className` 确认。
+- `map_plan_edit` 的公开 schema 保留原顶层字段和 `operation.type`，以及 `compose` 的可选 `steps` 外形。SDK 入参解析保留操作字段和步骤里的值，服务端用同一个完整 `editInput` 校验后才进入规划。请求通过 SDK 的外形检查后，操作参数不匹配会返回 `INVALID_ARGUMENT` 和目录提示。
+- 通过 stdio 调用 `tools/list`，对 `inputSchema` 做 `JSON.stringify` 后测 UTF-8 字节数，从 71,024 缩到 1,267。回归上限定为 4,096 字节，覆盖目录和两种 `compose`、旧请求字段、越界步数、无效别名及多余字段。[协议回归](../../../tests/tool-schema-smoke.mjs)
+- 集成回归通过目录复核建墙及开窗参数，从候选继续开窗；另实测旧连接参数编辑、固定三步接线和旧栏杆的放置与改长。验收层级为候选生成、结构复读和隔离构建输入。[候选接续](../../../tests/map-candidate-chain-smoke.mjs) · [接线](../../../tests/p5-a-smoke.ts) · [旧 SmartProp](../../../tests/p9-extension-smoke.mjs)
 
 ## 验收与执行顺序
 
@@ -49,6 +56,6 @@
 | 1 | 独立 MCP 会话从建图到构建 | 在隔离项目预登记模板、一个尚未发布的目标 `mapId` 的固定构建任务和目标路径。通过 stdio MCP 建图、A 建墙、读 A、B 开窗、读 B 并构建。源图和 A 保持字节一致，离线任务核对输入，Valve 任务另以编译日志和 VPK 验收。 |
 | 2 | 候选身份与旧调用 | 验证错项目或地图、未发布计划、候选改写、过期快照、游标换候选、分叉、重复应用、登记源图漂移及衍生候选写回。用旧格式记录和原 `build_start` 参数覆盖向后兼容。 |
 | 3 | 目录与 schema | 从 `tools/list` 和 `map_edit_catalog` 获取入口即可发现 `compose` 子操作。用目录给出的参数完成两轮候选。记录 schema 字节数和兼容性验证。 |
-| 4 | 自主发现验收 | 等目录和 schema 调整后，在只提供 MCP 工具的独立 agent 会话里重做第 1 行的固定任务。记录它能否自行发现模板、操作参数、候选和构建任务。固定参数的 stdio 集成回归用于验证协议和构建链路。 |
+| 4 | agent 效率评估（暂缓） | 后续在同一任务下比较工具发现、规划和续编所需的调用与重试次数。固定参数的 stdio 集成回归用于验证协议和构建链路。 |
 
 验收以管理员预配置为前置条件。模板地图应登记在 `maps`，目标地图由 `map_create_from_template` 发布并登记。构建任务可提前绑定这张目标图，`inputs` 覆盖目标，固定参数引用 `maps/mcp_created/<mapId>/<mapId>.vmap` 对应的隔离路径。任务绑定和用户确认的写入范围只适用于隔离工程。自动生成构建或部署配置、扩展部署产物、整图可玩性检查和地图可视化沿用后续议题。Hammer 显示、碰撞和游戏观察各自记录。[其他已知限制](../../known-limitations.md)

@@ -31,10 +31,19 @@ export const boxPreview = pointPreview.extend(boxFields);
 const updateFields = { schemaVersion: z.literal(5), operation: updateEntity,
   changes: z.array(candidateOutput.shape.changes.element).min(1) };
 export const updatePreview = z.object({ ...updateFields, snapshotId: snapshot });
-export const editInput = mapInput.extend({ snapshotId: snapshot, profileId: id.optional(),
+const editEnvelope = mapInput.extend({ snapshotId: snapshot, profileId: id.optional(),
   baseCandidatePlanId: guid.optional().describe('基于该已发布父候选继续编辑。snapshotId 须为父候选快照。'),
-  selectedMaterials: z.array(z.string().regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).max(256)).max(32).optional(),
+  selectedMaterials: z.array(z.string().regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).max(256)).max(32).optional() });
+export const editInput = editEnvelope.extend({
   operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel, createBox, geometryOperation, wiringOperation, batchOperation]) });
+
+// The SDK parses the public shape before the handler. Retain operation-specific fields for editInput.
+export const mapPlanEditInput = editEnvelope.extend({
+  operation: z.looseObject({
+    type: z.string().describe('操作名和完整参数见 map_edit_catalog 的 operationType 查询。'),
+    steps: z.array(z.looseObject({})).optional().describe('compose 使用。通用批量步骤为 {operation, alias?}，固定接线步骤的外形见 compose 目录。'),
+  }),
+});
 export const preview = z.object({ schemaVersion: z.literal(1), snapshotId: snapshot, operation, sourceName: z.string().nullable(),
   output: z.literal('OnPressed'), targetEntityId: guid, targetName: z.string(), scriptAsset: z.string(), input: z.literal('RunScriptInput') });
 export const location = z.object({ file: z.string(), line: z.number().int().positive(), column: z.number().int().positive() });
