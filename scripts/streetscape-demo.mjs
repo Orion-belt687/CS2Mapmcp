@@ -101,8 +101,16 @@ async function apply(mapId, snapshotId, steps, destination) {
   assert.equal(await hash(file), applied.candidateSnapshotId);
   return { preview, applied, file };
 }
-const trim = (alias, x, width) => local(alias, 'fit_window_trim', { bottomCenter: [x, 56, 88], outward: [0, -1, 0],
-  width, height: 88, frameWidth: 6, frameDepth: 4, sillProjection: 14, sillDrop: 2, sillThickness: 3, material: accent });
+const shopFloorZ = 0;
+const shopCeilingZ = shopFloorZ + 168;
+const shopCeilingThickness = 6;
+const windowSillZ = shopFloorZ + 56;
+const windowHeight = 88;
+const windowHeadZ = windowSillZ + windowHeight;
+const trim = (alias, x, width) => local(alias, 'fit_window_trim', { bottomCenter: [x, 56, windowSillZ], outward: [0, -1, 0],
+  width, height: windowHeight, frameWidth: 6, frameDepth: 4, sillProjection: 14, sillDrop: 2, sillThickness: 3, material: accent });
+const shopFront = (alias, x, width, bottomZ, topZ) =>
+  box(alias, [x, 64, (bottomZ + topZ) / 2], [width, 16, topZ - bottomZ]);
 const shape = step => step.detail.streetscape;
 const stockLadder = local('ladder', 'place_climbable_ladder', { bottom: [2402, 164, 0], topZ: 256, outward: [1, 0, 0],
   width: 24, standOff: 7, visualAsset: 'train_ladder_a' });
@@ -255,18 +263,22 @@ async function run() {
   if (full) {
     const shop = [
       box('roof', [2084, 280, 250], [636, 456, 12]),
+      box('interior_ceiling', [2084, 284, shopCeilingZ + shopCeilingThickness / 2], [600, 424, shopCeilingThickness],
+        'materials/dev/reflectivity_30.vmat'),
+      local('interior_light', 'create_entity', { className: 'light_omni2', targetName: 'streetscape_shop_interior_light',
+        origin: [2084, 272, shopCeilingZ - 24], lumens: 1800, range: 512, color: [255, 244, 228] }),
       box('back', [2084, 504, 122], [616, 16, 244]),
       box('west', [1776, 284, 122], [16, 424, 244]),
       box('side_front', [2392, 139, 122], [16, 166, 244]),
       box('side_back', [2392, 459, 122], [16, 74, 244]),
       box('gate_lintel', [2392, 320, 198], [16, 196, 92]),
       box('gate_housing', [2392, 320, 286], [30, 208, 84]),
-      box('base_left', [1998, 64, 44], [444, 16, 88]),
-      box('front_header', [2084, 64, 210], [616, 16, 68]),
-      box('front_west', [1808, 64, 132], [64, 16, 88]),
-      box('front_middle', [1970, 64, 132], [60, 16, 88]),
-      box('front_east', [2184, 64, 132], [72, 16, 88]),
-      box('front_end', [2356, 64, 88], [72, 16, 176]),
+      shopFront('base_left', 1998, 444, shopFloorZ, windowSillZ),
+      shopFront('front_header', 2084, 616, windowHeadZ, 244),
+      shopFront('front_west', 1808, 64, windowSillZ, windowHeadZ),
+      shopFront('front_middle', 1970, 60, windowSillZ, windowHeadZ),
+      shopFront('front_east', 2184, 72, windowSillZ, windowHeadZ),
+      shopFront('front_end', 2356, 72, shopFloorZ, windowHeadZ),
       trim('small_window', 1890, 100),
       trim('large_window', 2074, 148),
       local('shop_sign', 'create_entity', { className: 'point_worldtext', targetName: 'streetscape_shop',
