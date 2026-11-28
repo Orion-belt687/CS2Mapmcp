@@ -12,20 +12,6 @@ internal static class MeshBlendEdits
     private const string Tint = "VertexPaintTintColor";
     private const string Lighting = "PerVertexLighting";
 
-    // Verified against the compiled VMAT's shader, layers, and representative texture size.
-    private static readonly Dictionary<string, (string Hash, int Pixels)> Profiles = new(StringComparer.Ordinal)
-    {
-        ["materials/cs_italy/plaster/italy_plaster_damaged_blend_01.vmat"] =
-            ("2FE85DDD45F102A36BBA6B7ED4CC8A6596091D884B6E5D0FC181A015F27D3EB2", 2048),
-        ["materials/de_train/hr_train_s2/hrts2_blend_stucco01-grime.vmat"] =
-            ("2A5ADC513522384BC950754D03A41360EE89E0D1D38E399A67DAC5771DF17C2E", 4096),
-    };
-
-    internal static int? MaterialPixels(MapDocument doc, string material) =>
-        Profiles.TryGetValue(material, out var profile) &&
-        doc.SelectedMaterialHashes.TryGetValue(material, out var hash) && hash == profile.Hash
-            ? profile.Pixels : null;
-
     private sealed record Patch(MeshFace Face, int Corner, int Level);
     private static QueryException Unsupported(string message) => new("MESH_BLEND_UNSUPPORTED", message);
     private static object? Field(Element e, string key) => e.TryGetValue(key, out var value) ? value : null;
@@ -35,7 +21,7 @@ internal static class MeshBlendEdits
     internal static (Guid, object) Apply(MapDocument doc, JsonElement op)
     {
         var material = op.GetProperty("material").GetString()!;
-        if (MaterialPixels(doc, material) is null)
+        if (SurfaceMaterialProfiles.VerifiedPixels(doc, material, blendOnly: true) is null)
             throw new QueryException("BLEND_MATERIAL_UNVERIFIED", "材质及其编译资源哈希须符合混合材质登记，并通过 selectedMaterials 绑定。");
         var meshId = op.GetProperty("meshId").GetGuid();
         var elements = doc.Data.AllElements.Where(e => !e.Stub).ToArray();

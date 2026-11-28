@@ -6,6 +6,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { patchVector } from '../.local/dist/src/mcp-server/schemas.js';
 import { createEntity } from '../.local/dist/src/mcp-server/point-entities.js';
 import { wiringOperation } from '../.local/dist/src/mcp-server/wiring-edits.js';
+import materialProfiles from '../src/MapAdapter/SurfaceMaterialProfiles.json' with { type: 'json' };
 
 const compose = { type: 'compose', steps: [
   { type: 'create_point_entity', alias: 'script', targetName: 'lab_script', origin: [0, 0, 0] },
@@ -57,6 +58,35 @@ try {
   assert.deepEqual(prop.variants.map(v => v.at), children.get('create_entity').at);
   assert.ok(prop.variants.every(v => v.parameters.properties.model));
   console.log('Compose catalog exposes ' + children.size + ' general steps and the fixed wiring variant.');
+  const parameterSchema = parameters =>
+    parameters.$ref ? parameters.$defs[parameters.$ref.split('/').at(-1)] : parameters;
+  const devNames = Object.keys(materialProfiles.development);
+  const verifiedNames = Object.keys(materialProfiles.verified);
+  const blendNames = verifiedNames.filter(name => materialProfiles.verified[name].blend);
+  for (const [operationType, names] of [
+    ['create_world_wedge', devNames],
+    ['create_world_face', devNames],
+    ['create_world_cylinder', devNames],
+    ['create_world_arch', devNames],
+    ['edit_mesh_faces', [...devNames, ...verifiedNames]],
+    ['paint_mesh_blend', blendNames],
+  ]) {
+    const { variants: operations } = await catalog({ operationType });
+    assert.ok(operations.length > 0, operationType);
+    for (const { parameters } of operations) {
+      const material = parameterSchema(parameters).properties.material;
+      assert.deepEqual(material.enum ?? material.description.match(/materials\/[^、。 ，]+\.vmat/g), names, operationType);
+      if (names.includes(blendNames[0])) assert.ok(material.description.includes('selectedMaterials'), operationType);
+    }
+  }
+  const { variants: boxes } = await catalog({ operationType: 'create_world_box' });
+  for (const { parameters } of boxes) {
+    const { description } = parameterSchema(parameters).properties.material;
+    assert.match(description, /map_geometry_catalog/);
+    assert.match(description, /selectedMaterials/);
+  }
+  assert.ok(prop.variants.every(v => v.parameters.properties.model.description.includes('asset_search')));
+
   const instructions = client.getInstructions();
   assert.ok(instructions);
   for (const [operationType, coordinateSpace] of [
@@ -68,8 +98,7 @@ try {
     const { variants: operations } = await catalog({ operationType });
     assert.ok(operations.length > 0, operationType);
     for (const { parameters } of operations) {
-      const schema = parameters.$ref ? parameters.$defs[parameters.$ref.split('/').at(-1)] : parameters;
-      assert.equal(schema.properties.coordinateSpace.const, coordinateSpace, operationType);
+      assert.equal(parameterSchema(parameters).properties.coordinateSpace.const, coordinateSpace, operationType);
     }
     assert.match(instructions, new RegExp(operationType + '[^。]*用 ' + coordinateSpace + '(?=[；，。])'));
   }

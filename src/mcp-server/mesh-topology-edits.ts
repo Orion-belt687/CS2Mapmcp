@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { developmentMaterials, texturedMaterialHint } from './surface-materials.js';
 import { guid, snapshot } from './schemas.js';
 
 const face = {
@@ -7,8 +8,8 @@ const face = {
 };
 const coordinate = z.number().min(-32768).max(32768);
 const point = z.array(coordinate).length(3);
-const material = z.enum(['materials/dev/reflectivity_30.vmat', 'materials/dev/dev_measuregeneric01.vmat']);
-const materialOverride = z.string().max(256).regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).optional();
+const material = z.enum(developmentMaterials);
+const materialOverride = z.string().max(256).regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).describe(texturedMaterialHint).optional();
 
 export const extrudeMeshFace = z.strictObject({
   ...face, type: z.literal('extrude_mesh_face'), distance: z.number().min(1).max(512), material: materialOverride,

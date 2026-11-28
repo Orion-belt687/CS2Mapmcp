@@ -29,6 +29,14 @@
 
 空间查询用世界坐标筛选范围。同一个源对象可有多个实例摆放，按 `instancePath` 区分。世界位置无法判定时先看 `issue`。[空间查询的字段与矩阵](../development/P6/P6-A空间查询实现记录.md)
 
+## 材质怎么选
+
+| 目的 | 规划前查什么 |
+| --- | --- |
+| 给长方体、组或楼梯主体选材 | 用同一地图或候选的 `map_geometry_catalog` 查 `materials`。要用目录之外的已登记资源，从 `asset_search` 找完整逻辑名，再加到计划顶层 `selectedMaterials`。 |
+| 给楔体、独立面、圆柱、拱形或楼梯侧面选材 | 用 `map_edit_catalog` 查该操作的材质字段，其中列出已知纹理尺寸的开发材质。 |
+| 选面换材质、修改 UV 或涂刷混合层 | `map_edit_catalog` 列出受支持的材质。实景材质须加入计划顶层 `selectedMaterials`，编译资源要匹配登记哈希。涂刷只使用 `paint_mesh_blend` 的两种已登记混合材质。 |
+
 ## 放一面墙
 
 用 `{"projectId":"mcp_lab","mapId":"mcp_lab"}` 调用 `map_geometry_catalog`，取得当前 `snapshotId` 和可选的 `materials`。目录包含地图网格中识别到的材质以及两种内置开发材质。练习时选用可见的 `materials/dev/dev_measuregeneric01.vmat`，便于在 Hammer 中观察比例。

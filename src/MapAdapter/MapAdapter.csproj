@@ -9,6 +9,7 @@
   <ItemGroup>
     <EmbeddedResource Include="BoxMesh.kv2" LogicalName="MapAdapter.BoxMesh.kv2" />
     <EmbeddedResource Include="EnvironmentFields.json" LogicalName="MapAdapter.EnvironmentFields.json" />
+    <EmbeddedResource Include="SurfaceMaterialProfiles.json" LogicalName="MapAdapter.SurfaceMaterialProfiles.json" />
     <None Update="SmartPropProfiles.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="KeyValues2" Version="[1.0.0]" />
   </ItemGroup>

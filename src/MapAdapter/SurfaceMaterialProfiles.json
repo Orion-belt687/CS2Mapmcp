@@ -1,0 +1,46 @@
+{
+  "development": {
+    "materials/dev/reflectivity_30.vmat": 512,
+    "materials/dev/dev_measuregeneric01.vmat": 128
+  },
+  "verified": {
+    "materials/de_dust/hr_dust/hr_dust_plaster_01.vmat": {
+      "sha256": "43828DC363DBA82821FA9EDC7CEB7E7DF6ED1AF9AC1293A00DB89C27D601FC22",
+      "pixels": 2048
+    },
+    "materials/cs_italy/cobblestone/italy_cobblestone_01.vmat": {
+      "sha256": "8ECBB28056C0AB86D74C6D5F5AB869AF8DFAADCF9CD090F35FC094545A4C240F",
+      "pixels": 2048
+    },
+    "materials/cs_italy/plaster/plaster_clean_1.vmat": {
+      "sha256": "C2FC25839143CE1028D0CE508F2D0F17FBC01844FA8FED259488BAD77742145E",
+      "pixels": 2048
+    },
+    "materials/cs_italy/plaster/italy_plaster_01.vmat": {
+      "sha256": "D92435B7CBD1CED600B21C04A14BC9532A94083980C7C48E8D19872E2CE56A6D",
+      "pixels": 2048
+    },
+    "materials/cs_italy/stone/italy_stone_cladding_01.vmat": {
+      "sha256": "4A7E3574FA0B65062C97EB5303C368624A7A240F95FABE0819C149C8F84494DF",
+      "pixels": 2048
+    },
+    "materials/cs_italy/ground/sidewalk_concrete_slabs_02.vmat": {
+      "sha256": "CD74CFEC7B65A7C4FB1603F971335E13C8CC97F8E9B245832C757AB32E51015B",
+      "pixels": 2048
+    },
+    "materials/cbble/roof_tile_1/roof_tile_1a.vmat": {
+      "sha256": "FCC7E0ED64640972BE11146FB15697F9A4B32D01BF30C563FA59612AA6F2E74B",
+      "pixels": 2048
+    },
+    "materials/cs_italy/plaster/italy_plaster_damaged_blend_01.vmat": {
+      "sha256": "2FE85DDD45F102A36BBA6B7ED4CC8A6596091D884B6E5D0FC181A015F27D3EB2",
+      "pixels": 2048,
+      "blend": true
+    },
+    "materials/de_train/hr_train_s2/hrts2_blend_stucco01-grime.vmat": {
+      "sha256": "2A5ADC513522384BC950754D03A41360EE89E0D1D38E399A67DAC5771DF17C2E",
+      "pixels": 4096,
+      "blend": true
+    }
+  }
+}

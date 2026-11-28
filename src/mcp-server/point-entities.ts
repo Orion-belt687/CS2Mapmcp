@@ -19,9 +19,9 @@ const update = { type: z.literal('update_entity'), coordinateSpace: z.literal('l
 export const createEntity = z.union([createEnvironment, z.discriminatedUnion('className', [
   z.strictObject({ ...create, ...spawn }), z.strictObject({ ...create, ...worldText, message }), ...commonTypes])]);
 export const placeModel = z.discriminatedUnion('className', [
-  z.strictObject({ ...create, className: z.literal('prop_static'), model: modelPath }).omit({ targetName: true }),
-  z.strictObject({ ...create, className: z.literal('prop_dynamic'), model: modelPath }),
-  z.strictObject({ ...create, className: z.literal('prop_physics_multiplayer'), model: modelPath,
+  z.strictObject({ ...create, className: z.literal('prop_static'), model: modelPath.describe('用 map_entity_catalog 查已登记模型。也可从 asset_search 选择可定位到唯一已登记来源的静态模型。') }).omit({ targetName: true }),
+  z.strictObject({ ...create, className: z.literal('prop_dynamic'), model: modelPath.describe('模型须针对该实体类登记，用 map_entity_catalog 核对。') }),
+  z.strictObject({ ...create, className: z.literal('prop_physics_multiplayer'), model: modelPath.describe('模型须针对该实体类登记，用 map_entity_catalog 核对。'),
     allowSharedName: z.literal(true).optional() }).refine(v => !v.allowSharedName || !!v.targetName, '同名组需要 targetName')]);
 const dynamicUpdate = { solid: z.union([z.literal(0), z.literal(6)]).optional(),
   parentButtonId: guid.optional(), parentMoverId: guid.optional() };

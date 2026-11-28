@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { texturedMaterialHint } from './surface-materials.js';
 import { modelPath } from './model-schemas.js';
 
 export const pathPoint = z.array(z.number().min(-32768).max(32768)).length(3);
@@ -16,5 +17,5 @@ export const placePropsAlongPath = z.strictObject({
 export const createWorldCable = z.strictObject({
   type: z.literal('create_world_cable'), coordinateSpace: z.literal('world'), path: pathShape,
   radius: z.number().min(1).max(32), segments: z.int().min(6).max(12),
-  material: z.string().min(1).max(256),
+  material: z.string().min(1).max(256).describe(texturedMaterialHint),
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blendMaterialHint, catalogMaterialHint, developmentMaterials, texturedMaterialHint } from './surface-materials.js';
 import { guid, patchVector, AppError, snapshot } from './schemas.js';
 import { placeModel, createEntity } from './point-entities.js';
 import { createBox, buttonFields, soundEntityUpdates } from './extended-points.js';
@@ -23,7 +24,7 @@ export const maxBatchSteps = 32;
 export const batchAlias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const ref = z.union([guid, z.string().regex(/^@[A-Za-z][A-Za-z0-9_]{0,63}$/)]);
 const curved = { coordinateSpace: z.literal('local'), origin: patchVector, angles: patchVector.optional(),
-  material: z.enum(['materials/dev/reflectivity_30.vmat', 'materials/dev/dev_measuregeneric01.vmat']),
+  material: z.enum(developmentMaterials),
   segments: z.int().min(3).max(24) };
 const size = z.number().min(1).max(8192);
 const staticOverlay = z.strictObject({ type: z.literal('place_static_overlay'), coordinateSpace: z.literal('local'),
@@ -63,8 +64,8 @@ const editMeshFaces = z.strictObject({
   })).min(1).max(8).refine(targets =>
     new Set(targets.map(t => t.meshId.toLowerCase())).size === targets.length &&
     targets.reduce((total, t) => total + t.faceIds.length, 0) <= 32),
-  material: z.string().min(1).max(256).optional(),
-  projection: projection.optional(),
+  material: z.string().min(1).max(256).describe(texturedMaterialHint).optional(),
+  projection: projection.describe('使用世界坐标。省略 material 时，原面材质也须满足该操作的纹理尺寸要求。').optional(),
 }).refine(v => v.material !== undefined || v.projection !== undefined);
 const brushPoint = z.array(z.number().min(-32768).max(32768)).length(3);
 const paintMeshBlend = z.strictObject({
@@ -72,7 +73,7 @@ const paintMeshBlend = z.strictObject({
   coordinateSpace: z.literal('mesh_local'),
   faceIds: z.array(z.int().min(0).max(127)).min(1).max(8)
     .refine(ids => new Set(ids).size === ids.length),
-  material: z.string().max(256).regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/),
+  material: z.string().max(256).regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).describe(blendMaterialHint),
   subdivisionLevel: z.int().min(1).max(5).optional(),
   brush: z.strictObject({
     start: brushPoint, end: brushPoint.optional(),
@@ -100,7 +101,7 @@ const edit = z.union([
   }).refine(v => Math.abs(v.heightDelta) >= 1 && Math.abs(v.heightDelta) <= v.radius / 4),
   z.strictObject({ type: z.literal('rename_entity'), entityId: guid, newName: entityName }),
   z.strictObject({ type: z.literal('edit_world_box'), objectId: guid, anchor: z.literal('center'),
-    size: patchVector.optional(), material: z.string().max(256).optional() }).refine(v => v.size || v.material),
+    size: patchVector.optional(), material: z.string().max(256).describe(catalogMaterialHint).optional() }).refine(v => v.size || v.material),
   z.strictObject({ ...update, className: z.literal('func_button'), ...buttonFields }),
   z.strictObject({ ...update, className: z.literal('prop_dynamic'), origin: patchVector.optional(), angles: patchVector.optional(),
     solid: z.union([z.literal(0), z.literal(6)]).optional(), parentButtonId: ref.optional(), parentMoverId: ref.optional() }),

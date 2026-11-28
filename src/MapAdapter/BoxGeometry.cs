@@ -148,12 +148,7 @@ internal static class BoxGeometry
 
     // The Hammer reference walls repeat the two dev textures every 64 map units.
     internal const float TileSize = 64;
-    internal static int TexturePixels(string material) => material switch
-    {
-        "materials/dev/reflectivity_30.vmat" => 512,
-        "materials/dev/dev_measuregeneric01.vmat" => 128,
-        _ => 0
-    };
+    internal static int TexturePixels(string material) => SurfaceMaterialProfiles.DevelopmentPixels(material);
 
     private static void ResizeFaces(Element data, IList<Vector3> signs, IList<Vector3> vertices,
         Vector3 oldHalf, Vector3 newHalf, bool project, string oldMaterial, string material)

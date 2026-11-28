@@ -4,7 +4,7 @@
 
 ## 后续工作
 
-先做 #2 的新图配置，再做 #3 的多产物部署。随后处理 #4 的整图检查和 #5 的地图可视化。#8、#9 和 agent 效率优化暂缓。
+本轮冻结功能，已修补 #8 的现有资源提示与 #9 的坐标说明。#2 至 #5 的功能扩展和 agent 效率优化暂缓。
 
 发布前仍需核对许可证、变更日志和公开配置，并在干净源码快照上复验构建和离线测试。
 
@@ -21,7 +21,7 @@
 | 5 | agent 看不到地图 | 待做 | 目前可查对象与世界坐标。需要从同一候选获取可定位的俯视布局或截图，并注明外观和碰撞分别有哪些证据。[查询入口](src/mcp-server/tools/map-tools.ts) |
 | 6 | `map_plan_edit` 的 schema 太大 | 已关闭 | `bf5e7ac` 将当轮实测公开 schema 从 71,024 降到 1,267 UTF-8 字节，保留完整校验。回归上限为 4,096 字节。[测试](tests/tool-schema-smoke.mjs) |
 | 7 | `map_edit_catalog` 查 `compose` 只返回占位信息 | 已关闭 | `bf5e7ac` 列出 42 种子操作及调用层级、步数、别名规则，保留固定三步接线。[目录实现](src/mcp-server/edit-catalog.ts) · [测试](tests/tool-schema-smoke.mjs) |
-| 8 | 资源范围需要试错才能发现 | 部分完成 | SmartProp 目录已展示档案和套件，部分操作已列材质。仍需让各受限操作在提交计划前可查适用资源和范围。[目录实现](src/mcp-server/edit-catalog.ts) |
+| 8 | 资源范围窄，且需要试错才能发现 | 部分完成 | 现有材质名单、地图目录、项目来源和哈希绑定已可在计划前查询。目录与适配器共用现有材质数据。19 项离线回归与原涂刷样本复验通过，扩容暂缓。[选材说明](docs/learning/用MCP创建墙地板和组合实例.md#材质怎么选) · [协议测试](tests/tool-schema-smoke.mjs) |
 | 9 | 坐标空间混用 | 已关闭 | 坐标说明与网格查询提示已说明 local、world、mesh_local。协议测试核对建墙、变换、开窗和涂刷的操作 schema，候选链路复验建墙与开窗。[坐标对照](docs/learning/用MCP创建墙地板和组合实例.md#坐标怎么选) · [协议测试](tests/tool-schema-smoke.mjs) |
 | 10 | SmartProp 新资产需要改两端代码 | 已关闭 | 檐沟与栏杆旧调用继续可用，防撞柱只加档案。资源取证与已登记三维路由有结构和人工验收记录。[验收](docs/development/P9/P9-A9通用SmartProp实现记录.md#第二阶段验收) · [剩余限制](docs/known-limitations.md#smartprop) |
 | 11 | 工具注册过密，难以维护 | 已关闭 | `9ca435b` 将 54 个工具按职责拆为六组，逐项比对名称、描述、schema 和注解。[源码入口](README.md#修改-mcp-工具) |
