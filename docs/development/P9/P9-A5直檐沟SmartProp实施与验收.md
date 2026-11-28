@@ -36,7 +36,7 @@
 
 ## 2026-11-19 车库实测
 
-基准为 A4 隆起版 `.local/p9/garage-a4-1EBtGT/mcp_garage_a4_hill.vmap`。两份检查图和 `report.json` 位于 `.local/p9/garage-a5-0SV7ZC/`。短版放置后，通过同一实例 UUID `d3a3746f-bfb0-9597-7991-4e1e2599a0db` 调长到 576 单位。MCP 复读核对两版的起点、朝向与定位器身份，语义差异只有定位器的 `m_vDeltaMax`。过短、端点不同高、过期快照、长度相同和候选直接替换均被拒绝。标准构建与 `npm.cmd run test:p9` 通过。[定向复测脚本](../../../scripts/p9-garage-a5.mjs)
+基准为 A4 隆起版 `.local/p9/garage-a4-1EBtGT/mcp_garage_a4_hill.vmap`。两份检查图和 `report.json` 位于 `.local/p9/garage-a5-0SV7ZC/`。短版放置后，通过同一实例 UUID `d3a3746f-bfb0-9597-7991-4e1e2599a0db` 调长到 576 单位。MCP 复读核对两版的起点、朝向与定位器身份，语义差异只有定位器的 `m_vDeltaMax`。过短、端点不同高、过期快照、长度相同和候选直接替换均被拒绝。标准构建与 `npm.cmd run test:p9` 通过。[定向复测脚本](../../../scripts/experiments/garage/p9-garage-a5.mjs)
 
 | 候选 | 定位器长度 | 包内檐沟模型 X 范围 | 檐沟三角面 |
 | --- | ---: | --- | ---: |

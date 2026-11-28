@@ -64,7 +64,7 @@ npm.cmd run build
 | 项目登记检查、隔离构建、部署 | [project-tools.ts](src/mcp-server/tools/project-tools.ts) |
 | 调试会话、日志归档与分析 | [debug-tools.ts](src/mcp-server/tools/debug-tools.ts) |
 
-`src/` 存放 TypeScript 服务、C# 适配器和调试实现。`scripts/` 存放可手动执行或由已登记任务调用的配套脚本。`npm.cmd run build` 从 [scripts/build.ps1](scripts/build.ps1) 启动开发构建；需要构建某张地图时，由 MCP `build_start` 调用项目配置中的固定任务。
+`src/` 存放 TypeScript 服务、C# 适配器和调试实现。`npm.cmd run build` 从 [scripts/build.ps1](scripts/build.ps1) 启动开发构建，地图由 MCP `build_start` 调用项目的固定任务。`scripts/experiments/` 存放依赖特定地图或历史版本的回放脚本。[脚本入口清单](scripts/README.md)
 
 `.local/dist/` 和 `.local/bin/` 存放可重建的编译产物，客户端从前者启动 Node 服务，服务从后者调用 C# 适配器。`.local/` 内还有候选、备份、构建记录和日志，清理时应区分这些记录与编译产物。只改工具注册或 TypeScript 实现时，执行 `npm.cmd run build:ts` 后重启 MCP 服务即可。
 

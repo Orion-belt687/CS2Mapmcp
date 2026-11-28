@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { z } from 'zod';
-import { query } from '../.local/dist/src/mcp-server/adapter.js';
+import { query } from '../../../.local/dist/src/mcp-server/adapter.js';
 
 // Use the frozen A0 output, so this script can be rerun after the Hammer copy has been edited.
 const manifestPath = process.argv[2] ?? '.local/p9/garage-latest.json';

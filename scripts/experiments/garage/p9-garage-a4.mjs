@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { z } from 'zod';
-import { query } from '../.local/dist/src/mcp-server/adapter.js';
+import { query } from '../../../.local/dist/src/mcp-server/adapter.js';
 
 const [baselinePath, manifestPath] = process.argv.slice(2);
 assert.ok(baselinePath && manifestPath, '依次传入车库基准 report.json 和 A0 manifest.json');

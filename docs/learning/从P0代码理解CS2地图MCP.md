@@ -9,7 +9,7 @@
 在项目根目录运行：
 
 ```powershell
-.\scripts\p0.ps1 inspect
+.\scripts\experiments\p0.ps1 inspect
 ```
 
 ```mermaid
@@ -103,7 +103,7 @@ DMX 是由元素和属性组成的数据图。元素可以代表地图根、几�
 运行方式：
 
 ```powershell
-.\scripts\p0.ps1 roundtrip
+.\scripts\experiments\p0.ps1 roundtrip
 ```
 
 [P0Experiment.cs](../../src/MapAdapter/P0Experiment.cs) 的执行顺序：

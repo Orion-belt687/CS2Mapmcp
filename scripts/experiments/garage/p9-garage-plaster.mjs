@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { z } from 'zod';
-import { query } from '../.local/dist/src/mcp-server/adapter.js';
+import { query } from '../../../.local/dist/src/mcp-server/adapter.js';
 
 const [a3Report, a0Manifest, baseVpk] = process.argv.slice(2);
 assert.ok(a3Report && a0Manifest && baseVpk, '依次传入 A3 report.json、A0 manifest.json、CS2 pak01_dir.vpk');

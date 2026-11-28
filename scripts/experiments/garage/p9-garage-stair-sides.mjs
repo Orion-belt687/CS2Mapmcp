@@ -3,9 +3,10 @@ import { constants } from 'node:fs';
 import { copyFile, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { query } from '../.local/dist/src/mcp-server/adapter.js';
-import { loadConfig } from '../.local/dist/src/mcp-server/config.js';
-import { applyEdit, editInput, planEdit } from '../.local/dist/src/mcp-server/connection-edits.js';
+import { query } from '../../../.local/dist/src/mcp-server/adapter.js';
+import { loadConfig } from '../../../.local/dist/src/mcp-server/config.js';
+import { applyEdit, planEdit } from '../../../.local/dist/src/mcp-server/connection-edits.js';
+import { editInput } from '../../../.local/dist/src/mcp-server/map-edit-records.js';
 
 const reportPath = process.argv[2];
 assert.ok(reportPath, '请传入上一版 garage-shapes 的 report.json');

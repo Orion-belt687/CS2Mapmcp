@@ -34,9 +34,9 @@
 
 - A1 基准 SHA-256 为 `4938BC0659915EE36FD3551B6BADC05A185B34E1C6C3368823CAB80D4395E8E3`。A7a 计划 ID 为 `9cd615af-de1f-4f07-8e05-7b9cf5a23045`，候选 SHA-256 为 `F5F239705544316BDE54C794FE432E5EA9C4D05281EF97B827E37DA90C912C65`。
 - 复制来源是 `C:\AProgramminglang\CS2Mapmcp\.local\p9\garage-a7a-FEJYeK\mcp_garage_a7a.vmap`，目标是 `C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\content\csgo_addons\mcp_lab\maps\mcp_created\mcp_garage_a7a\mcp_garage_a7a.vmap`。复制后哈希一致，A1 图仍保持原哈希。
-- `npm.cmd run build` 与 `node scripts/p9-garage-a7a.mjs .local/p9/garage-a1-ZBvWcs/report.json` 通过。MCP 端到端检查覆盖基准哈希、接触类型、拒绝替换源图、候选重试、源图不变、外壳闭合、移除区域、屋檐保留、外表面材质及源面角 UV。报告和网格复读结果在 `.local/p9/garage-a7a-FEJYeK/`。
+- `npm.cmd run build` 与 `node scripts/experiments/garage/p9-garage-a7a.mjs .local/p9/garage-a1-ZBvWcs/report.json` 通过。MCP 端到端检查覆盖基准哈希、接触类型、拒绝替换源图、候选重试、源图不变、外壳闭合、移除区域、屋檐保留、外表面材质及源面角 UV。报告和网格复读结果在 `.local/p9/garage-a7a-FEJYeK/`。
 - Hammer 检查可对照北墙与屋顶下沿，以及坡道高端两侧的地坪侧面。另存、Valve 编译、游戏碰撞与光照待验证。A1 的通行反馈尚不能用于判定拼接后候选的行为。
 
-[接触与拼接实现](../../../src/MapAdapter/MeshContact.cs) · [候选生成与验证脚本](../../../scripts/p9-garage-a7a.mjs)
+[接触与拼接实现](../../../src/MapAdapter/MeshContact.cs) · [候选生成与验证脚本](../../../scripts/experiments/garage/p9-garage-a7a.mjs)
 
 A2 的 `create_stairs` 在启用 `joinSteps` 时复用上述切分和焊接逻辑，将同一组楼梯的相邻盒体一次拼成闭合外壳。这是楼梯专用路径，通用 `join_static_meshes` 仍限两块受支持网格。[拼接楼梯与独立形体检查图](P9-A2直线楼梯实施与验收规划.md#拼接楼梯与独立形体检查图)

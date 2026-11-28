@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { z } from 'zod';
-import { query } from '../.local/dist/src/mcp-server/adapter.js';
+import { query } from '../../../.local/dist/src/mcp-server/adapter.js';
 
 const a1ReportPath = process.argv[2];
 assert.ok(a1ReportPath, '请传入 A1 生成目录中的 report.json');

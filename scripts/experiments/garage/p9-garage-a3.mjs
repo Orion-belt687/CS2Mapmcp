@@ -5,7 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { query } from '../.local/dist/src/mcp-server/adapter.js';
+import { query } from '../../../.local/dist/src/mcp-server/adapter.js';
 
 const [baselinePath, layoutPath, rampPath] = process.argv.slice(2);
 assert.ok(baselinePath && layoutPath && rampPath, '依次传入楼梯侧材质 report.json、A0 manifest.json 和 A1 report.json');
