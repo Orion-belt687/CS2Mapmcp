@@ -89,6 +89,9 @@ try {
 
   const instructions = client.getInstructions();
   assert.ok(instructions);
+  const instructionLength = [...instructions].length;
+  assert.ok(instructionLength <= 1000, `instructions has ${instructionLength} characters; limit is 1000.`);
+  console.log('instructions: ' + instructionLength + ' characters (limit 1000).');
   for (const [operationType, coordinateSpace] of [
     ['create_world_box', 'local'],
     ['transform_objects', 'world'],
@@ -97,11 +100,12 @@ try {
   ]) {
     const { variants: operations } = await catalog({ operationType });
     assert.ok(operations.length > 0, operationType);
-    for (const { parameters } of operations) {
+    for (const { parameters, guidance } of operations) {
       assert.equal(parameterSchema(parameters).properties.coordinateSpace.const, coordinateSpace, operationType);
+      assert.ok(guidance.some(line => line.includes('坐标使用 ' + coordinateSpace)), operationType);
     }
-    assert.match(instructions, new RegExp(operationType + '[^。]*用 ' + coordinateSpace + '(?=[；，。])'));
   }
+  assert.ok(boxes.every(variant => variant.guidance.some(line => line.includes('root.world'))));
   assert.match(tools.find(tool => tool.name === 'map_inspect_mesh').description, /顶点使用 mesh_local/);
   for (const tool of tools) checkSchema(tool.inputSchema, tool.name);
   console.log('tools/list exposes all ' + tools.length + ' tools with object-valued array items.');

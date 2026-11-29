@@ -5,15 +5,12 @@ import { candidateQuery, id } from './schemas.js';
 // Workflow guidance shown to any MCP client; keep it short and in sync with the tool registrations.
 export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地图修改先生成候选，不直接改源图。
 1. 先调用 project_inspect 确认 projectId、mapId、adapterAvailable，以及构建任务和部署目标。
-2. 用 map_summary 取 snapshotId。之后每个查询和计划都绑定这个快照；返回 MAP_CHANGED 时重新读取快照并重查对象。
-   建筑白模以玩家实际站立的地坪为标高基准。Hammer 的 CT/T 站姿预览模型约 72 Hammer 单位高，可对照门净高、窗台和按钮。第一人称眼高和通行碰撞需分别验证。
-3. 编辑前用 map_edit_catalog 查 operationType 的详细参数和调用层级。查 operationType=compose 可找子操作、步骤外形和 alias 规则。map_plan_edit 的公开 schema 只列通用字段。
-   坐标以该操作的 coordinateSpace 为准。普通实体查询的 origin 是 local 源坐标。传 spatial={} 可同时查 local 源值和 world.origin 实际摆放，范围筛选与 bounds 用 world。
-   create_world_box 用 local，墙中心填 root.world 下的位置。transform_objects 和 cut_rectangular_opening 用 world；组或实例的实际位置从空间查询取。map_inspect_mesh 的顶点是 mesh_local，paint_mesh_blend 的刷点也用 mesh_local。
+2. 用 map_summary 取 snapshotId，后续查询和计划绑定同一快照。返回 MAP_CHANGED 时重新读取并定位对象。
+3. 编辑前用 map_edit_catalog 查 operationType 的参数、坐标、材质和调用层级；compose 目录列出子操作与 alias 规则。map_plan_edit 的公开 schema 只列通用字段。
 4. map_plan_edit 只做预览，map_apply_edit 生成 .local 下的候选。map_plan_patch / map_apply_patch 只能移动单个 CT 出生点，不是通用编辑入口。
-5. 要接着候选修改，查询时传 candidatePlanId，规划时传 baseCandidatePlanId 和该候选的 snapshotId。build_start 可将最终候选的 mapId、planId 放进 mapCandidate，交给同地图的已启用任务。
+5. 接续候选时，查询传 candidatePlanId，规划传 baseCandidatePlanId 和候选 snapshotId。构建将最终候选的 mapId、planId 放进 mapCandidate，使用同地图的已启用任务。
 6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。map_commit_candidate、text_commit_* 和 deploy_apply 会写文件，需要用户授权并关闭 Hammer。
-7. 资源只能用已登记来源里的：先 asset_search，再按 map_entity_catalog 和 map_edit_catalog 的允许范围使用。搜索到资源不代表可放置、可编辑或可写回。
+7. 先 asset_search 找登记资源，再按 map_entity_catalog 和 map_edit_catalog 的允许范围使用。
 8. 结构复读、Valve 编译、部署、游戏内观感分属不同层级，向用户汇报时说明做到了哪一层。`;
 
 // Next-step hints for common error codes; returned beside code/message.
