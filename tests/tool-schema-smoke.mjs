@@ -122,6 +122,27 @@ try {
   }
   const wall = { type: 'create_world_box', coordinateSpace: 'local', origin: [0, 0, 128],
     size: [128, 16, 96], material: 'materials/dev/reflectivity_30.vmat' };
+  const invalidToolCalls = [
+    { name: 'map_plan_edit', args: { projectId: identity.projectId, mapId: identity.mapId, operation: wall },
+      field: 'snapshotId', hint: /map_summary/ },
+    { name: 'project_inspect', args: { projectId: 42 }, field: 'projectId', hint: /tools\/list/ },
+  ];
+  for (const { name, args, field, hint } of invalidToolCalls) {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, true);
+    const response = result.structuredContent;
+    assert.equal(response?.code, 'INVALID_ARGUMENT', JSON.stringify(result.content));
+    assert.equal(response.status, 'error');
+    assert.equal(response.operation, name);
+    assert.ok(response.message.includes(field), response.message);
+    assert.match(response.hint, hint);
+    assert.match(result.content[0].text, /MCP error -32602/);
+    assert.equal(result.content[1].text, response.hint);
+  }
+  const unknown = await client.callTool({ name: 'unregistered_for_schema_smoke', arguments: {} });
+  assert.equal(unknown.isError, true);
+  assert.equal(unknown.structuredContent, undefined);
+  assert.match(unknown.content[0].text, /Tool unregistered_for_schema_smoke not found/);
   const legacy = { type: 'place_linear_smartprop', coordinateSpace: 'local',
     asset: 'models/generic/gutter_kit_01/gutter_kit_gutters_01.vsmart', start: [0, 0, 0], end: [320, 0, 0] };
   const step = { alias: 'wall_1', operation: wall };
