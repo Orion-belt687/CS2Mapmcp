@@ -2,6 +2,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 
 // SDK 1.32.1 emits a text-only CallToolResult when its per-tool input validation fails.
+// This regex depends on SDK wording. After any SDK upgrade, rebuild and rerun
+// node tests/tool-schema-smoke.mjs to verify SDK argument errors still receive hints.
 const inputValidationError = /^MCP error -32602: Input validation error: Invalid arguments for tool ([a-z][a-z0-9_]*): ([\s\S]+)$/;
 
 export class ToolHintStdioTransport extends StdioServerTransport {

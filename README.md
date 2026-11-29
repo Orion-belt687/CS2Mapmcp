@@ -74,4 +74,6 @@ npm.cmd run build
 
 ## 第三方依赖
 
+MCP SDK 固定为 `@modelcontextprotocol/sdk` 1.32.1。[参数错误提示适配](src/mcp-server/tools/tool-hint-transport.ts) 按该版本的 SDK 错误文本识别参数校验失败。升级 SDK 时必须重新构建并运行 `node tests/tool-schema-smoke.mjs`，核对顶层漏参、类型错误、子操作校验及未知工具的回执。[回归依据](docs/development/SDK参数报错复现.md#修复与回归)
+
 DMX 读写使用 [Datamodel.NET / KeyValues2 1.0.0](https://www.nuget.org/packages/KeyValues2/1.0.0)，采用 MIT 许可，Copyright © 2013 Tom Edwards and ValveResourceFormat contributors。发布包含该二进制的产品时须附带相应许可与版权声明。[上游仓库](https://github.com/ValveResourceFormat/Datamodel.NET)
