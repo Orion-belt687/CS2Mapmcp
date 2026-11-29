@@ -19,7 +19,7 @@ import { validationSummary } from '../validation-errors.js';
 import { previewCommit, promotionInput } from '../candidate-promotion.js';
 
 export function registerMapTools(register: RegisterTool, config: Config) {
-  register('map_plan_create', '从指定版本的模板准备独立新图，预览源文件、登记和构建目标。', creationInput, input => planCreation(config,input), { readOnlyHint: false, idempotentHint: false });
+  register('map_plan_create', '从项目 presetId 或旧 templateId 准备独立新图。预设可生成白天白模环境及构建部署映射，script 可选、fog 可选 off/light；先预览再发布。', creationInput, input => planCreation(config,input), { readOnlyHint: false, idempotentHint: false });
 
   register('map_create_from_template', '发布已预览的新图和持久登记；目标必须空闲。', publishInput, input => createMap(config,input), { readOnlyHint: false });
 

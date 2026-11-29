@@ -10,6 +10,7 @@ import { textFileConfig } from './text-schemas.js';
 import { logProfile, validateLogProfiles } from './log-profile-schemas.js';
 import { buildTask } from './build-schemas.js';
 import { assetSource, modelRegistration } from './model-schemas.js';
+import { mapPreset, deploymentTarget } from './map-preset-schemas.js';
 
 export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
@@ -18,12 +19,12 @@ const scripts = z.object({ apiDirectory: absolute,
 const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
   rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
   mapTemplates: z.array(z.strictObject({ templateId: id, mapId: id, snapshotId: z.string().regex(/^[A-F0-9]{64}$/), description: z.string().min(1) })).max(32).optional(),
+  mapPresets: z.array(mapPreset).max(32).optional(),
   assetSources: z.array(assetSource).max(16).optional(),
   soundToolsGameRoot: absolute.optional(),
   modelAssets: z.array(modelRegistration).max(256).optional(),
   textWritesEnabled: z.boolean().default(false), textFiles: z.array(textFileConfig).max(128).default([]), scripts: scripts.optional(),
-  deploymentTargets: z.array(z.strictObject({ mapId: id, gameAddonRoot: absolute, mapTaskId: id,
-    scriptTaskId: id, scriptArtifact: z.string().regex(/^maps\/scripts\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.vjs_c$/i) })).max(32).optional(),
+  deploymentTargets: z.array(deploymentTarget).max(32).optional(),
   logProfiles: z.array(logProfile).max(16).default([]),
   buildTasks: z.array(buildTask).max(32).default([]),
   maps: z.array(z.object({ mapId: id, path: z.string().min(1) }).strict()) }).strict()) }).strict();
@@ -59,7 +60,8 @@ function expandConfigPaths(raw: any) {
     }
     if (typeof p.scripts?.apiDirectory === 'string') p.scripts.apiDirectory = expand(p.scripts.apiDirectory);
     for (const profile of Array.isArray(p.logProfiles) ? p.logProfiles : []) if (typeof profile.materialRoot === 'string') profile.materialRoot = expand(profile.materialRoot);
-    for (const task of Array.isArray(p.buildTasks) ? p.buildTasks : []) {
+    for (const preset of p.mapPresets ?? []) if (typeof preset.gameAddonRoot === 'string') preset.gameAddonRoot = expand(preset.gameAddonRoot);
+    for (const task of [...(Array.isArray(p.buildTasks) ? p.buildTasks : []), ...(p.mapPresets ?? []).flatMap((preset: any) => [preset.mapBuild, preset.scriptBuild].filter(Boolean))]) {
       if (typeof task.executable === 'string') task.executable = expand(task.executable);
       for (const field of ['args', 'versionArgs']) if (Array.isArray(task[field])) task[field] = task[field].map((v: unknown) => typeof v === 'string' ? expand(v) : v);
     }
@@ -72,6 +74,10 @@ export async function loadConfig(): Promise<Config> {
     throw new AppError('CONFIG_INVALID', '项目或地图 ID 重复。');
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))
     throw new AppError('CONFIG_INVALID', '脚本 ID 重复。');
+  for (const p of config.projects) if (new Set(p.mapPresets?.map(item => item.presetId)).size !== (p.mapPresets?.length ?? 0) ||
+      p.mapPresets?.some(item => !p.mapTemplates?.some(template => template.templateId === item.templateId)))
+    throw new AppError('CONFIG_INVALID', '新图预设 ID 重复或引用的模板未登记。');
+  await (await import('./map-presets.js')).hydratePresets(config);
   for (const p of config.projects) {
     if (new Set(p.mapTemplates?.map(t => t.templateId)).size !== (p.mapTemplates?.length ?? 0)
       || p.mapTemplates?.some(t => !p.maps.some(m => m.mapId === t.mapId)))
@@ -103,6 +109,7 @@ export function project(config: Config, projectId: string) {
   return result;
 }
 export async function projectMaps(p: Config['projects'][number], issues: RegistryIssue[] = []) {
+  issues.push(...(await import('./map-presets.js')).presetIssues(p));
   const maps = [...p.maps];
   for (const m of await registeredCreations(p.rootPath, p.projectId, issues)) {
     if (maps.some(v => v.mapId.toLowerCase() === m.mapId.toLowerCase())) {

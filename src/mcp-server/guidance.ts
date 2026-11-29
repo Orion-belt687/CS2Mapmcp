@@ -63,11 +63,11 @@ export function registerPrompts(server: McpServer) {
     description: '按项目模板建一张新图并完成第一轮候选。',
     argsSchema: { projectId: id.describe('工程 ID'), theme: z.string().max(512).describe('地图主题与玩法要求') },
   }, ({ projectId, theme }) => text(`在工程 ${projectId} 中按主题“${theme}”新建地图：
-1. project_inspect 查看 mapTemplates、构建任务和部署目标；没有可用模板时停下，请用户登记。
-2. map_plan_create 预览，向用户确认 mapId 和路径后再调用 map_create_from_template。
+1. project_inspect 查看 mapPresets 和 mapTemplates；优先选已登记的项目预设。没有可用模板或预设时请用户登记。
+2. map_plan_create 传 presetId（或旧 templateId）预览新图、环境、构建和部署配置；script 可选、fog 可选 off/light。向用户确认 mapId、源路径及配置后再调用 map_create_from_template。
 3. map_summary 取 snapshotId，先规划布局（主区域尺寸、出生点、路线），向用户说明。
-4. 用 map_edit_catalog 查参数，把白模、材质、细节放进同一个 compose，调用 map_plan_edit 和 map_apply_edit。
-5. 汇报候选 planId 和改动对象。需要构建时，从 project_inspect 选择绑定新地图 ID 的已启用任务；缺少任务时请用户补登记。`));
+4. 用 map_edit_catalog 查参数，在已有布局上编辑。预设已含白模和环境时先查询，避免重复生成；编辑仍通过 map_plan_edit 和 map_apply_edit。
+5. 预设会自动登记新图任务与部署目标，用 project_inspect 核对。用户要求试玩时再构建并部署；无脚本图的 deploy_preview 只传 mapBuildId，启用脚本时另传 scriptBuildId。旧模板缺任务时请用户补登记。`));
   server.registerPrompt('continue_map_edit', {
     title: '接续编辑地图',
     description: '读取地图当前基线并规划下一轮修改。',

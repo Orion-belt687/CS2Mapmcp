@@ -47,6 +47,7 @@ const tests = [
   'tests/p9c-gate-smoke.mjs',
   'tests/map-candidate-chain-smoke.mjs',
   'tests/candidate-promotion-smoke.mjs',
+  'tests/map-presets-smoke.mjs',
 ].map(file => ({ file, command: process.execPath, args: [file] }));
 const deletionProject = 'tests/delete-objects-regression.csproj';
 tests.push({ file: deletionProject, command: 'dotnet',

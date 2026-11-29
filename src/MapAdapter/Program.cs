@@ -40,6 +40,12 @@ try
         result = MapPatches.Run(patchAction, patchMap, directory, patchJson);
         exitCode = 0;
     }
+    else if (args is ["starter-create", "--map", var starterMap, "--directory", var starterDirectory, "--query", var starterJson])
+    {
+        if (starterJson == "-") { Console.InputEncoding = System.Text.Encoding.UTF8; starterJson = Console.In.ReadToEnd(); }
+        result = StarterMap.Create(starterMap, starterDirectory, starterJson);
+        exitCode = 0;
+    }
     else if (args is ["commit-preview", "--map", var previewMap, "--directory", var previewDirectory, "--query", var previewJson])
     {
         result = CandidatePromotion.Preview(previewMap, previewDirectory, previewJson);

@@ -24,7 +24,7 @@ internal static class CommonEntityFields
         switch (cls)
         {
             case "info_target": case "point_nav_walkable": case "cs_minimap_boundary": return [];
-            case "info_player_start": return new() { ["enabled"] = "1" };
+            case "info_player_start": return new() { ["StartDisabled"] = "0" };
             case "logic_auto": return new() { ["spawnflags"] = "1" };
             case "env_hudhint": return new() { ["message"] = Text("message", 512) };
             case "light_omni2":

@@ -161,7 +161,11 @@ internal static class PointCreation
         var props = Make(plan.Ids.Properties, "EditGameClassProps");
         var cls = op.GetProperty("className").GetString()!;
         props["classname"] = cls;
-        if (cls is not ("prop_static" or "cs_minimap_boundary")) props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
+        // light_environment has no Targetname base in the SDK FGD. Do not
+        // emit an unused empty key for unnamed environment lights.
+        if (cls is not ("prop_static" or "cs_minimap_boundary") &&
+            (cls != "light_environment" || op.TryGetProperty("targetName", out _)))
+            props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
         if (cls == "point_script") props["cs_script"] = "";
         else foreach (var (key, value) in PointFields.Properties(op, cls, true)) props[key] = value;
         var plugs = Make(plan.Ids.Plugs, "DmePlugList");

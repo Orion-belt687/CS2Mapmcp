@@ -5,7 +5,7 @@
       "projectId": "my_project",
       "rootPath": "${CS2_GAME_ROOT}/../content/csgo_addons/my_addon_debug",
       "sourceWritesEnabled": false,
-      "assetSources": [{ "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }],
+      "assetSources": [{ "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }, { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/core/pak01_dir.vpk" }],
       "soundToolsGameRoot": "${CS2_GAME_ROOT}",
       "modelAssets": [
         {
@@ -16,6 +16,7 @@
       ],
       "textWritesEnabled": false,
       "buildTasks": [],
+      "mapPresets": [],
       "deploymentTargets": [],
       "logProfiles": [
         {

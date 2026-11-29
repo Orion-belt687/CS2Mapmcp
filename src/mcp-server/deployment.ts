@@ -9,7 +9,7 @@ import { fileIdentity, loadBuild, makeDirectory, projectRoot, safeChild, saveRec
 import { digest, key } from './script-project-fs.js';
 import { noLinks } from './patches.js';
 
-export const previewInput = mapInput.extend({ mapBuildId: guid, scriptBuildId: guid });
+export const previewInput = mapInput.extend({ mapBuildId: guid, scriptBuildId: guid.optional() });
 export const deploymentInput = z.strictObject({ deploymentId: guid });
 const root = path.join(workspace, '.local/p8/deployments');
 const itemSchema = z.strictObject({
@@ -20,7 +20,7 @@ const itemSchema = z.strictObject({
 const manifest = z.strictObject({
   version: z.literal(1), deploymentId: guid, projectId: z.string(), mapId: z.string(), gameAddonRoot: z.string(),
   state: z.enum(['preview', 'applying', 'installed', 'restoring', 'restored']),
-  items: z.array(itemSchema).length(2)
+  items: z.array(itemSchema).min(1).max(2)
 });
 type Record = z.infer<typeof manifest>;
 type Item = z.infer<typeof itemSchema>;
@@ -47,7 +47,7 @@ async function mapping(config: Config, projectId: string, mapId: string) {
   if (!(await fs.stat(gameAddonRoot)).isDirectory()) throw new AppError('DEPLOY_PATH_INVALID', 'game addon 根目录无效。');
   return { gameAddonRoot, slots: [
     { taskId: target.mapTaskId, kind: 'valve_map', artifact: relative.replace(/\.vmap$/i, '.vpk') },
-    { taskId: target.scriptTaskId, kind: 'valve_resource', artifact: target.scriptArtifact }
+    ...(target.scriptTaskId && target.scriptArtifact ? [{ taskId: target.scriptTaskId, kind: 'valve_resource', artifact: target.scriptArtifact }] : [])
   ] };
 }
 async function buildArtifact(projectId: string, mapId: string, buildId: string, slot: {taskId: string; artifact: string; kind: string}) {
@@ -70,9 +70,11 @@ function result(r: Record, errors: string[] = []) {
 }
 export async function previewDeploy(config: Config, input: z.infer<typeof previewInput>) {
   const { projectId, mapId } = input, { gameAddonRoot, slots } = await mapping(config, projectId, mapId);
+  if (Boolean(input.scriptBuildId) !== (slots.length === 2))
+    throw new AppError('DEPLOY_BUILD_MISMATCH', slots.length === 2 ? '该地图需要 scriptBuildId。' : '该地图未登记外置脚本，不接受 scriptBuildId。');
   const deploymentId = randomUUID(), items: Item[] = [];
   for (const [n, slot] of slots.entries()) {
-    const buildId = [input.mapBuildId, input.scriptBuildId][n];
+    const buildId = [input.mapBuildId, input.scriptBuildId][n]!;
     const { sha256, bytes } = await buildArtifact(projectId, mapId, buildId, slot);
     const original = await hashOrAbsent(await safeChild(gameAddonRoot, slot.artifact));
     items.push({ taskId: slot.taskId, buildId, artifact: slot.artifact, bytes, sha256, original,
@@ -140,7 +142,7 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
   const release = await acquireDeploymentLock(gameAddonRoot, deploymentId);
   try {
     const r = await readRecord(dir, deploymentId);
-    if (key(r.gameAddonRoot) !== key(gameAddonRoot) || r.items.some((i,n) => i.taskId !== slots[n].taskId || i.artifact !== slots[n].artifact ||
+    if (key(r.gameAddonRoot) !== key(gameAddonRoot) || r.items.length !== slots.length || r.items.some((i,n) => i.taskId !== slots[n].taskId || i.artifact !== slots[n].artifact ||
         i.action !== (i.original === null ? 'create' : i.original === i.sha256 ? 'reuse' : 'replace'))) conflict('部署记录与登记目标不符。');
     const save = () => saveRecord(dir, r);
     // Item paths matched the registered slots above. Check links when touching each file so

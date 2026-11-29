@@ -7,6 +7,10 @@ description: 使用 CS2 Map MCP 与 Hammer 协作编辑或接续一张 VMAP，�
 
 每张作品使用一个固定的正式 VMAP 路径和一个固定的游戏地图名。版本由快照、计划和构建 ID 区分。工具实验默认用 `mcp_lab`；用户指名商铺等作品时，以该作品最近确认的版本为准。
 
+## 从预设建立新图
+
+用 `project_inspect` 查看已登记的 `mapPresets`，通过 `map_plan_create` 传 `presetId`、新 `mapId` 及所需的 `script`、`fog` 选项。核对候选内容、正式 addon 源路径、自动构建任务和部署目标后，在用户授权的新图范围内用 `map_create_from_template` 发布。普通模板复制继承原场景；`outdoor_day` 预设明确导出新场景。已有目标拒绝覆盖。正式源图留在作品 addon，候选和构建日志留在 MCP `.local`；后续按下述流程编辑。
+
 ## 第一次接手或从旧流程迁移
 
 从作品的交接记录找出用户实际试玩认可的构建，追到对应的候选和源图快照。核对已登记的 projectId、mapId、VMAP 路径及脚本、声音等依赖。多个 `_stock`、`_stairs` 或 `_v2` 文件并存时，修改时间无法证明谁被验收；只在记录无法区分时请用户指出试玩版本。
@@ -18,7 +22,7 @@ description: 使用 CS2 Map MCP 与 Hammer 协作编辑或接续一张 VMAP，�
 1. **读基线。** 用 `map_summary` 取当前工作基线的 snapshotId。接续上一轮时核对交接记录。若用户刚在 Hammer 保存过，以新快照重新查询受影响对象并规划；旧 UUID、面 ID 和拓扑哈希按需重查。
 2. **生成候选。** 用 `map_edit_catalog` 查操作，通过 `map_plan_edit` 和 `map_apply_edit` 生成本轮独立候选。能放进一个 compose 的相关修改可合批。复读只查与目标有关的材质、对象或接线。需要展示效果时写明具体资产，例如灰泥基材和 A 点喷漆 Overlay 各自的路径。
 3. **接续候选。** 保持同一 `projectId` 和 `mapId`。对 `map_apply_edit` 已发布的候选，查询传 `candidatePlanId`，规划传 `baseCandidatePlanId` 和查得的候选 `snapshotId`。缺少候选身份时查询登记源图。来自 Hammer 人工保存等外部输入，先按隔离配置登记再读取快照。旧计划和候选保留在项目产物区。
-4. **交付试玩。** 游戏验收时，用已登记的 `build_start` 任务构建指定候选，核对成功构建的输入身份。部署到固定试玩目标时，用 `deploy_preview` 核对 VPK 和外置脚本，再按本轮授权调用 `deploy_apply`。声音库等额外依赖按该图配置核对。交给玩家固定地图名、本轮变化、观察位置和预期动作。只有需要 Hammer 检查时才准备编辑器可打开的候选；复用固定预览路径前，先核对是否有未收录的人工保存。
+4. **交付试玩。** 游戏验收时，用已登记的 `build_start` 任务构建指定候选，核对成功构建的输入身份。部署到固定试玩目标时，用 `deploy_preview` 核对 VPK 和配置中的可选外置脚本，再按本轮授权调用 `deploy_apply`。无脚本地图只传地图构建 ID。声音库等额外依赖按该图配置核对。交给玩家固定地图名、本轮变化、观察位置和预期动作。只有需要 Hammer 检查时才准备编辑器可打开的候选；复用固定预览路径前，先核对是否有未收录的人工保存。
 5. **收下反馈。** 认可候选后，用 `map_preview_commit` 传最终 `candidatePlanId`，审阅目标源图、整条链和根到最终候选的语义差异。它返回独立的写回事务 `planId`；获用户授权、Hammer/CS2 已关闭且源图仍匹配链根快照后，用该写回 ID 调用 `map_commit_candidate` 备份并整体提升。旧直写入口返回 `CANDIDATE_ONLY` 时也先走此预览。若用户在预览图手改，先读取其保存版本并登记为工作输入，不能沿用旧预览哈希。退回某轮试玩可按部署 ID 使用 `deploy_restore`；正式源图回滚使用写回事务 ID 调用 `map_restore_backup`，有后续源图修改时拒绝恢复。
 
 ## 交接留在哪里

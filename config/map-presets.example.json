@@ -1,0 +1,38 @@
+[
+  {
+    "presetId": "outdoor_day",
+    "description": "室外白天白模起步，可关闭淡雾并选择脚本入口",
+    "templateId": "starter_base",
+    "starter": {
+      "kind": "outdoor_day",
+      "skyMaterial": "materials/editor/toolscene_lighting_sky_dust.vmat",
+      "boundaryMaterial": "materials/tools/toolsskybox.vmat",
+      "groundMaterial": "materials/dev/reflectivity_30.vmat",
+      "size": [1024, 1024, 512],
+      "fog": "light"
+    },
+    "gameAddonRoot": "${CS2_GAME_ROOT}/csgo_addons/my_addon_debug",
+    "mapBuild": {
+      "kind": "valve_map",
+      "executable": "node",
+      "enabled": false,
+      "versionArgs": ["compile-valve-staged.mjs", "--version"],
+      "args": ["{work}/compile-valve-staged.mjs", "--allow-sdk-stage", "--game-root", "${CS2_GAME_ROOT}", "--source", "{work}", "--entry", "{work}/{mapPath}", "--output", "{output}"],
+      "inputs": ["{mapDirectory}", "compile-valve-staged.mjs"],
+      "outputDirectory": "preset-build/{mapId}/map",
+      "artifacts": ["maps/mcp_created/{mapId}/{mapId}.vpk"],
+      "timeoutMs": 600000
+    },
+    "scriptBuild": {
+      "kind": "valve_resource",
+      "executable": "node",
+      "enabled": false,
+      "versionArgs": ["compile-valve-staged.mjs", "--version"],
+      "args": ["{work}/compile-valve-staged.mjs", "--allow-sdk-stage", "--game-root", "${CS2_GAME_ROOT}", "--source", "{work}", "--entry", "{work}/{scriptEntry}", "--output", "{output}"],
+      "inputs": ["{mapDirectory}", "compile-valve-staged.mjs"],
+      "outputDirectory": "preset-build/{mapId}/script",
+      "artifacts": ["{scriptArtifact}"],
+      "timeoutMs": 600000
+    }
+  }
+]

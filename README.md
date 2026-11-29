@@ -57,6 +57,8 @@ npm.cmd run build
 
 将多轮成果保存为正式源图时，用 `map_preview_commit` 传最终 `candidatePlanId`，审阅根源图到最终候选的差异；授权写回后，将预览返回的独立写回 `planId` 交给 `map_commit_candidate`。同一写回 ID 可用 `map_restore_backup` 恢复。[候选链整体提升与恢复](docs/development/候选链整体提升与恢复.md)
 
+从预设建图时，先在 `project_inspect` 选 `mapPresets`，再用 `map_plan_create` 传 `presetId`、新 `mapId` 及可选 `script`、`fog`。发布后自动登记构建和部署，无脚本图可单独部署 VPK。[预设配置与白天白模样例](docs/development/新图预设与白天白模样例.md)
+
 ## 修改 MCP 工具
 
 [server.ts](src/mcp-server/server.ts) 加载工程配置、注册各组工具并连接 stdio。[register-tool.ts](src/mcp-server/tools/register-tool.ts) 统一处理参数、工具注解和 MCP 回执。修改某个工具时，先在对应组里查工具名，再沿注册里的调用找到业务实现。

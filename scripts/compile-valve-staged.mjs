@@ -12,6 +12,10 @@ const entryArg = value('--entry');
 const entry = (path.isAbsolute(entryArg) ? path.relative(source, entryArg) : entryArg).replaceAll('\\', '/');
 if (path.isAbsolute(entry) || entry.split('/').includes('..') || !/\.(js|vjs|vpulse|vmat|vmap|vsndevts|wav)$/i.test(entry)) throw new Error('Invalid fixed entry');
 const under = (root, file) => { const r = path.relative(root, file); return r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r); };
+const scriptSource = args.includes('--script-source') ? path.resolve(source, value('--script-source')) : null;
+const scriptEntry = args.includes('--script-entry') ? value('--script-entry') : null;
+if (Boolean(scriptSource) !== Boolean(scriptEntry) || scriptSource && (!under(source, scriptSource) || !/^maps\/scripts\/[a-z0-9_]+\.js$/.test(scriptEntry)))
+  throw new Error('Invalid preset script mapping');
 async function noLinks(file) {
   for (let current = path.resolve(file);;) {
     try { if ((await lstat(current)).isSymbolicLink()) throw new Error('SDK staging rejects links'); }
@@ -40,6 +44,16 @@ async function copy(from, relative = '') {
 let exit = 1;
 try {
   await copy(source);
+  if (scriptSource) {
+    await noLinks(scriptSource);
+    const content = await readFile(scriptSource);
+    if (content.length > 256 * 1024) throw new Error('Preset script input limit');
+    const destination = path.join(stage, scriptEntry);
+    await noLinks(destination);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await writeFile(destination, content, { flag: 'wx' });
+    files.set(path.normalize(scriptEntry), hash(content));
+  }
   if (args.includes('--expected-assettypes-sha')) {
     const expected = value('--expected-assettypes-sha');
     if (!/^[a-f0-9]{64}$/i.test(expected) || hash(await readFile(path.join(game, 'bin/assettypes_common.txt'))) !== expected.toLowerCase())
