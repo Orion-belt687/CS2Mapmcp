@@ -27,6 +27,7 @@ delete env.CS2_GAME_ROOT;
 delete env.MG_HACHIMI_ROOT;
 
 const tests = [
+  'tests/adapter-errors-smoke.mjs',
   'tests/tool-schema-smoke.mjs',
   compiled + 'mcp-smoke.js',
   compiled + 'basic-tools-regression.js',

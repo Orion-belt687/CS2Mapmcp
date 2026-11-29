@@ -69,7 +69,13 @@ try
 }
 catch (Exception error)
 {
-    Console.Error.WriteLine(error.ToString());
-    Console.WriteLine(JsonSerializer.Serialize(new { status = "error", code = error is QueryException queryError ? queryError.Code : error is ArgumentException or JsonException ? "INVALID_ARGUMENT" : "INTERNAL_ERROR", message = error.Message }, JsonFiles.Options));
+    var code = error is QueryException queryError ? queryError.Code
+        : error is ArgumentException or JsonException ? "INVALID_ARGUMENT" : "INTERNAL_ERROR";
+    // Handled validation failures retain their code/message without a stack.
+    // Unexpected failures still include the full diagnostic on stderr.
+    if (error is QueryException or ArgumentException or JsonException)
+        Console.Error.WriteLine($"[validation] {code}: {error.Message.ReplaceLineEndings(" ")}");
+    else Console.Error.WriteLine(error.ToString());
+    Console.WriteLine(JsonSerializer.Serialize(new { status = "error", code, message = error.Message }, JsonFiles.Options));
     return 1;
 }
