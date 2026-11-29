@@ -16,6 +16,7 @@ import { spatialFind, spatialGet, spatialGeometry, spatialPage } from '../spatia
 import { geometryCatalog } from '../world-geometry.js';
 import type { RegisterTool } from './register-tool.js';
 import { validationSummary } from '../validation-errors.js';
+import { previewCommit, promotionInput } from '../candidate-promotion.js';
 
 export function registerMapTools(register: RegisterTool, config: Config) {
   register('map_plan_create', '从指定版本的模板准备独立新图，预览源文件、登记和构建目标。', creationInput, input => planCreation(config,input), { readOnlyHint: false, idempotentHint: false });
@@ -62,7 +63,10 @@ export function registerMapTools(register: RegisterTool, config: Config) {
   register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
     input => applyEdit(config, input), { readOnlyHint: false });
 
-  register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
+  register('map_preview_commit', '预览将最终候选的整条编辑链提升为正式源图，复核根快照、资源与语义差异。返回独立写回 planId，供 map_commit_candidate 和 map_restore_backup 使用；不替换源图。',
+    promotionInput, input => previewCommit(config, input), { readOnlyHint: false, idempotentHint: false });
+
+  register('map_commit_candidate', '将候选替换为登记源图，先保存备份。整链提升先用 map_preview_commit，再传其返回的写回 planId。仅在用户授权且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
     input => writeSource(config, 'commit', input), { readOnlyHint: false, destructiveHint: true });
 
   register('map_restore_backup', '恢复该计划提交前的源图，先备份当前文件。只撤销对应提交；有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', restoreInput,

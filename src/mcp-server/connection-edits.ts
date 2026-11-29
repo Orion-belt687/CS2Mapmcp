@@ -125,7 +125,7 @@ export async function planEdit(config: Config, input: z.infer<typeof editInput>)
   return { ...visible, status: 'planned', allowedField: plan.schemaVersion === 2 ? 'cs_script' : 'overrideParam' };
 }
 
-async function checkResources(config: Config, plan: EditPlan, source: string) {
+export async function checkEditResources(config: Config, plan: EditPlan, source: string) {
   if ('environmentResources' in plan && plan.environmentResources) {
     for (const [name, expected] of Object.entries(plan.environmentResources))
       if (await environmentResourceHash(config, plan.projectId, name) !== expected)
@@ -166,7 +166,7 @@ export async function applyEdit(config: Config, input: z.infer<typeof applyInput
   const basePath = parent?.candidatePath ?? source;
   if (!parent && await hashFile(basePath) !== plan.snapshotId) throw new AppError('MAP_CHANGED', '源图已变化，请重新生成计划。');
   const importPaths = plan.schemaVersion === 10 ? await checkedImportPaths(config, plan, source, plan.operation) : undefined;
-  await checkResources(config, plan, basePath);
+  await checkEditResources(config, plan, basePath);
   const previous = await readEditReport(record);
   if (previous) {
     await verifyEditCandidate(candidatePath, previous.candidateSnapshotId);
@@ -232,7 +232,7 @@ export async function editWriteRecord(config: Config, input: z.infer<typeof appl
     const baseline = path.join(directory, 'baseline.vmap');
     await noLinks(baseline);
     if (await hashFile(baseline) !== plan.snapshotId) throw new AppError('BASELINE_CHANGED', '计划基准文件已变化。');
-    await checkResources(config, plan, baseline);
+    await checkEditResources(config, plan, baseline);
   }
   return { schemaVersion: plan.schemaVersion, snapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId };
 }

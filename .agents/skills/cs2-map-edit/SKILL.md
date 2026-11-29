@@ -19,7 +19,7 @@ description: 使用 CS2 Map MCP 与 Hammer 协作编辑或接续一张 VMAP，�
 2. **生成候选。** 用 `map_edit_catalog` 查操作，通过 `map_plan_edit` 和 `map_apply_edit` 生成本轮独立候选。能放进一个 compose 的相关修改可合批。复读只查与目标有关的材质、对象或接线。需要展示效果时写明具体资产，例如灰泥基材和 A 点喷漆 Overlay 各自的路径。
 3. **接续候选。** 保持同一 `projectId` 和 `mapId`。对 `map_apply_edit` 已发布的候选，查询传 `candidatePlanId`，规划传 `baseCandidatePlanId` 和查得的候选 `snapshotId`。缺少候选身份时查询登记源图。来自 Hammer 人工保存等外部输入，先按隔离配置登记再读取快照。旧计划和候选保留在项目产物区。
 4. **交付试玩。** 游戏验收时，用已登记的 `build_start` 任务构建指定候选，核对成功构建的输入身份。部署到固定试玩目标时，用 `deploy_preview` 核对 VPK 和外置脚本，再按本轮授权调用 `deploy_apply`。声音库等额外依赖按该图配置核对。交给玩家固定地图名、本轮变化、观察位置和预期动作。只有需要 Hammer 检查时才准备编辑器可打开的候选；复用固定预览路径前，先核对是否有未收录的人工保存。
-5. **收下反馈。** 认可且该计划支持正式写回时，在获授权、Hammer 已关闭且源图哈希仍匹配的条件下，用 `map_commit_candidate` 备份并写回。遇到 `CANDIDATE_ONLY` 时，记录已认可候选为下一轮工作基线，保留正式源图，等支持正式写回或另行约定人工合入。若用户在预览图手改，先读取其保存版本并登记为工作输入。退回某轮试玩可按对应部署 ID 使用 `deploy_restore`；正式源图回滚使用该次写回对应的 `map_restore_backup`。
+5. **收下反馈。** 认可候选后，用 `map_preview_commit` 传最终 `candidatePlanId`，审阅目标源图、整条链和根到最终候选的语义差异。它返回独立的写回事务 `planId`；获用户授权、Hammer/CS2 已关闭且源图仍匹配链根快照后，用该写回 ID 调用 `map_commit_candidate` 备份并整体提升。旧直写入口返回 `CANDIDATE_ONLY` 时也先走此预览。若用户在预览图手改，先读取其保存版本并登记为工作输入，不能沿用旧预览哈希。退回某轮试玩可按部署 ID 使用 `deploy_restore`；正式源图回滚使用写回事务 ID 调用 `map_restore_backup`，有后续源图修改时拒绝恢复。
 
 ## 交接留在哪里
 

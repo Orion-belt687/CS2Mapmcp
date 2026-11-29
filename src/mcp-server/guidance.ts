@@ -9,7 +9,7 @@ export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地
 3. 编辑前用 map_edit_catalog 查 operationType 的参数、坐标、材质和调用层级；compose 目录列出子操作与 alias 规则。map_plan_edit 的公开 schema 只列通用字段。
 4. map_plan_edit 只做预览，map_apply_edit 生成 .local 下的候选。map_plan_patch / map_apply_patch 只能移动单个 CT 出生点，不是通用编辑入口。
 5. 接续候选时，查询传 candidatePlanId，规划传 baseCandidatePlanId 和候选 snapshotId。构建将最终候选的 mapId、planId 放进 mapCandidate，使用同地图的已启用任务。
-6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。map_commit_candidate、text_commit_* 和 deploy_apply 会写文件，需要用户授权并关闭 Hammer。
+6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。整链写回先 map_preview_commit，再用其返回的写回 planId 调用 map_commit_candidate。源图、文本写回及 deploy_apply 需要用户授权并关闭 Hammer。
 7. 先 asset_search 找登记资源，再按 map_entity_catalog 和 map_edit_catalog 的允许范围使用。
 8. 结构复读、Valve 编译、部署、游戏内观感分属不同层级，向用户汇报时说明做到了哪一层。`;
 
@@ -21,7 +21,8 @@ const hints: Record<string, string> = {
   MESH_TOPOLOGY_CHANGED: '网格拓扑已变化。用 map_inspect_mesh 重新取 topologyHash 和面 ID。',
   CANDIDATE_NOT_READY: '先用 map_apply_edit 成功生成候选，再按同一项目和地图的 planId 查询或接续。',
   SNAPSHOT_REQUIRED: '先用 map_summary 或 text_read 获取 snapshotId。',
-  CANDIDATE_ONLY: '可用候选 planId 继续查询、规划和隔离构建。写回源图前需要单独确定可写入的基准及操作。',
+  CANDIDATE_ONLY: '用 map_preview_commit 传最终 candidatePlanId 预览整条候选链；用户授权后用预览返回的写回 planId 调用 map_commit_candidate。',
+  CANDIDATE_CHAIN_LIMIT: '提升预览最多支持 128 轮候选。请先提升较短的链，再基于新源图继续编辑。',
   SOURCE_WRITES_DISABLED: '项目未启用源图写入，需要用户在工程配置中开启 sourceWritesEnabled。',
   TEXT_WRITES_DISABLED: '项目未启用文本写入，需要用户在工程配置中开启 textWritesEnabled。',
   SOURCE_BUSY: '另一项写入正在进行，等待完成后重试；不要强行删除锁。',

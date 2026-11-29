@@ -8,6 +8,7 @@ import { AppError, commitInput, restoreInput, sourceWriteOutput } from './schema
 import { runProcess } from './adapter.js';
 
 import { editWriteRecord } from './connection-edits.js';
+import { promotionDirectory, promotionWriteRecord } from './candidate-promotion.js';
 
 async function patchWriteRecord(input: z.infer<typeof restoreInput>, source: string, directory: string) {
   const planPath = path.join(directory, 'plan.json');
@@ -36,15 +37,20 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
   const source = await mapPath(config, input.projectId, input.mapId);
   let directory = path.join(patchRoot, input.planId);
   let edit = false;
+  let promotion = false;
   try { await lstat(directory); }
   catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     edit = true;
     directory = path.join(patchRoot, 'edits', input.planId);
+    const promoted = promotionDirectory(input.planId);
+    try { await lstat(promoted); directory = promoted; promotion = true; edit = false; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
   await noLinks(source);
   await noLinks(directory);
-  const record = edit ? await editWriteRecord(config, input, source, action === 'commit')
+  const record = promotion ? await promotionWriteRecord(config, input, source, action === 'commit')
+    : edit ? await editWriteRecord(config, input, source, action === 'commit')
     : await patchWriteRecord(input, source, directory);
   if (action === 'commit' && input.candidateSnapshotId !== record.candidateSnapshotId)
     throw new AppError('CANDIDATE_CHANGED', '提交的候选哈希与报告不一致。');
@@ -53,7 +59,7 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
   await mkdir(locks, { recursive: true });
   const key = createHash('sha256').update(process.platform === 'win32' ? source.toLowerCase() : source).digest('hex');
   const sourceLock = path.join(locks, `${key}.lock`);
-  const planLock = path.join(directory, edit ? 'source.lock' : 'apply.lock');
+  const planLock = path.join(directory, edit || promotion ? 'source.lock' : 'apply.lock');
   const held: { file: string; handle: Awaited<ReturnType<typeof open>> }[] = [];
   try {
     for (const file of [sourceLock, planLock]) {
@@ -65,7 +71,8 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
       }
     }
     const result = sourceWriteOutput.safeParse(await runProcess([`source-${action}`, '--map', source, '--directory', directory, '--query', JSON.stringify({
-      planId: input.planId, editSchemaVersion: edit ? record.schemaVersion : undefined, expectedSourceSnapshotId: input.expectedSourceSnapshotId,
+      planId: input.planId, editSchemaVersion: edit ? record.schemaVersion : undefined, promotion: promotion || undefined,
+      expectedSourceSnapshotId: input.expectedSourceSnapshotId,
       sourceSnapshotId: record.snapshotId, candidateSnapshotId: record.candidateSnapshotId, editorClosed: input.editorClosed
     })]));
     if (!result.success) throw new AppError('ADAPTER_INVALID_OUTPUT', '写入结果无效；请先检查操作记录，勿盲目重复写入。');

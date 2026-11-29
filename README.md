@@ -55,6 +55,8 @@ npm.cmd run build
 
 准备编辑时，先用 `map_edit_catalog` 查操作，再用 `map_plan_edit` 和 `map_apply_edit` 生成候选。[候选续编与构建流程](docs/development/MCP候选续编与构建.md#一次-mcp-工作流)
 
+将多轮成果保存为正式源图时，用 `map_preview_commit` 传最终 `candidatePlanId`，审阅根源图到最终候选的差异；授权写回后，将预览返回的独立写回 `planId` 交给 `map_commit_candidate`。同一写回 ID 可用 `map_restore_backup` 恢复。[候选链整体提升与恢复](docs/development/候选链整体提升与恢复.md)
+
 ## 修改 MCP 工具
 
 [server.ts](src/mcp-server/server.ts) 加载工程配置、注册各组工具并连接 stdio。[register-tool.ts](src/mcp-server/tools/register-tool.ts) 统一处理参数、工具注解和 MCP 回执。修改某个工具时，先在对应组里查工具名，再沿注册里的调用找到业务实现。

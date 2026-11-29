@@ -40,6 +40,11 @@ try
         result = MapPatches.Run(patchAction, patchMap, directory, patchJson);
         exitCode = 0;
     }
+    else if (args is ["commit-preview", "--map", var previewMap, "--directory", var previewDirectory, "--query", var previewJson])
+    {
+        result = CandidatePromotion.Preview(previewMap, previewDirectory, previewJson);
+        exitCode = 0;
+    }
     else if (args is [var writeAction, "--map", var writeMap, "--directory", var writeDirectory, "--query", var writeJson] && writeAction is "source-commit" or "source-restore" or "text-commit" or "text-restore")
     {
         result = SourceTransactions.Run(writeAction, writeMap, writeDirectory, writeJson);

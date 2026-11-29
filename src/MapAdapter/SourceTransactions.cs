@@ -15,12 +15,12 @@ internal static class SourceTransactions
         if (!condition) throw new QueryException(code, message);
     }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
-    private static string HashFile(string file)
+    internal static string HashFile(string file)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         return Convert.ToHexString(SHA256.HashData(stream));
     }
-    private static void NoLinks(string file)
+    internal static void NoLinks(string file)
     {
         for (string? current = Path.GetFullPath(file); current is not null; current = Path.GetDirectoryName(current))
             if (File.Exists(current) || Directory.Exists(current))
@@ -56,8 +56,10 @@ internal static class SourceTransactions
         var planId = input.GetProperty("planId").GetString()!;
         Require(Guid.TryParse(planId, out _), "INVALID_ARGUMENT", "planId 无效。");
         var wiring = !text && input.TryGetProperty("editSchemaVersion", out var editVersion) && editVersion.GetInt32() is >= 1 and <= 10;
+        var promotion = !text && input.TryGetProperty("promotion", out var promoted) && promoted.ValueKind == JsonValueKind.True;
         var expectedDirectory = Path.GetFullPath(text
             ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "text", planId)
+            : promotion ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "promotions", planId)
             : wiring ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "edits", planId)
             : Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", planId));
         Require(string.Equals(directory, expectedDirectory, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "操作目录与计划编号不一致。");
