@@ -11,7 +11,7 @@
 | API 基线、脚本与实体接线 | [API 影响与关联验收](P3/P3-C与P3-D补全实现记录.md) · [实体连接实现](P5/P5-D连接与组合候选实现记录.md) |
 | 部署、恢复和试玩 | [P8 部署与试玩](P8/README.md) |
 | SmartProp、声音和街景 | [SmartProp 第二阶段验收](P9/P9-A9通用SmartProp实现记录.md#第二阶段验收) · [声音工具与试听记录](planning/地图声音开发规划.md) · [街景实测](planning/收尾开发交接-喷泉水池与临街商铺.md) |
-| 代码、测试和本地数据 | [工具注册入口](../../README.md#修改-mcp-工具) · [离线回归](../../tests/offline-smoke.mjs) · [本机产物保留与清理](本机产物保留与清理.md) |
+| 代码、测试和本地数据 | [工具注册入口](../../README.md#修改-mcp-工具) · [离线回归](../../tests/offline-smoke.mjs) · [离线回归环境依赖修复](离线回归环境依赖修复.md) · [本机产物保留与清理](本机产物保留与清理.md) |
 | MG_HACHIMI 地图的故障与调试 | [MG_HACHIMI 个案索引](MG_HACHIMI/README.md) |
 
 ## 历史规划与审查

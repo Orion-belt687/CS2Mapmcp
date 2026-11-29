@@ -135,8 +135,28 @@ try {
   await call('log_analyze', { projectId: 'other', sessionId: a.sessionId, logId: 'console' }, 'DEBUG_SESSION_PROJECT_MISMATCH');
   await call('log_analyze', { sessionId: notArchived.sessionId, logId: 'console' }, 'LOG_SESSION_NOT_ARCHIVED');
   await call('log_analyze', { sessionId: badEncoding.sessionId, logId: 'console' }, 'LOG_ENCODING_UNSUPPORTED');
-  const list = await call('debug_list_sessions', { limit: 2 }); assert.equal(list.items.length, 2); assert.ok(list.nextCursor);
-  const next = await call('debug_list_sessions', { limit: 20, after: list.nextCursor }); assert.ok(next.items.length);
+  // A page can be short or empty: at most 100 shared session directories are
+  // inspected before returning a cursor, including sessions from other projects.
+  const listed: string[] = [];
+  let after: string | undefined;
+  do {
+    const page = await call('debug_list_sessions', { limit: 2, ...(after ? { after } : {}) });
+    assert.ok(page.items.length <= 2);
+    assert.ok(page.inspected <= 100);
+    for (const item of page.items) {
+      const previous = listed.at(-1);
+      if (previous) assert.ok(item.sessionId > previous, 'session IDs must advance without duplicates');
+      if (after) assert.ok(item.sessionId > after, 'items must follow the requested cursor');
+      listed.push(item.sessionId);
+    }
+    if (page.nextCursor) {
+      assert.ok(page.inspected > 0);
+      if (after) assert.ok(page.nextCursor > after, 'cursor must advance even on an empty page');
+      if (page.items.length) assert.ok(page.nextCursor >= listed.at(-1)!, 'cursor must cover the returned items');
+    }
+    after = page.nextCursor ?? undefined;
+  } while (after);
+  assert.deepEqual(listed, [a, b, unknown, notArchived, badEncoding, phases].map(s => s.sessionId).sort());
   await call('debug_launch', { profileId: 'unknown' }, 'DEBUG_PROFILE_NOT_FOUND');
   const originalDebugConfig = await readFile(debugFile, 'utf8');
   const missingMapConfig = JSON.parse(originalDebugConfig); missingMapConfig.profiles[0].map = 'maps/missing.vmap';

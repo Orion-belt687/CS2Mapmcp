@@ -809,12 +809,12 @@ console.error("教学 MCP 服务已启动，等待客户端连接。");
 ```text
 command: <Node.js 可执行文件绝对路径>
 args:
-  - C:\A Programming lang\CS2Mapmcp\dist\server.js
+  - C:\AProgramminglang\CS2Mapmcp\dist\server.js
 env:
-  CS2_MAP_MCP_CONFIG: C:\A Programming lang\CS2Mapmcp\config\local.json
+  CS2_MAP_MCP_CONFIG: C:\AProgramminglang\CS2Mapmcp\config\local.json
 ```
 
-这是概念示意，不是可以直接粘贴到任意客户端的完整配置。`dist/server.js` 和 `config/local.json` 是拟定产物，目前尚未创建。
+这是历史概念示意，不是可以直接粘贴到任意客户端的完整配置。`dist/server.js` 和 `config/local.json` 是当时的拟定产物；当前启动入口、环境变量和配置路径以[根 README](../../README.md#在客户端读第一张图)为准。
 
 第二份是我们服务自己的项目配置，例如：
 

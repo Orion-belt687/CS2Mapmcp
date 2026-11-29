@@ -24,7 +24,9 @@ function task(taskId: string, kind: string, source: string, artifact: string) {
 }
 await fs.writeFile(path.join(content, 'maps/hall.vmap'), 'new map');
 await fs.writeFile(path.join(content, 'maps/scripts/hall.js'), 'new script');
-const target = {mapId, gameAddonRoot: game, mapTaskId:'map', scriptTaskId:'script', scriptArtifact:script};
+// Exercise registration casing that realpath normalizes on Windows.
+const registeredGame = process.platform === 'win32' ? path.join(root, 'GAME') : game;
+const target = {mapId, gameAddonRoot: registeredGame, mapTaskId:'map', scriptTaskId:'script', scriptArtifact:script};
 process.env.CS2_MCP_CONFIG = path.join(root, 'config.json');
 await fs.writeFile(process.env.CS2_MCP_CONFIG, JSON.stringify({configVersion:1, projects:[{projectId, rootPath:content,
   maps:[{mapId,path:'maps/hall.vmap'}], deploymentTargets:[target], buildTasks:[
@@ -49,6 +51,8 @@ assert.deepEqual(preview.items.map(i=>i.action), ['replace','create']);
 const change = (mode:'apply'|'restore',deploymentId = preview.deploymentId) => changeDeploy(config,mode,{deploymentId});
 const originalLink = fs.link;
 const crashPreview = await previewDeploy(config, input);
+// The script does not exist yet; canonicalize its existing parent root.
+const crashTarget = path.join(await fs.realpath(game), script);
 const interrupted = spawnSync(process.execPath, ['--input-type=module', '-e', `
   import fs from 'node:fs/promises';
   import { loadConfig } from ${JSON.stringify(new URL('../src/mcp-server/config.js', import.meta.url).href)};
@@ -59,7 +63,7 @@ const interrupted = spawnSync(process.execPath, ['--input-type=module', '-e', `
     return link(from, to);
   };
   await changeDeploy(await loadConfig(), 'apply', { deploymentId: process.argv[1] });
-`, crashPreview.deploymentId, js], { windowsHide: true, timeout: 15000, encoding: 'utf8' });
+`, crashPreview.deploymentId, crashTarget], { windowsHide: true, timeout: 15000, encoding: 'utf8' });
 assert.equal(interrupted.status, 73, interrupted.stderr);
 assert.equal(await fs.readFile(vpk, 'utf8'), 'new map');
 assert.equal((await change('restore', crashPreview.deploymentId)).state, 'restored');
