@@ -149,6 +149,17 @@ try {
   for (const operation of [wall, compose, { type: 'compose', steps: [step, { operation: legacy }] }])
     await rejectedPlan(operation, 'PROJECT_NOT_FOUND');
   const { size: _, ...incomplete } = wall;
+  for (const [operation, field] of [
+    [{ ...wall, origin: [0, 'bad', 128] }, 'operation.origin[1]'],
+    [{ type: 'compose', steps: [{ operation: { ...wall, origin: [0, 'bad', 128] } }] }, 'operation.steps[0].operation.origin[1]'],
+    [{ ...wall, extra: true }, 'operation.extra'],
+    [{ ...wall, origin: ['bad', 'bad', 'bad'], size: ['bad', 'bad', 'bad'] }, 'operation.origin[0]'],
+  ]) {
+    const invalid = await rejectedPlan(operation, 'INVALID_ARGUMENT');
+    assert.ok(invalid.message.includes(field), invalid.message);
+    assert.ok(invalid.message.split('\n').length <= 4, invalid.message);
+    assert.match(invalid.hint, /map_edit_catalog/);
+  }
   for (const operation of [incomplete, { ...wall, extra: true }, { type: 'compose', steps: [] },
     { type: 'compose', steps: Array(33).fill(step) }, { ...compose, steps: [...compose.steps].reverse() },
     { type: 'compose', steps: [{ ...step, alias: '@wall' }] }, { type: 'unregistered' }]) {

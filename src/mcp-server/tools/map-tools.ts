@@ -15,6 +15,7 @@ import { writeSource } from '../source-writes.js';
 import { spatialFind, spatialGet, spatialGeometry, spatialPage } from '../spatial.js';
 import { geometryCatalog } from '../world-geometry.js';
 import type { RegisterTool } from './register-tool.js';
+import { validationSummary } from '../validation-errors.js';
 
 export function registerMapTools(register: RegisterTool, config: Config) {
   register('map_plan_create', '从指定版本的模板准备独立新图，预览源文件、登记和构建目标。', creationInput, input => planCreation(config,input), { readOnlyHint: false, idempotentHint: false });
@@ -54,7 +55,7 @@ export function registerMapTools(register: RegisterTool, config: Config) {
     mapPlanEditInput, async input => {
       const parsed = editInput.safeParse(input);
       if (!parsed.success)
-        throw new AppError('INVALID_ARGUMENT', 'operation 与支持的参数不符。请用 map_edit_catalog 按 operationType（实体操作可加 className）查询。');
+        throw new AppError('INVALID_ARGUMENT', 'operation 与支持的参数不符。请用 map_edit_catalog 按 operationType（实体操作可加 className）查询。\n' + validationSummary(parsed.error));
       return planEdit(config, parsed.data);
     }, { readOnlyHint: false, idempotentHint: false });
 
