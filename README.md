@@ -59,6 +59,8 @@ npm.cmd run build
 
 从预设建图时，先在 `project_inspect` 选 `mapPresets`，再用 `map_plan_create` 传 `presetId`、新 `mapId` 及可选 `script`、`fog`。发布后自动登记构建和部署，无脚本图可单独部署 VPK。[预设配置与白天白模样例](docs/development/新图预设与白天白模样例.md)
 
+查看布局时，`map_overview` 可按快照生成源图或指定候选的结构俯视 SVG 与坐标 JSON，支持高度和 XY 范围筛选。[概览用法与证据边界](docs/development/地图结构概览.md)
+
 ## 修改 MCP 工具
 
 [server.ts](src/mcp-server/server.ts) 加载工程配置、注册各组工具并连接 stdio。[register-tool.ts](src/mcp-server/tools/register-tool.ts) 统一处理参数、工具注解和 MCP 回执。修改某个工具时，先在对应组里查工具名，再沿注册里的调用找到业务实现。

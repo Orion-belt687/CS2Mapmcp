@@ -31,6 +31,7 @@ internal static class MapQueries
         if (input.ValueKind != JsonValueKind.Object) throw new QueryException("INVALID_ARGUMENT", "查询参数必须为 JSON 对象。");
         string? Text(string key) => input.TryGetProperty(key, out var v) ? v.GetString() : null;
         using var doc = Read(path);
+        if (action == "overview") return MapOverview.Read(doc, path, input);
         if (action == "mesh") return MeshInspection.Read(doc, input);
         if (action == "mesh-contact") return MeshContact.Inspect(doc, input);
         if (action == "smartprop") return SmartPropInstance.Inspect(doc, input);

@@ -17,6 +17,7 @@ import { geometryCatalog } from '../world-geometry.js';
 import type { RegisterTool } from './register-tool.js';
 import { validationSummary } from '../validation-errors.js';
 import { previewCommit, promotionInput } from '../candidate-promotion.js';
+import { createOverview, overviewInput } from '../map-overview.js';
 
 export function registerMapTools(register: RegisterTool, config: Config) {
   register('map_plan_create', '从项目 presetId 或旧 templateId 准备独立新图。预设可生成白天白模环境及构建部署映射，script 可选、fog 可选 off/light；先预览再发布。', creationInput, input => planCreation(config,input), { readOnlyHint: false, idempotentHint: false });
@@ -24,6 +25,9 @@ export function registerMapTools(register: RegisterTool, config: Config) {
   register('map_create_from_template', '发布已预览的新图和持久登记；目标必须空闲。', publishInput, input => createMap(config,input), { readOnlyHint: false });
 
   register('map_summary', '读取当前地图快照和统计，不包含实体列表。', mapQueryInput, async input => queryMap(config, 'summary', input, {}, summaryOutput));
+
+  register('map_overview', '按 snapshotId 生成源图或 candidatePlanId 的结构俯视 SVG 与坐标 JSON，写入 .local/overview。zRange 选择楼层；默认隐藏天空边界和非关键实体。轮廓来自网格，虚线为包围盒近似，不能证明外观或碰撞。',
+    overviewInput, input => createOverview(config, input), { idempotentHint: false });
 
   register('map_find_entities', '按实体类和名称筛选。传 spatial={} 返回世界摆放，可按世界 AABB 或距离筛选。翻页保留条件与 limit。', spatialFind,
     async input => queryMap<{ snapshotId: string }>(config, 'find', input, input, input.spatial ? spatialPage : findOutput));

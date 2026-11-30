@@ -11,6 +11,7 @@
     <Compile Include="../src/MapAdapter/**/*.cs" Exclude="../src/MapAdapter/Program.cs" />
     <Compile Include="DeleteObjectsRegression.cs" />
     <Compile Include="StarterMapRegression.cs" />
+    <Compile Include="OverviewRegression.cs" />
     <EmbeddedResource Include="../src/MapAdapter/BoxMesh.kv2" LogicalName="MapAdapter.BoxMesh.kv2" />
     <EmbeddedResource Include="../src/MapAdapter/EnvironmentFields.json" LogicalName="MapAdapter.EnvironmentFields.json" />
     <EmbeddedResource Include="../src/MapAdapter/SurfaceMaterialProfiles.json" LogicalName="MapAdapter.SurfaceMaterialProfiles.json" />

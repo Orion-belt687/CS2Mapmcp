@@ -98,6 +98,7 @@ try
 finally { File.Delete(file); }
 Console.WriteLine("Synthetic deletion, rejection and binary reread passed");
 StarterMapRegression.Run();
+OverviewRegression.Run();
 
 IEnumerable<Element> Nodes(Element parent)
 {

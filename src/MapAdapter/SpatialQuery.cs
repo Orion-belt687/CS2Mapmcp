@@ -10,6 +10,8 @@ internal static class SpatialQuery
     {
         public Box Union(Box other) => new(Vector3.Min(Min, other.Min), Vector3.Max(Max, other.Max));
     }
+    internal sealed record Placement(Element Node, Guid ParentId, Guid[] InstancePath, string Kind,
+        Matrix4x4? Matrix, Box? Bounds, string? Issue);
     private sealed record Cursor(string Path, string Snapshot, string Filter, int Offset);
     private static object? Field(Element? e, string key) =>
         e is { Stub: false } && e.TryGetValue(key, out var value) ? value : null;
@@ -54,7 +56,7 @@ internal static class SpatialQuery
         return Finite(lo) ? new(lo, hi) : null;
     }
 
-    internal static object Run(MapDocument doc, string path, string action, JsonElement input)
+    internal static object Run(MapDocument doc, string path, string action, JsonElement input, Action<Placement>? observe = null)
     {
         string? Text(string key) => input.TryGetProperty(key, out var v) ? v.GetString() : null;
         var filter = input.GetProperty("spatial");
@@ -169,6 +171,7 @@ internal static class SpatialQuery
             if (matrix == null) issue ??= "unresolved_transform";
             if (box == null) issue ??= "incomplete_bounds";
             if (issue != null) box = null;
+            observe?.Invoke(new(e, parent, instances, kind, matrix, box, issue));
             bool selected = (action == "geometry" ? kind != "entity" : kind == "entity") &&
                 (kindFilter == null || kind == kindFilter) && (cls == null || Prop("classname") == cls) &&
                 (name == null || Prop("targetname") == name) && (entityId == null || e.ID == entityId);
