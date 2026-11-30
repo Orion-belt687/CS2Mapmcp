@@ -4,12 +4,13 @@ import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { type Config, project, projectMaps, workspace } from './config.js';
-import { AppError, guid, mapInput, snapshot } from './schemas.js';
+import { AppError, guid, id, mapInput, snapshot } from './schemas.js';
 import { fileIdentity, loadBuild, makeDirectory, projectRoot, safeChild, saveRecord, stableBytes } from './build-storage.js';
 import { digest, key } from './script-project-fs.js';
 import { noLinks } from './patches.js';
 
-export const previewInput = mapInput.extend({ mapBuildId: guid, scriptBuildId: guid.optional() });
+export const previewInput = mapInput.extend({ mapBuildId: guid, scriptBuildId: guid.optional(),
+  extraBuilds: z.array(z.strictObject({ taskId: id, buildId: guid })).min(1).max(31).optional() });
 export const deploymentInput = z.strictObject({ deploymentId: guid });
 const root = path.join(workspace, '.local/p8/deployments');
 const itemSchema = z.strictObject({
@@ -20,7 +21,7 @@ const itemSchema = z.strictObject({
 const manifest = z.strictObject({
   version: z.literal(1), deploymentId: guid, projectId: z.string(), mapId: z.string(), gameAddonRoot: z.string(),
   state: z.enum(['preview', 'applying', 'installed', 'restoring', 'restored']),
-  items: z.array(itemSchema).min(1).max(2)
+  items: z.array(itemSchema).min(1).max(32)
 });
 type Record = z.infer<typeof manifest>;
 type Item = z.infer<typeof itemSchema>;
@@ -45,10 +46,20 @@ async function mapping(config: Config, projectId: string, mapId: string) {
   if (!/^maps\/(?:[\w-]+\/)*[\w-]+\.vmap$/i.test(relative)) throw new AppError('DEPLOY_PATH_INVALID', '地图需要登记 maps/ 下的 VMAP 资源路径。');
   const gameAddonRoot = await projectRoot(target.gameAddonRoot);
   if (!(await fs.stat(gameAddonRoot)).isDirectory()) throw new AppError('DEPLOY_PATH_INVALID', 'game addon 根目录无效。');
-  return { gameAddonRoot, slots: [
+  const slots = [
     { taskId: target.mapTaskId, kind: 'valve_map', artifact: relative.replace(/\.vmap$/i, '.vpk') },
-    ...(target.scriptTaskId && target.scriptArtifact ? [{ taskId: target.scriptTaskId, kind: 'valve_resource', artifact: target.scriptArtifact }] : [])
-  ] };
+    ...(target.scriptTaskId && target.scriptArtifact ? [{ taskId: target.scriptTaskId, kind: 'valve_resource', artifact: target.scriptArtifact }] : []),
+    ...(target.extraArtifacts ?? []).map(item => {
+      const task = p.buildTasks.find(task => task.taskId === item.taskId);
+      if (!task || !task.artifacts.includes(item.artifact) || task.mapId !== undefined && task.mapId !== mapId)
+        throw new AppError('DEPLOY_TARGET_MISSING', '额外产物需要匹配的已登记构建任务与产物：' + item.artifact);
+      return { ...item, kind: task.kind };
+    }),
+  ];
+  const paths = slots.map(slot => slot.artifact.toLowerCase());
+  if (slots.length > 32 || paths.some((value,n) => paths.some((other,m) => m !== n && (value === other || value.startsWith(other + '/')))))
+    throw new AppError('DEPLOY_PATH_INVALID', '部署目标重复或存在父子路径冲突，或超过 32 项。');
+  return { gameAddonRoot, slots, mapTaskId: target.mapTaskId, scriptTaskId: target.scriptTaskId };
 }
 async function buildArtifact(projectId: string, mapId: string, buildId: string, slot: {taskId: string; artifact: string; kind: string}) {
   const { directory, record } = await loadBuild(buildId);
@@ -69,12 +80,25 @@ function result(r: Record, errors: string[] = []) {
     recovery: errors.length ? { tool: 'deploy_restore', arguments: { deploymentId: r.deploymentId } } : null };
 }
 export async function previewDeploy(config: Config, input: z.infer<typeof previewInput>) {
-  const { projectId, mapId } = input, { gameAddonRoot, slots } = await mapping(config, projectId, mapId);
-  if (Boolean(input.scriptBuildId) !== (slots.length === 2))
-    throw new AppError('DEPLOY_BUILD_MISMATCH', slots.length === 2 ? '该地图需要 scriptBuildId。' : '该地图未登记外置脚本，不接受 scriptBuildId。');
+  const { projectId, mapId } = input, { gameAddonRoot, slots, mapTaskId, scriptTaskId } = await mapping(config, projectId, mapId);
+  if (Boolean(input.scriptBuildId) !== Boolean(scriptTaskId))
+    throw new AppError('DEPLOY_BUILD_MISMATCH', scriptTaskId ? '该地图需要 scriptBuildId。' : '该地图未登记外置脚本，不接受 scriptBuildId。');
+  const builds = new Map<string,string>([[mapTaskId, input.mapBuildId]]);
+  if (scriptTaskId) {
+    if (builds.has(scriptTaskId)) throw new AppError('DEPLOY_BUILD_MISMATCH', '地图与外置脚本需要不同的构建任务。');
+    builds.set(scriptTaskId, input.scriptBuildId!);
+  }
+  const required = new Set(slots.map(slot => slot.taskId).filter(taskId => !builds.has(taskId)));
+  for (const item of input.extraBuilds ?? []) {
+    if (!required.has(item.taskId) || builds.has(item.taskId))
+      throw new AppError('DEPLOY_BUILD_MISMATCH', '额外构建任务未登记、重复或覆盖地图/脚本构建：' + item.taskId);
+    builds.set(item.taskId, item.buildId);
+  }
+  for (const taskId of required) if (!builds.has(taskId))
+    throw new AppError('DEPLOY_BUILD_MISMATCH', '缺少额外任务的构建 ID：' + taskId);
   const deploymentId = randomUUID(), items: Item[] = [];
-  for (const [n, slot] of slots.entries()) {
-    const buildId = [input.mapBuildId, input.scriptBuildId][n]!;
+  for (const slot of slots) {
+    const buildId = builds.get(slot.taskId)!;
     const { sha256, bytes } = await buildArtifact(projectId, mapId, buildId, slot);
     const original = await hashOrAbsent(await safeChild(gameAddonRoot, slot.artifact));
     items.push({ taskId: slot.taskId, buildId, artifact: slot.artifact, bytes, sha256, original,

@@ -67,7 +67,7 @@ export function registerPrompts(server: McpServer) {
 2. map_plan_create 传 presetId（或旧 templateId）预览新图、环境、构建和部署配置；script 可选、fog 可选 off/light。向用户确认 mapId、源路径及配置后再调用 map_create_from_template。
 3. map_summary 取 snapshotId，先规划布局（主区域尺寸、出生点、路线），向用户说明。
 4. 用 map_edit_catalog 查参数，在已有布局上编辑。预设已含白模和环境时先查询，避免重复生成；编辑仍通过 map_plan_edit 和 map_apply_edit。
-5. 预设会自动登记新图任务与部署目标，用 project_inspect 核对。用户要求试玩时再构建并部署；无脚本图的 deploy_preview 只传 mapBuildId，启用脚本时另传 scriptBuildId。旧模板缺任务时请用户补登记。`));
+5. 预设会自动登记新图任务与部署目标，用 project_inspect 核对。用户要求试玩时再构建并部署；地图传 mapBuildId，启用脚本时另传 scriptBuildId；登记的额外资源按任务用 extraBuilds 传构建 ID。同一任务的多个产物只传一次。旧模板缺任务时请用户补登记。`));
   server.registerPrompt('continue_map_edit', {
     title: '接续编辑地图',
     description: '读取地图当前基线并规划下一轮修改。',

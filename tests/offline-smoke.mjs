@@ -41,6 +41,7 @@ const tests = [
   compiled + 'p4-mcp-smoke.js',
   compiled + 'p4-build-smoke.js',
   compiled + 'p8-deploy-smoke.js',
+  compiled + 'deploy-extra-artifacts.js',
   compiled + 'p8-playtest-log.js',
   'tests/p7c-text.mjs',
   'tests/p9-mesh-smoke.mjs',

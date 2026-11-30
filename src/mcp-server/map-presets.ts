@@ -50,6 +50,7 @@ export function provision(p: Project, saved: Receipt) {
     throw new AppError('BUILD_TEMPLATE_INVALID', '地图构建预设必须引用 {mapPath}。');
   const scriptBuild = saved.preset.script ? task(preset.scriptBuild!, 'script') : null;
   const target = { mapId, gameAddonRoot: preset.gameAddonRoot, mapTaskId: mapBuild.taskId,
+    ...(preset.extraArtifacts?.length ? { extraArtifacts: preset.extraArtifacts } : {}),
     ...(scriptBuild ? { scriptTaskId: scriptBuild.taskId, scriptArtifact: script.asset + '_c' } : {}) };
   const scriptId = mapId + '.script';
   return { buildTasks: scriptBuild ? [mapBuild, scriptBuild] : [mapBuild], deploymentTarget: target,

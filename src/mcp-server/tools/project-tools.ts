@@ -31,7 +31,7 @@ export function registerProjectTools(register: RegisterTool, config: Config) {
 
   register('build_status', '查询指定项目构建记录及有限脱敏诊断，复核产物/日志哈希；成功只代表隔离构建，不代表已部署或游戏验证。', buildStatusInput, input => statusBuild(config, input));
 
-  register('deploy_preview', '按地图登记的 addon 和成功构建预览 VPK 与可选外置脚本。无脚本图只传 mapBuildId；脚本图还须 scriptBuildId。保存原始快照和预期操作。', deployPreviewInput, input => previewDeploy(config, input), { readOnlyHint: false, idempotentHint: false });
+  register('deploy_preview', '按登记清单预览地图、可选脚本及额外编译资源，最多 32 项。地图用 mapBuildId，脚本用 scriptBuildId；其他任务用 extraBuilds:[{taskId,buildId}]，同一构建的多个产物只传一次。保存来源哈希、目标原状态及恢复信息。', deployPreviewInput, input => previewDeploy(config, input), { readOnlyHint: false, idempotentHint: false });
 
   register('deploy_apply', '按预览备份并安装整套试玩产物，返回逐项进度和恢复参数；只接受部署 ID。', deploymentInput, input => changeDeploy(config, 'apply', input), { readOnlyHint: false, destructiveHint: true });
 
