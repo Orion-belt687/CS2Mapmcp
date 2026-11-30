@@ -48,6 +48,8 @@ await fs.writeFile(vpk,'old map');
 await assert.rejects(previewDeploy(config,{...input,scriptBuildId:input.mapBuildId}), /不符/);
 const preview = await previewDeploy(config,input);
 assert.deepEqual(preview.items.map(i=>i.action), ['replace','create']);
+assert.deepEqual(preview.runtime.soundEventBanks,[]);assert.deepEqual(preview.runtime.manualSteps,[]);
+assert.equal(preview.runtime.status,'not_verified');
 const change = (mode:'apply'|'restore',deploymentId = preview.deploymentId) => changeDeploy(config,mode,{deploymentId});
 const originalLink = fs.link;
 const crashPreview = await previewDeploy(config, input);

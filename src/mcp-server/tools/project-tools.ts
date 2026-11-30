@@ -33,7 +33,7 @@ export function registerProjectTools(register: RegisterTool, config: Config) {
 
   register('deploy_preview', '按登记清单预览地图、可选脚本及额外编译资源，最多 32 项。地图用 mapBuildId，脚本用 scriptBuildId；其他任务用 extraBuilds:[{taskId,buildId}]，同一构建的多个产物只传一次。保存来源哈希、目标原状态及恢复信息。', deployPreviewInput, input => previewDeploy(config, input), { readOnlyHint: false, idempotentHint: false });
 
-  register('deploy_apply', '按预览备份并安装整套试玩产物，返回逐项进度和恢复参数；只接受部署 ID。', deploymentInput, input => changeDeploy(config, 'apply', input), { readOnlyHint: false, destructiveHint: true });
+  register('deploy_apply', '按预览备份并安装整套试玩产物，返回逐项进度和恢复参数；只接受部署 ID。readyToLoad 仅表示文件就绪，runtime 列出声音库手动 Recompile/Reload 与试听步骤，不自动刷新编辑器或验证播放。', deploymentInput, input => changeDeploy(config, 'apply', input), { readOnlyHint: false, destructiveHint: true });
 
   register('deploy_restore', '按部署 ID 恢复原文件并移除本次新增的匹配文件，报告后续修改冲突。', deploymentInput, input => changeDeploy(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
 }

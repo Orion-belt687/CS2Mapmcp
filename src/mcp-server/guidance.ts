@@ -11,7 +11,7 @@ export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地
 5. 接续候选时，查询传 candidatePlanId，规划传 baseCandidatePlanId 和候选 snapshotId。构建将最终候选的 mapId、planId 放进 mapCandidate，使用同地图的已启用任务。
 6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。整链写回先 map_preview_commit，再用其返回的写回 planId 调用 map_commit_candidate。源图、文本写回及 deploy_apply 需要用户授权并关闭 Hammer。
 7. 先 asset_search 找登记资源，再按 map_entity_catalog 和 map_edit_catalog 的允许范围使用。
-8. 结构复读、Valve 编译、部署、游戏内观感分属不同层级，向用户汇报时说明做到了哪一层。`;
+8. 结构复读、Valve 编译、部署、游戏内观感分属不同层级，向用户汇报时说明做到了哪一层。部署含声音库时转告 runtime.manualSteps，协助用户在 Asset Browser 手动 Recompile/Reload 并试听；readyToLoad 不代表事件已加载。`;
 
 // Next-step hints for common error codes; returned beside code/message.
 const hints: Record<string, string> = {

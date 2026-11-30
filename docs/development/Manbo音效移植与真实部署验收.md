@@ -1,6 +1,6 @@
 # Manbo 音效移植与真实部署验收
 
-2026-11-30。用户要求从 MG_HACHIMI 移植 manbo 短音效到 mcp_lab，用于额外产物部署的真实验收。当前状态：真实编译、四项安装和字节级恢复通过；v2 配合原音乐类型时用户确认两种声音均可播放，但音乐类型刷缺失 convar 警告。改为 csgo_mega 后 manbo 无声；v3 三路对照仅内置按钮事件有声，自定义按钮事件也无声。声音库运行时加载仍待定位，尚未完成无警告且有声的最终验收。
+2026-11-30。用户要求从 MG_HACHIMI 移植 manbo 短音效到 mcp_lab，用于额外产物部署的真实验收。当前状态：部署功能已提交，真实编译、四项安装和字节级恢复通过；手动 Full Recompile 与 Reload 后四路有声，冷启动仍缺事件。v5 预加载被 API 明确拒绝，实验已清除，试听脚本恢复四路 v4；MCP 已补充声音库手动刷新与试听步骤，自动加载暂无可用实现。此前音乐类型的缺失 convar 警告已有记录，最新人工反馈未确认警告状态。
 
 ## 来源与固定试听图
 
@@ -71,3 +71,52 @@ v3 脚本通过本机 API 检查；声音库构建 `37722e98-d0d4-4136-bbaf-e650
 同轮用户截图出现第一视角头部/头发穿模；用户称首次出现且未使用模组，之后再次进图未复现。当前脚本不调用摄像机或玩家模型 API，暂不修改这些设置，也不能据此确定穿模原因。
 
 隔离编译实验将当前地图、v3 脚本、声音库与 WAV 一并提供给编译器，产物留在 `.local/manbo-map-input-KFFtdf/output/`，未写回源图或安装目录。编译日志报告 17 项成功、0 项失败；新 VPK 仍为 4,716,761 bytes，目录中仍无声音库或声音条目。仅把额外声音源文件放入地图编译输入，没有得到自动打包声音资源的结果；此实验未运行，不能判断单独部署的库在游戏中是否加载，也未证实“地图输入缺少声音库”是无声根因。本机 Valve `point_script.d.ts:230` 起明确说明 `Instance.Precache` 支持 `.vsnd`，但未列 `.vsndevts`，后者不能当作已支持的接口使用。
+
+## 功能提交与 v4 数值类型对照
+
+用户确认将额外产物部署功能与声音问题分开验收，功能提交为 `9e64ec9 feat:支持额外编译产物部署与恢复`。真实编译、四项安装和字节级恢复，以及 v2 曾播放成功，已作为部署功能证据；当前声音配置仍待排查。提交保留用户其他文档改动。
+
+再次检查 v3 游戏目录，地图、脚本、声音库与录音四项哈希全部匹配成功部署记录，证据 `.local/manbo-acceptance/loading-inspect.json`。反编译的声音库 DATA 含两个自定义事件；归档日志明确挂载 mcp_lab，但这些证据仍不能证明运行时注册成功。
+
+发现 v3 的“完整复制”存在偏差：`.local/manbo-diagnostic-v3.mjs` 用 `JSON.stringify` 输出参数，使官方 `pitch=1.0`、`instance_limit=1.0` 与曲线中的浮点整值变成 KV3 整数。已部署 DATA 也体现这个区别。因此 v3 不能视为与官方事件具有完全相同的 KV3 类型；是否导致无声尚未验证。
+
+v4 保留原整数参数事件，另从官方 DATA 原文复制两个新事件，保留数值字面量与类型，只为第二个新事件替换录音路径。脚本每四次跳跃依次触发：
+
+1. `mcp_lab.manbo.stock_probe`：v3 整数版自定义按钮。
+2. `mcp_lab.manbo.float_probe`：保留官方浮点类型的自定义按钮。
+3. `mcp_lab.manbo.float_manbo`：保留官方浮点类型的 manbo。
+4. `Buttons.snd8`：内置按钮对照。
+
+未加入预加载或修改其他声音参数，避免干扰数值类型对照。声音库与脚本均经候选、备份写回；脚本 API 检查通过。声音库构建 `f5344a84-05eb-4752-bdd1-4d7271c32a6c`、脚本构建 `20859074-09c7-45e0-8000-f098a809542b` 成功；复读编译 DATA 确认新事件保留浮点类型且 manbo 时长约 0.683 秒。部署 `6fd636c0-0bfd-4210-9b17-89db8c29e3aa` 复用原地图和录音、备份替换声音库和脚本；四项安装哈希复核通过。当前未启动新调试会话、未试听，不能宣称已修复。
+
+用户随后反馈 v4 仍仅内置按钮发声，三项自定义事件均无声。保留官方数值类型没有改善现象，暂停参数微调。按用户要求核对教程：Valve Developer Community 当前请求返回 403，未核实到 Valve 编写的 CS2 专用完整音效导入教程；不将社区文章标为 Valve 官方教程。本机声音库模板注释第 4 行要求保留固定库名，第 22 行介绍 VConsole Sounds debugger 可观察实际播放的录音和历史声音事件。
+
+可复现的作者教程：[J.K 自定义声音导入](https://steamcommunity.com/sharedfiles/filedetails/?id=3349978011)（2024-10-19 更新），明确要求在当前 addon 的 Asset Browser 分别 Full Recompile 录音与事件库，并在 Hammer 地图打开时 Reload 事件库以刷新 Sound Picker；这是作者的操作记录，不能直接认定 Reload 能修复本例。[Eagle One 音效教程](https://www.youtube.com/watch?v=63TY0qGY8Kc) 包含导入、事件定义与控制台诊断。下一步应按资源浏览器试听录音、Sound Picker 列出并试听事件、纯实体触发的顺序定位加载阶段，停止仅靠 JS 请求日志推断声音已加载。
+
+## Asset Browser 刷新后的播放验收与自动化边界
+
+用户实测 Asset Browser 可播放录音，但 Sound Event Picker 搜索 manbo 为空。随后在当前 addon 执行 `Recompile / Full` 和 `Reload`，Picker 中出现四个自定义事件。继续进图测试，v4 的四路声音全部可听，包括原整数版按钮、浮点版按钮、浮点版 manbo 与内置按钮。未收到新的警告结论，不把本次反馈补写成“无警告”。这已证明该组普通声音类型可播放；参数微调不是本次恢复播放所需的新增改动。
+
+事后只读捕获当前声音库，SHA-256 `033960E6B9D564A98E79F1FC86BFDF20E8BA6E2E0FCE4681C2F3602D8962D961`、4,254 bytes，完整副本保存为 `.local/manbo-acceptance/working-browser-bank.vsndevts_c`。与 MCP 隔离构建比较，DATA 文本仅为已有 birds/background/vent 三项补入 `vsnd_duration`，四项实验事件定义无差异；RED2 元数据及整个文件哈希也已变化。证据为 `.local/manbo-acceptance/after-browser.json` 与 `after-browser-DATA.txt`。本次实际试听的银行文件已由 Asset Browser 重编译，不能继续声称它与 MCP 原部署哈希相同。
+
+用户明确两步均执行，无法从本轮单独归因于 Recompile 或 Reload。运行中声音库注册/缓存刷新是优先排查方向，尚未证实唯一根因。现有固定构建任务已可通过 resourcecompiler 自动编译 WAV 和事件库，并由额外产物清单安装；缺少的是编辑器内驻留事件的可验证刷新。下一步先在不覆盖当前可播放产物的前提下验证全新启动工具后是否直接加载。通过后可将“关闭工具时构建部署、随后启动”作为可复现自动流程；运行期间的热重载需另行核实受支持的命令或接口，不以文件复制成功冒充 Reload 成功，也不以 GUI 模拟点击作为已实现能力。
+
+## 冷启动失败与 v5 显式预加载实验
+
+用户关闭后重新启动 Workshop Tools，不执行 Recompile/Reload，Picker 无自定义事件且前三路无声，只有内置按钮有声。会话 `b6ef23c3-5d32-4a9b-91e5-0833c7c5ab01` 已在进程结束后归档，日志 93,349 bytes，SHA-256 `AD54016A4D6E3E020CA3172B9647BE631EB689E0E617284C6FBD3861B54CC1B1`。729 行为 v4 初始化，780–800 行为 20 次四路请求；未观察到明确声音库错误。自动编译部署后仅重新启动工具不足以解决加载，本轮不能宣称冷启动路径已通过。
+
+连接的 MCP 服务返回 `Transport closed`，本次通过项目调试 CLI 调用同一套 preview/launch/archive 实现，不使用 GUI 自动化。当前未找到经过验证的通用声音库 Reload 命令。
+
+v5 仅增加地图脚本中的显式 `Instance.Precache({ resources: ["soundevents/soundevents_addon.vsndevts"] })` 请求，保留句柄，打印激活和首次跳跃时的 server/all loaded 状态，首次跳跃额外请求 `snd_print_soundevent mcp_lab.manbo.float_manbo` 作为注册诊断。该方法在本机 API 中标为 experimental，支持扩展名说明未列 `.vsndevts`；因此这是兼容性实验，不能当作已支持的产品功能或编辑器 Picker 的刷新接口。异常与空句柄会输出日志，不循环等待，也不改变摄像机或模型。
+
+本机 `manbo_bank` 固定任务 inputs 补入完整 `sounds` 目录，覆盖模板原有鸟叫、背景与通风录音。隔离构建 `49bd37cc-2f9d-4fd6-bd4d-20e1a024eba1` 成功，复读 DATA 与 Asset Browser 认可版本逐字一致。脚本 API 检查通过，构建 `eb097c12-6083-4c9f-aebd-4e91893f21b3` 成功。部署 `29aba0e5-958d-4c0e-8e7a-78df2f963681` 复用原地图、备份替换脚本/库/录音，四项安装哈希通过；录音此前被工具重编译过，除事务备份外还留有 `.local/manbo-acceptance/pre-v5-browser-sound.vsnd_c`。当前仍待游戏实测，不要求运行前手动 Reload；脚本请求在地图激活后发生，编辑器 Picker 在 Run 前是否列出事件不作为 v5 预加载是否成功的判断。
+
+用户实测 v5 仍仅第 4 项有声。会话 `e9955f3d-272a-41f4-bb65-41f601c35d88` 在进程停止后归档，日志 93,074 bytes、SHA-256 `B0C7F0D8EC894CB756F0F48F0F4CC2983CC6B520FFEB3D16AC24862AB7E94889`。736 行明确报告 `Instance.Precache invoked with bad resource "soundevents/soundevents_addon.vsndevts"`，738、787 行均为 `bank_handle=undefined`。该实验已证实当前 API 拒绝这个声音库资源，不能将它作为自动加载方案。788 行另报 `WORKSHOP COMMAND: snd_print_soundevent does not exist, ignoring`，说明二进制中存在命令名不代表能通过脚本命令入口使用；未取得事件内容诊断。暂无可用的自动 Reload 实现，继续保留手工 Reload 作为已验证恢复路径。
+
+## 收束为手动刷新流程
+
+用户要求有边界地寻找自动化方法，若不可行则交给 MCP 用户手动编译/Reload。最后核查现有命令资料与本机资源系统信息，未取得可验证的持久声音库加载/Reload 入口；`resource_repeated_reload` 的本机描述是加载与卸载资源，不作为已确认的注册方案。未继续安装引擎插件、猜测脚本扩展名或做 GUI 自动化。
+
+部署回执现按 `.vsndevts_c` 清单附加 `runtime.soundEventBanks`、`manualSteps`，`runtime.status` 明确为 `not_verified`；不改变文件安装事务与旧记录。用户须在当前 addon 的 Asset Browser 对库执行 Full Recompile、Reload，在 Picker 确认并试听，再进游戏核实；新开工具后重新检查。具体约定见[额外产物部署](额外产物部署.md#声音库加载的手动步骤)。
+
+已通过文本候选、备份写回将试听 JS 恢复为四路 v4，移除 v5 的不支持预加载调用和无效脚本命令。本机 API 检查通过；复用已登记的成功构建，部署 `b5446a33-dad5-4515-8f6d-7534b35a45ea` 成功，保留当前地图和声音库。回执实际返回当前库 `soundevents/soundevents_addon.vsndevts` 及四步人工提示；此后未再启动游戏，本次只验证回执与文件安装。所有本机配置、声音资产及实验文件继续留在本地，不纳入项目代码提交。

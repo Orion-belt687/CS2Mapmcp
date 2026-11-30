@@ -74,6 +74,9 @@ await connect();
 try {
   const preview=await call('deploy_preview',input);
   assert.equal(preview.items.length,5);assert.deepEqual(preview.items.map((i:any)=>i.action),['replace','create','reuse','replace','create']);
+  assert.deepEqual(preview.runtime.soundEventBanks,['soundevents/hall.vsndevts']);
+  assert.equal(preview.runtime.status,'not_verified');assert.equal(preview.runtime.automaticReloadPerformed,false);
+  assert.match(preview.runtime.manualSteps.join('\n'),/Recompile \/ Full.*Reload/);
   const originalLink=fs.link, failureTarget=path.join(game,sound);
   const failure=mock.method(fs,'link',async(from:any,to:any)=>{
     if(to===failureTarget)throw Error('simulated fifth-item failure');return originalLink(from,to);
@@ -88,7 +91,9 @@ try {
   assert.equal(await fs.readFile(path.join(game,event),'utf8'),'old events');
   await assert.rejects(fs.stat(path.join(game,script)),{code:'ENOENT'});
   const next=await call('deploy_preview',input);
-  assert.equal((await call('deploy_apply',{deploymentId:next.deploymentId})).readyToLoad,true);
+  const installed=await call('deploy_apply',{deploymentId:next.deploymentId});
+  assert.equal(installed.readyToLoad,true);assert.equal(installed.runtime.status,'not_verified');
+  assert.deepEqual(installed.runtime.soundEventBanks,preview.runtime.soundEventBanks);
   assert.equal((await call('deploy_apply',{deploymentId:next.deploymentId})).readyToLoad,true);
   await fs.writeFile(path.join(game,event),'user edit');
   const conflict=await call('deploy_restore',{deploymentId:next.deploymentId});

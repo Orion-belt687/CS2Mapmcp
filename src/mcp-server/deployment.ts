@@ -75,8 +75,16 @@ async function buildArtifact(projectId: string, mapId: string, buildId: string, 
   return { file, ...actual };
 }
 function result(r: Record, errors: string[] = []) {
+  const soundEventBanks = r.items.filter(i => /\.vsndevts_c$/i.test(i.artifact)).map(i => i.artifact.slice(0,-2));
   return { ...r, items: r.items.map(i => ({ ...i, target: path.join(r.gameAddonRoot, i.artifact) })),
     readyToLoad: r.state === 'installed' && !errors.length, errors,
+    runtime: { status: 'not_verified', automaticReloadPerformed: false, soundEventBanks,
+      manualSteps: soundEventBanks.length ? [
+        `文件安装完成后，通过 Workshop Tools 打开本次部署的 addon（${path.basename(r.gameAddonRoot)}）及试玩地图。`,
+        '确认声音库源码与引用的录音在该 addon 的 content 中；在 Asset Browser 搜索 soundEventBanks 列出的库，执行 Recompile / Full，再执行 Reload。',
+        '重新打开 Sound Event Picker，确认预期事件可找到并试听，再 Run 进游戏验证播放和警告。',
+        '新开工具或更新事件库后再次检查；手动刷新不保证跨进程保留。readyToLoad 仅表示文件安装就绪，未证明事件注册或声音播放。',
+      ] : [] },
     recovery: errors.length ? { tool: 'deploy_restore', arguments: { deploymentId: r.deploymentId } } : null };
 }
 export async function previewDeploy(config: Config, input: z.infer<typeof previewInput>) {
