@@ -40,8 +40,14 @@ function operationGuidance(schema: z.ZodObject, type: string): string[] {
   const guidance = space instanceof z.ZodLiteral && coordinateGuidance[String(space.value)]
     ? [coordinateGuidance[String(space.value)]] : [];
   if (type === 'create_world_box') guidance.push('origin 填长方体中心在 root.world 下的 local 位置。');
-  if (['create_world_box', 'create_world_wedge', 'create_stairs'].includes(type))
+  if (['create_world_box', 'create_world_wedge', 'create_stairs', 'create_mesh_group'].includes(type))
     guidance.push('建筑白模以玩家实际站立的地坪为标高基准。Hammer CT/T 站姿预览模型约 72 单位高；第一人称眼高与通行碰撞需分别验证。');
+  if (['create_world_box', 'create_mesh_group'].includes(type))
+    guidance.push('先按房间用途确定室内净尺寸、墙厚和出入口。未旋转的 world 直属盒体：墙底在地坪 Z 时，墙中心 Z=地坪 Z+墙高/2；地板顶在地坪 Z 时，地板中心 Z=地坪 Z-厚度/2。组内 parts 须先换算到组的局部坐标。先复读典型单间或门窗比例样本，再扩展建筑。');
+  if (type === 'create_stairs')
+    guidance.push('先确定上下平台的行走地坪标高及可用平面长度，再选择 stepCount、treadDepth 和总高差。复读计划的 foot、landing、totalRun、totalRise 与两端平台对齐情况；这些结构数据不证明实际通行碰撞。');
+  if (type === 'cut_rectangular_opening')
+    guidance.push('先区分门洞、通行窗和射击窗。按所选墙面核对净开口宽高、窗台相对站立地坪的高度及墙边余量；在同一候选上复读洞口和相邻地坪，射击视线与通行碰撞另行试玩确认。');
   return guidance;
 }
 
