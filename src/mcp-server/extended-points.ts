@@ -56,6 +56,31 @@ const box = { ...base, size: patchVector.refine(v => v.every(n => n >= 0.125 && 
 export const buttonFields = { spawnflags: z.int().nonnegative().optional(), movedir: patchVector.optional(),
   speed: z.number().positive().max(32768).optional(), lip: z.number().min(0).max(32768).optional(),
   wait: z.number().min(0).max(3600).optional() };
+const emergencyButton = 'models/generic/conveyor_control_panel_01/conveyor_emergency_button_01';
+export const defaultButton = z.strictObject({ ...base, className: z.literal('func_button'),
+  targetName: name, yaw: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
+  wait: buttonFields.wait });
+
+export function assembleDefaultButton(input: z.infer<typeof defaultButton>) {
+  const { origin, targetName, yaw = 270, wait = 1 } = input;
+  // Yaw faces the player. The press travels in the opposite direction.
+  const offsets = { 0: [8, 0], 90: [0, 8], 180: [-8, 0], 270: [0, -8] };
+  const [dx, dy] = offsets[yaw];
+  const [x, y, z] = origin;
+  const modelOrigin = [x - dx, y - dy, z];
+  const model = { type: 'create_entity', coordinateSpace: 'local', className: 'prop_dynamic',
+    origin: modelOrigin, angles: [0, yaw, 0], scale: 3 };
+  return { type: 'compose', steps: [
+    { alias: 'button', operation: { type: 'create_entity', coordinateSpace: 'local', className: 'func_button',
+      origin, targetName, size: dx ? [16, 32, 32] : [32, 16, 32], wait,
+      movedir: [0, (yaw + 180) % 360, 0], speed: 12, lip: 12, spawnflags: 17408,
+      material: 'materials/tools/toolsinvisible.vmat' } },
+    { alias: 'button_base', operation: { ...model, model: emergencyButton + '_base.vmdl' } },
+    { alias: 'button_head', operation: { ...model, model: emergencyButton + '.vmdl' } },
+    { operation: { type: 'update_entity', coordinateSpace: 'local', className: 'prop_dynamic',
+      entityId: '@button_head', parentButtonId: '@button', solid: 6 } },
+  ] };
+}
 export const volumeTypes = [
   z.strictObject({ ...box, className: z.literal('func_button'), ...buttonFields,
     material: z.literal('materials/tools/toolsinvisible.vmat').optional() }),

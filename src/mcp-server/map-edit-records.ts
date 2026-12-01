@@ -6,7 +6,7 @@ import { AppError, candidateBase, candidateOutput, guid, id, mapInput, patchVect
 import { assetEvidence, assetOperation, assetPreview } from './script-asset-edits.js';
 import { digest } from './script-project-fs.js';
 import { createEntity, placeModel, updateEntity } from './point-entities.js';
-import { createBox } from './extended-points.js';
+import { createBox, defaultButton } from './extended-points.js';
 import { geometryFields, geometryOperation } from './world-geometry.js';
 import { wiringOperation, wiringDetails, wiringEvidence } from './wiring-edits.js';
 import { batchOperation, batchFields, batchPreview, batchResources } from './batch-edits.js';
@@ -35,7 +35,7 @@ const editEnvelope = mapInput.extend({ snapshotId: snapshot, profileId: id.optio
   baseCandidatePlanId: guid.optional().describe('基于该已发布父候选继续编辑。snapshotId 须为父候选快照。'),
   selectedMaterials: z.array(z.string().regex(/^materials\/(?:[\w-]+\/)*[\w-]+\.vmat$/).max(256)).max(32).optional() });
 export const editInput = editEnvelope.extend({
-  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel, createBox, geometryOperation, wiringOperation, batchOperation]) });
+  operation: z.union([operation, assetOperation, pointOperation, createEntity, updateEntity, placeModel, createBox, defaultButton, geometryOperation, wiringOperation, batchOperation]) });
 
 // The SDK parses the public shape before the handler. Retain operation-specific fields for editInput.
 export const mapPlanEditInput = editEnvelope.extend({

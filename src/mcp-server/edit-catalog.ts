@@ -40,6 +40,10 @@ function operationGuidance(schema: z.ZodObject, type: string): string[] {
   const guidance = space instanceof z.ZodLiteral && coordinateGuidance[String(space.value)]
     ? [coordinateGuidance[String(space.value)]] : [];
   if (type === 'create_world_box') guidance.push('origin 填长方体中心在 root.world 下的 local 位置。');
+  if (type === 'create_entity' && space instanceof z.ZodLiteral && schema.shape.className instanceof z.ZodLiteral &&
+    schema.shape.className.value === 'func_button' && !schema.shape.size) {
+    guidance.push('省略 size 并填写 targetName，生成可动急停按钮头、固定底座和隐形刷体。yaw 是模型朝玩家的方位，默认 270。两件模型均须登记为 prop_dynamic。');
+  }
   if (['create_world_box', 'create_world_wedge', 'create_stairs', 'create_mesh_group'].includes(type))
     guidance.push('建筑白模以玩家实际站立的地坪为标高基准。Hammer CT/T 站姿预览模型约 72 单位高；第一人称眼高与通行碰撞需分别验证。');
   if (['create_world_box', 'create_mesh_group'].includes(type))

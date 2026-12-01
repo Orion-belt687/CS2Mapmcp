@@ -13,6 +13,12 @@
 
 脚本挂载点沿用 `create_point_entity`，出生点和文字使用 `create_entity` 或 `update_entity`。已有 CT 位移计划仍可走原来的 `map_apply_patch`。[MCP 参数定义](../../src/mcp-server/point-entities.ts) · [VMAP 写入实现](../../src/MapAdapter/PointCreation.cs)
 
+## 创建默认急停按钮
+
+直接调用 `map_plan_edit`，给 `create_entity` 的 `func_button` 填 `origin` 和唯一 `targetName`，省略 `size`。工具生成隐形交互刷体、随动按钮头和固定底座，计划里的 `button`、`button_head`、`button_base` 别名分别返回三者 UUID。项目需把 `conveyor_emergency_button_01.vmdl` 和对应 `_base.vmdl` 登记为 `prop_dynamic`，可用 `map_entity_catalog` 核对。
+
+`origin` 是交互刷体中心。可选的 `yaw` 表示模型朝向玩家的一侧，支持 0、90、180、270，默认 270。默认 `wait=1`。需要自定义刷体时继续传 `size`，也可在普通 compose 中使用该显式刷体操作。连接脚本时用返回的 `button` UUID。
+
 ## 创建文字或修改出生点
 
 用 `map_summary` 获取快照；编辑已有实体时，用 `map_find_entities` 查找该类并选中具体 UUID。这两个查询都返回 `snapshotId`。下面是一份创建文字的 `map_plan_edit` 请求。

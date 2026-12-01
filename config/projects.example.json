@@ -12,6 +12,16 @@
           "model": "models/generic/metal_barrel_001/metal_barrel_001.vmdl",
           "classes": ["prop_dynamic", "prop_static", "prop_physics_multiplayer"],
           "source": { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }
+        },
+        {
+          "model": "models/generic/conveyor_control_panel_01/conveyor_emergency_button_01.vmdl",
+          "classes": ["prop_dynamic", "prop_static"],
+          "source": { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }
+        },
+        {
+          "model": "models/generic/conveyor_control_panel_01/conveyor_emergency_button_01_base.vmdl",
+          "classes": ["prop_dynamic", "prop_static"],
+          "source": { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }
         }
       ],
       "textWritesEnabled": false,

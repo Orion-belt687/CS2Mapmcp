@@ -9,6 +9,7 @@ import { AppError, applyInput } from './schemas.js';
 import { analyzeBindingSources } from './script-projects.js';
 import { assetPreview, inspectScriptChange } from './script-asset-edits.js';
 import { discoveredHash, modelHash, environmentResourceHash } from './model-assets.js';
+import { assembleDefaultButton, defaultButton } from './extended-points.js';
 import { environmentResourceNames } from './environment.js';
 import { geometryOperation, withStairDefaults } from './world-geometry.js';
 import { wiringOperation, checkWiringScript } from './wiring-edits.js';
@@ -41,7 +42,11 @@ function invoke(action: 'edit-plan' | 'edit-apply', source: string, directory: s
     return runProcess([action, '--map', source, '--directory', directory, '--query', '-'], 120000, undefined, JSON.stringify(input));
   return runProcess([action, '--map', source, '--directory', directory, '--query', JSON.stringify(input)]);
 }
-export async function planEdit(config: Config, input: z.infer<typeof editInput>) {
+export async function planEdit(config: Config, request: z.infer<typeof editInput>) {
+  const assembly = defaultButton.safeParse(request.operation);
+  const input = assembly.success
+    ? { ...request, operation: batchOperation.parse(assembleDefaultButton(assembly.data)) }
+    : request;
   if ((input.operation.type === 'update_connection' || input.operation.type === 'set_script_asset') && !input.profileId)
     throw new AppError('INVALID_ARGUMENT', '修改连接或脚本资源需要 profileId。');
   const sourcePath = await mapPath(config, input.projectId, input.mapId);

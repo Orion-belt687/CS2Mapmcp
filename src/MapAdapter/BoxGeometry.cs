@@ -44,8 +44,7 @@ internal static class BoxGeometry
         {
             var name = requested.GetString()!;
             var valid = className == "func_brush" && name == "materials/tools/toolsblockbullets_cs.vmat" ||
-                className == "func_button" && name == "materials/tools/toolsinvisible.vmat" &&
-                WorldGeometry.Materials(doc).Contains(name);
+                className == "func_button" && name == "materials/tools/toolsinvisible.vmat";
             if (!valid) throw new QueryException("MATERIAL_NOT_FOUND", "请求的刷体材质不在该实体的支持范围内。");
             material = name;
         }

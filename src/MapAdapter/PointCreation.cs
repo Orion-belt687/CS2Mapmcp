@@ -34,6 +34,13 @@ internal static class PointCreation
 
     private static Vector3 Scales(JsonElement operation)
     {
+        if (operation.TryGetProperty("scale", out var uniform))
+        {
+            var scale = uniform.GetSingle();
+            Require(operation.GetProperty("className").GetString() == "prop_dynamic" && scale is >= 0.125f and <= 8f,
+                "INVALID_ARGUMENT", "仅动态模型支持 1/8–8 的均匀缩放。");
+            return new Vector3(scale);
+        }
         if (operation.GetProperty("type").GetString() != "place_kit_model") return Vector3.One;
         var scales = PointFields.Vector(operation.GetProperty("scales"));
         Require(operation.GetProperty("className").GetString() == "prop_static" &&

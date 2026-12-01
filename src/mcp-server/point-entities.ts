@@ -20,7 +20,7 @@ export const createEntity = z.union([createEnvironment, z.discriminatedUnion('cl
   z.strictObject({ ...create, ...spawn }), z.strictObject({ ...create, ...worldText, message }), ...commonTypes])]);
 export const placeModel = z.discriminatedUnion('className', [
   z.strictObject({ ...create, className: z.literal('prop_static'), model: modelPath.describe('用 map_entity_catalog 查已登记模型。也可从 asset_search 选择可定位到唯一已登记来源的静态模型。') }).omit({ targetName: true }),
-  z.strictObject({ ...create, className: z.literal('prop_dynamic'), model: modelPath.describe('模型须针对该实体类登记，用 map_entity_catalog 核对。') }),
+  z.strictObject({ ...create, className: z.literal('prop_dynamic'), scale: z.number().min(0.125).max(8).optional(), model: modelPath.describe('模型须针对该实体类登记，用 map_entity_catalog 核对。') }),
   z.strictObject({ ...create, className: z.literal('prop_physics_multiplayer'), model: modelPath.describe('模型须针对该实体类登记，用 map_entity_catalog 核对。'),
     allowSharedName: z.literal(true).optional() }).refine(v => !v.allowSharedName || !!v.targetName, '同名组需要 targetName')]);
 const dynamicUpdate = { solid: z.union([z.literal(0), z.literal(6)]).optional(),
@@ -41,7 +41,7 @@ const catalog = [
     optional: ['targetName', 'angles', 'fontSize', 'justifyHorizontal', 'justifyVertical'],
     update: ['origin', 'angles', 'message', 'fontSize', 'justifyHorizontal', 'justifyVertical'] },
   ...propClass.options.map(className => ({ className, create: 'create_entity', required: ['origin', 'model'],
-    optional: className === 'prop_static' ? ['angles'] : className === 'prop_dynamic' ? ['angles', 'targetName'] : ['angles', 'targetName', 'allowSharedName'], update: [] }))
+    optional: className === 'prop_static' ? ['angles'] : className === 'prop_dynamic' ? ['angles', 'targetName', 'scale'] : ['angles', 'targetName', 'allowSharedName'], update: [] }))
 ];
 export const catalogInput = z.strictObject({ className: z.string().optional(), projectId: id.optional() });
 export async function entityCatalog(config: Config, { className, projectId }: z.infer<typeof catalogInput>) {
@@ -55,7 +55,9 @@ export async function entityCatalog(config: Config, { className, projectId }: z.
   const classes = catalog.map(c => {
     const fields = soundFields.get(c.className);
     if (fields) return { ...c, update: fields };
-    if (c.className === 'func_button') return { ...c, update: Object.keys(buttonFields) };
+    if (c.className === 'func_button') return { ...c, required: ['origin'],
+      optional: [...c.optional, 'size', 'yaw'], defaultAssembly: '省略 size 并填写 targetName，生成急停按钮头、底座和隐形 func_button。显式传 size 创建普通刷体。',
+      update: Object.keys(buttonFields) };
     if (c.className === 'prop_dynamic') return { ...c, update: ['origin', 'angles', ...Object.keys(dynamicUpdate)] };
     return c;
   });
