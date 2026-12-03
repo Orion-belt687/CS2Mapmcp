@@ -8,6 +8,7 @@ import { AppError, guid, id, mapInput, snapshot } from './schemas.js';
 import { fileIdentity, loadBuild, makeDirectory, projectRoot, safeChild, saveRecord, stableBytes } from './build-storage.js';
 import { digest, key } from './script-project-fs.js';
 import { noLinks } from './patches.js';
+import { runProcess } from './adapter.js';
 
 export const previewInput = mapInput.extend({ mapBuildId: guid, scriptBuildId: guid.optional(),
   extraBuilds: z.array(z.strictObject({ taskId: id, buildId: guid })).min(1).max(31).optional() });
@@ -27,6 +28,12 @@ type Record = z.infer<typeof manifest>;
 type Item = z.infer<typeof itemSchema>;
 
 function conflict(message: string): never { throw new AppError('DEPLOY_CONFLICT', message); }
+async function requireEditorClosed() {
+  if (process.platform !== 'win32') return;
+  const response = await runProcess(['check-editor-closed']);
+  if (!z.object({ editorClosed: z.literal(true) }).safeParse(response).success)
+    throw new AppError('ADAPTER_INVALID_OUTPUT', '未能确认 CS2/Hammer 已关闭。');
+}
 async function hashOrAbsent(file: string) {
   try { return (await fileIdentity(file)).sha256; }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
@@ -176,6 +183,7 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
     const r = await readRecord(dir, deploymentId);
     if (key(r.gameAddonRoot) !== key(gameAddonRoot) || r.items.length !== slots.length || r.items.some((i,n) => i.taskId !== slots[n].taskId || i.artifact !== slots[n].artifact ||
         i.action !== (i.original === null ? 'create' : i.original === i.sha256 ? 'reuse' : 'replace'))) conflict('部署记录与登记目标不符。');
+    await requireEditorClosed();
     const save = () => saveRecord(dir, r);
     // Item paths matched the registered slots above. Check links when touching each file so
     // a conflict on one target cannot prevent restoration of the remaining targets.
@@ -197,6 +205,7 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
             if (await hashOrAbsent(backups[n]) !== i.original) conflict(`备份校验失败：${i.artifact}`);
           }
         }
+        await requireEditorClosed();
         for (const [n,i] of r.items.entries()) {
           const current = await installTarget(i, targets[n]);
           if (current !== i.sha256) {

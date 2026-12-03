@@ -26,7 +26,7 @@ internal static class SourceTransactions
             if (File.Exists(current) || Directory.Exists(current))
                 Require((File.GetAttributes(current) & FileAttributes.ReparsePoint) == 0, "PATH_NOT_ALLOWED", "写入路径不允许重定向链接。");
     }
-    private static void EditorClosed()
+    internal static void EditorClosed()
     {
         foreach (var name in new[] { "cs2", "hammer" })
         {

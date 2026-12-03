@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { mock } from 'node:test';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
+import { PassThrough } from 'node:stream';
 import { loadConfig, workspace } from '../src/mcp-server/config.js';
 import { startBuild, statusBuild } from '../src/mcp-server/build-tools.js';
 import { previewDeploy, changeDeploy } from '../src/mcp-server/deployment.js';
@@ -114,6 +117,33 @@ assert.equal((await change('apply',stale.deploymentId)).readyToLoad,false);
 assert.equal(await fs.readFile(vpk,'utf8'),'old map');
 const reuse = await previewDeploy(config,input);
 assert.equal(reuse.items[1].action,'reuse');
+if (process.platform === 'win32') {
+  const guard = mock.method(childProcess, 'spawn', (_command: string, args: string[]) => {
+    assert.equal(args.at(-1), 'check-editor-closed');
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true,
+    });
+    queueMicrotask(() => {
+      child.stdout.end(JSON.stringify({ status: 'error', code: 'EDITOR_RUNNING', message: 'editor fixture' }));
+      child.stderr.end();
+      child.emit('close', 1);
+    });
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(change('apply', reuse.deploymentId), { code: 'EDITOR_RUNNING' });
+    await assert.rejects(change('restore', reuse.deploymentId), { code: 'EDITOR_RUNNING' });
+    assert.equal(await fs.readFile(vpk, 'utf8'), 'old map');
+    assert.equal(await fs.readFile(js, 'utf8'), 'new script');
+    const manifest = JSON.parse(await fs.readFile(path.join(workspace, '.local/p8/deployments', reuse.deploymentId, 'record.json'), 'utf8'));
+    assert.equal(manifest.state, 'preview');
+    assert.ok(manifest.items.every((item: { phase: string }) => item.phase === 'pending'));
+  } finally {
+    guard.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
 assert.equal((await change('apply',reuse.deploymentId)).readyToLoad,true);
 assert.equal((await change('restore',reuse.deploymentId)).state,'restored');
 assert.equal(await fs.readFile(js,'utf8'),'new script');

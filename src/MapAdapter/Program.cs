@@ -20,6 +20,12 @@ try
         result = SampleSeed.Create(seedSource, seedDirectory);
         exitCode = 0;
     }
+    else if (args is ["check-editor-closed"])
+    {
+        SourceTransactions.EditorClosed();
+        result = new { editorClosed = true };
+        exitCode = 0;
+    }
     else if (args is ["capabilities"])
     {
         result = new { schemaVersion = 1, queries = new[] { "summary", "find", "get", "connections", "geometry", "mesh", "mesh-contact", "smartprop", "overview" }, patches = new[] { "patch-plan", "patch-apply" }, edits = new[] { "edit-plan", "edit-apply" }, sourceWrites = new[] { "source-commit", "source-restore" }, textWrites = new[] { "text-commit", "text-restore" }, textBatchWrites = new[] { "text-batch-commit", "text-batch-restore", "text-batch-recover" } };
