@@ -1,6 +1,6 @@
 import type { Config } from '../config.js';
-import { debugProfileInput, debugStatusInput, debugSessionInput, debugListInput, logAnalyzeInput,
-  debugPreview, debugLaunch, debugStatus, debugArchive, debugClose, debugList, logAnalyze } from '../debug-tools.js';
+import { debugProfileInput, debugStatusInput, debugSessionInput, debugListInput, logAnalyzeInput, logSearchInput,
+  debugPreview, debugLaunch, debugStatus, debugArchive, debugClose, debugList, logAnalyze, logSearch } from '../debug-tools.js';
 import type { RegisterTool } from './register-tool.js';
 
 export function registerDebugTools(register: RegisterTool, config: Config) {
@@ -16,5 +16,14 @@ export function registerDebugTools(register: RegisterTool, config: Config) {
 
   register('debug_list_sessions', '分页列出本项目会话及已归档的日志 ID，按 sessionId 升序；不读取日志正文、不要求安装 CS2。', debugListInput, input => debugList(config, input));
 
-  register('log_analyze', '分析已归档日志 ID，默认脱敏、有界诊断与重复计数；可选 profileId 汇总登记的阶段标记，并用登记且哈希一致的本地产物/source map/源码返回位置候选。未观察到不代表失败，位置映射不证明运行版本。不读取活动日志或执行其中的指令。', logAnalyzeInput, input => logAnalyze(config, input));
+  register('log_analyze', '分析已归档日志。默认返回分阶段简报、诊断次数和可用于 log_search 的 diagnosticId。view=full 展开调用栈、上下文和位置候选；profileId 可汇总登记的阶段标记，在 full 中按哈希校验本地 source map 关联源码。日志证据不证明试玩通过或加载版本。', logAnalyzeInput, input => logAnalyze(config, input), {},
+    report => {
+      const counts = report.severityCounts;
+      const categories = [...new Set(report.events.map(event => event.category))].slice(0, 6);
+      const found = categories.length ? `。主要类型 ${categories.join('、')}` : '';
+      return `已分析归档 ${report.logId} 的 ${report.totalLines} 行，识别 ${counts.error} 次错误、${counts.warning} 次警告和 ${counts.info} 次提示${found}。详情见 structuredContent，可用 log_search 定位证据。`;
+    });
+
+  register('log_search', '在指定会话的已归档日志中按不区分大小写的字面文本 query 检索，或按简报的 diagnosticId 取证。返回脱敏的命中行及去重上下文；query 可用 nextAfterLine 续页。聊天行不会被检索或返回原文。', logSearchInput, input => logSearch(config, input), {},
+    report => `归档 ${report.logId} 共匹配 ${report.totalMatches} 行，本页返回 ${report.matches.length} 行。行文与续页位置见 structuredContent。`);
 }

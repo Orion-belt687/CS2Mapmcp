@@ -10,7 +10,7 @@ import { noLinks } from './patches.js';
 import { decodeLog, redactLog, isChat } from './log-analysis.js';
 
 import { type Profile } from './log-profile-schemas.js';
-type Parsed = ReturnType<typeof import('./log-analysis.js').analyzeLogText>;
+type Parsed = Pick<ReturnType<typeof import('./log-analysis.js').analyzeLogText>, 'decoding' | 'events'>;
 const mapSchema = z.object({ version: z.literal(3), file: z.string().optional(), sourceRoot: z.string().default(''),
   sources: z.array(z.string().max(512)).max(64), names: z.array(z.string().max(512)).max(10000).default([]),
   sourcesContent: z.array(z.string().nullable()).max(64).optional(), mappings: z.string().max(256 * 1024),

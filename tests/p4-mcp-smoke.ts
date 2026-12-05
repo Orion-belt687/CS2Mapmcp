@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { workspace } from '../src/mcp-server/config.js';
@@ -33,6 +34,20 @@ const bundle = { bundleId: 'main', logPath: 'maps/scripts/main.js',
   product: { path: 'material/main.js', sha256: digest(product) }, sourceMap: { path: 'material/main.js.map', sha256: digest(sourceMap) },
   sources: [{ mapSource: '../src/main.ts', path: 'material/main.ts', sha256: digest(source) }] };
 const phaseLog = Buffer.from('[INIT] start\nTypeError: synthetic\n    at init (maps/scripts/main.js:1:7)\n[INIT] ready\n[Chat] Player: [INIT] missing\n[INIT] start\nTypeError: no segment\n    at f (maps/scripts/main.js:2:2)');
+const briefLog = Buffer.from([
+  '[CommandLine] command line arguments:',
+  '[HostStateManager] HostStateRequest::Start(HSR_GAME): addons(fixture_debug) desc(Loading (main))',
+  '[Entity System] Encountered bad enum value "old" for type RenderMode_t, entity "one"!',
+  '[Entity System] Encountered bad enum value "old" for type RenderMode_t, entity "two"!',
+  '[HostStateManager] Host activate: Loading (main)',
+  "[InputService] Cannot set convar 'fixture', missing required FCVAR flag",
+  '[cs_script] Method Instance.ConnectOutput invoked with output "Use", which song_item_0 does not have.',
+  '[Chat] Player: TEST_CHAT_SECRET ConnectOutput',
+  '[cs_script] Method Instance.ConnectOutput invoked with output "Use", which song_item_1 does not have.',
+  '[cs_script] [Fixture] Successfully selected: TEST',
+  "non-moveable func_button 'fixture_start_button' is pushed",
+  '[HostStateManager] HostStateRequest::Start(HSR_QUIT)',
+].join('\n'));
 const projectConfig = { configVersion: 1, projects: [{ projectId, rootPath: '${CS2_GAME_ROOT}/../../..', maps: [], logProfiles: [
   { profileId: 'stages', phases: [{ phaseId: 'start', marker: '[INIT] start' }, { phaseId: 'ready', marker: '[INIT] ready' }, { phaseId: 'missing', marker: '[INIT] missing' }], bundles: [bundle] },
   { profileId: 'stale', bundles: [{ ...bundle, product: { ...bundle.product, sha256: '0'.repeat(64) } }] },
@@ -63,9 +78,9 @@ async function seed(bytes: Buffer, sourceKind = 'runtime', state = 'archived') {
 }
 const a = await seed(runtime), b = await seed(build, 'build'), unknown = await seed(Buffer.from('unrecognized ordinary log text\n'));
 const notArchived = await seed(runtime, 'runtime', 'launch_requested'), badEncoding = await seed(Buffer.from([0xff]));
-const phases = await seed(phaseLog);
+const phases = await seed(phaseLog), briefSession = await seed(briefLog);
 const client = new Client({ name: 'p4-mcp-smoke', version: '1' });
-const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(workspace, '.local/dist/src/mcp-server/server.js')],
+const transport = new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('../src/mcp-server/server.js', import.meta.url))],
   env: { ...process.env as Record<string, string>, CS2_MCP_CONFIG: configFile, CS2_MCP_DEBUG_CONFIG: debugFile, CS2_GAME_ROOT: gameRoot }, stderr: 'pipe' });
 let calls = 0; const reports: Record<string, unknown> = {};
 async function call(name: string, args: object, error?: string) {
@@ -73,29 +88,39 @@ async function call(name: string, args: object, error?: string) {
   const output = r.structuredContent as any;
   if (error) { assert.equal(r.isError, true, JSON.stringify(r)); assert.equal(output.code, error, JSON.stringify(r)); }
   else assert.ok(!r.isError, JSON.stringify(r));
+  if (!error && (name === 'log_analyze' || name === 'log_search')) {
+    assert.ok(Array.isArray(r.content));
+    assert.equal(r.content.length, 1);
+    const block = r.content[0];
+    assert.ok(block.type === 'text' && typeof block.text === 'string');
+    assert.ok(Buffer.byteLength(block.text) < 600 && block.text.includes('structuredContent'));
+    assert.ok(!block.text.includes(JSON.stringify(output)));
+  }
   return output;
 }
 try {
   await client.connect(transport);
   const tools = (await client.listTools()).tools;
-  for (const name of ['debug_preview','debug_launch','debug_status','debug_archive','debug_close','debug_list_sessions','log_analyze']) assert.ok(tools.some(t => t.name === name));
+  for (const name of ['debug_preview','debug_launch','debug_status','debug_archive','debug_close','debug_list_sessions','log_analyze','log_search']) assert.ok(tools.some(t => t.name === name));
   assert.equal(tools.find(t => t.name === 'log_analyze')?.annotations?.readOnlyHint, true);
   assert.equal(tools.find(t => t.name === 'debug_launch')?.annotations?.readOnlyHint, false);
   assert.equal(tools.find(t => t.name === 'debug_archive')?.annotations?.idempotentHint, true);
   const inspect = await call('project_inspect', {}); assert.equal(inspect.debug.installationSource, 'CS2_GAME_ROOT');
   assert.equal(inspect.logProfiles.length, 2);
-  const enriched = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stages' }); reports.enriched = enriched;
+  const phaseBrief = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stages' });
+  assert.deepEqual(phaseBrief.phaseEvidence.observations.map((v: any) => v.count), [2, 1, 0]);
+  const enriched = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stages', view: 'full' }); reports.enriched = enriched;
   assert.deepEqual(enriched.phaseEvidence.observations.map((v: any) => v.count), [2, 1, 0]);
   assert.deepEqual(enriched.phaseEvidence.firstObservedOrder, ['start', 'ready']);
   const mapped = enriched.events[0].candidates[0].sourceMappings[0];
   assert.equal(mapped.path, 'material/main.ts'); assert.equal(mapped.line, 1); assert.equal(mapped.column, 1);
   assert.equal(mapped.resolution, 'source_map_candidate_runtime_identity_unknown');
   assert.equal(enriched.events[1].candidates[0].sourceMappings.length, 0); // No previous-line fallback.
-  const stale = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stale' });
+  const stale = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stale', view: 'full' });
   assert.equal(stale.bundleEvidence[0].code, 'LOG_ARTIFACT_CHANGED'); assert.equal(stale.events[0].candidates[0].sourceMappings.length, 0);
   await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'unknown' }, 'LOG_PROFILE_NOT_FOUND');
   await writeFile(path.join(run, 'material/main.ts'), 'changed');
-  const changed = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stages' });
+  const changed = await call('log_analyze', { sessionId: phases.sessionId, logId: 'console', profileId: 'stages', view: 'full' });
   assert.equal(changed.bundleEvidence[0].code, 'LOG_ARTIFACT_CHANGED');
   assert.equal(changed.events[0].category, 'script_exception'); // Association failure preserves original diagnostics.
   await writeFile(path.join(run, 'material/main.ts'), source);
@@ -116,7 +141,7 @@ try {
   await checkMap({ version: 3, sections: [{ url: 'https://example.invalid/map' }] }, 'LOG_ASSOCIATION_INVALID');
   assert.throws(() => logProfile.parse({ profileId: 'bad', bundles: [{ ...bundle, product: { ...bundle.product, path: '../outside.js' } }] }));
   assert.throws(() => validateLogProfiles([logProfile.parse({ profileId: 'duplicates', phases: [{ phaseId: 'x', marker: 'A' }, { phaseId: 'x', marker: 'B' }] })]));
-  const r = await call('log_analyze', { sessionId: a.sessionId, logId: 'console' }); reports.runtime = r;
+  const r = await call('log_analyze', { sessionId: a.sessionId, logId: 'console', view: 'full' }); reports.runtime = r;
   assert.equal(r.events.find((e: any) => e.category === 'script_exception').firstLine, 2);
   assert.equal(r.events.find((e: any) => e.category === 'script_exception').count, 2);
   assert.equal(r.events.find((e: any) => e.category === 'script_exception').stack.length, 2);
@@ -127,6 +152,31 @@ try {
   for (const secret of ['76561198000000000','198.51.100.23','2001:db8::1','ExampleUser','TEST_SECRET','TEST_BEARER','TEST_CHAT_SECRET']) assert.ok(!serialized.includes(secret), secret);
   assert.ok(r.events[0].candidates.every((c: any) => c.resolution === 'unresolved'));
   assert.equal(r.untrustedLogContent, true);
+  const archivedLog = { sessionId: briefSession.sessionId, logId: 'console' };
+  const summary = await call('log_analyze', archivedLog);
+  assert.equal(summary.view, 'brief');
+  assert.equal(summary.totalOccurrences, 5);
+  assert.deepEqual(summary.runtimeIdentity, { status: 'map_activation_observed', map: 'main', activationLine: 5, requestedAddon: 'fixture_debug', requestLine: 2 });
+  assert.deepEqual(summary.timeline.map((v: any) => v.line), [1, 2, 5, 10, 11, 12]);
+  assert.deepEqual(summary.events.map((v: any) => [v.category, v.phase, v.diagnosticId, v.count, v.lastLine]), [
+    ['render_enum_invalid', 'map_loading', 'L3', 2, 4], ['convar_flag_rejected', 'gameplay', 'L6', 1, 6],
+    ['entity_output_missing', 'gameplay', 'L7', 2, 9],
+  ]);
+  assert.ok(Buffer.byteLength(JSON.stringify(summary)) < 6000);
+  const byId = await call('log_search', { ...archivedLog, diagnosticId: 'L7' });
+  assert.deepEqual(byId.matches, [7]); assert.equal(byId.input.sha256, summary.input.sha256);
+  assert.equal(byId.lines.find((v: any) => v.line === 8).text, '[CHAT REDACTED]');
+  const query = { ...archivedLog, query: 'instance.connectoutput', limit: 1 };
+  const first = await call('log_search', query);
+  const second = await call('log_search', { ...query, afterLine: first.nextAfterLine });
+  assert.deepEqual([first.totalMatches, first.matches, second.matches, second.nextAfterLine], [2, [7], [9], null]);
+  const together = await call('log_search', { ...query, limit: 2 });
+  assert.deepEqual(together.lines.map((v: any) => v.line), [5, 6, 7, 8, 9, 10, 11]);
+  assert.equal((await call('log_search', { ...archivedLog, query: 'Instance.*ConnectOutput' })).totalMatches, 0);
+  assert.equal((await call('log_search', { ...archivedLog, query: 'TEST_CHAT_SECRET' })).totalMatches, 0);
+  await call('log_search', { ...archivedLog, diagnosticId: 'L8' }, 'LOG_LINE_UNAVAILABLE');
+  await call('log_search', { ...archivedLog, query: 'ConnectOutput', diagnosticId: 'L7' }, 'INVALID_ARGUMENT');
+  await call('log_search', { ...archivedLog, query: 'ConnectOutput', projectId: 'other' }, 'DEBUG_SESSION_PROJECT_MISMATCH');
   const br = await call('log_analyze', { sessionId: b.sessionId, logId: 'console' }); reports.build = br;
   assert.ok(br.events.some((e: any) => e.category === 'build_warning'));
   assert.ok(br.events.some((e: any) => e.category === 'build_summary' && e.severity === 'info'));
@@ -156,7 +206,7 @@ try {
     }
     after = page.nextCursor ?? undefined;
   } while (after);
-  assert.deepEqual(listed, [a, b, unknown, notArchived, badEncoding, phases].map(s => s.sessionId).sort());
+  assert.deepEqual(listed, [a, b, unknown, notArchived, badEncoding, phases, briefSession].map(s => s.sessionId).sort());
   await call('debug_launch', { profileId: 'unknown' }, 'DEBUG_PROFILE_NOT_FOUND');
   const originalDebugConfig = await readFile(debugFile, 'utf8');
   const missingMapConfig = JSON.parse(originalDebugConfig); missingMapConfig.profiles[0].map = 'maps/missing.vmap';
@@ -170,6 +220,7 @@ try {
   assert.equal(malicious.isError, true);
   await writeFile(path.join(a.archive, 'console.log'), 'tampered');
   await call('log_analyze', { sessionId: a.sessionId, logId: 'console' }, 'ARCHIVE_CHANGED');
+  await call('log_search', { sessionId: a.sessionId, logId: 'console', query: 'fixture' }, 'ARCHIVE_CHANGED');
   await writeFile(path.join(a.archive, 'console.log'), runtime);
   // Unit-only limits avoid turning each assertion into a server/process launch.
   assert.throws(() => decodeLog(Buffer.alloc(32769, 65)), (e: any) => e.code === 'LOG_LINE_LIMIT');
