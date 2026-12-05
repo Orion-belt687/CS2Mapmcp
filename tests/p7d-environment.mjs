@@ -46,6 +46,19 @@ try {
   const snapshotId = await hashFile(map);
   const catalog = await client.callTool({ name: 'map_entity_catalog', arguments: {} });
   assert.ok(catalog.structuredContent.classes.find(c => c.className === 'env_gradient_fog').settings.farz);
+  const omni = catalog.structuredContent.classes.find(c => c.className === 'light_omni2');
+  assert.equal(omni.settings.brightness_lumens.default, 600);
+  const lampPlan = await call('map_plan_edit', { snapshotId, operation: {
+    type: 'create_entity', className: 'light_omni2', coordinateSpace: 'local', origin: [32,0,64], targetName: 'p7d_default_omni',
+  } });
+  const lampCandidate = await call('map_apply_edit', { planId: lampPlan.planId });
+  const lamps = await call('map_find_entities', { candidatePlanId: lampPlan.planId, targetName: 'p7d_default_omni' });
+  assert.equal(lamps.entities.length, 1);
+  const lamp = await query('get', lampCandidate.candidatePath, { entityId: lamps.entities[0].entityId,
+    snapshotId: lampCandidate.candidateSnapshotId }, getOutput);
+  assert.equal(lamp.properties.brightness_lumens.value, '600');
+  assert.equal(lamp.properties.range.value, '256');
+  assert.deepEqual(lamp.entity.origin, [32,0,64]);
   const resources = await client.callTool({ name: 'asset_search', arguments: { projectId: 'p7d', kind: 'postprocessing', query: 'test' } });
   assert.equal(resources.structuredContent.results[0].name, 'postprocessing/test.vpost');
   // Exercise updates on the native Hammer-authored objects in the copied map.

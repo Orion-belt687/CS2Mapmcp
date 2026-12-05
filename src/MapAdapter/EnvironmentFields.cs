@@ -14,6 +14,7 @@ internal static class EnvironmentFields
         return JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, JsonElement>>>(stream)!;
     }
     internal static bool Requested(JsonElement op, string cls) => Definitions.ContainsKey(cls) && op.TryGetProperty("settings", out _);
+    internal static float DefaultNumber(string cls, string field) => Definitions[cls][field].GetProperty("default").GetSingle();
     private static QueryException Invalid(string field) => new("INVALID_ARGUMENT", $"环境字段无效：{field}。");
     private static string Encode(string key, JsonElement value, JsonElement spec)
     {

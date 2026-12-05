@@ -12,7 +12,7 @@
 | `env_cubemap_fog` | 是 | 天空实体或材质来源、距离、高度、不透明度、模糊参数 |
 | `post_processing_volume` | 是，必须传 `size` | 全局标志、后处理资源、曝光区间、适应速度、过渡时间；当前更新不改变体积形状 |
 | `env_combined_light_probe_volume` | 是 | 局部边界、探针密度、室内外优先级、体素与填充开关；不生成烘焙资源 |
-| `light_omni2` | 沿用旧 `lumens/range/color` 参数 | 新增 `settings` 更新色强、范围、启用状态及直射模式；单位限制为流明 |
+| `light_omni2` | `lumens/range/color` 可选，省略亮度时为 600 lm | 用 `settings` 更新色强、范围、启用状态及直射模式；单位限制为流明 |
 
 准确字段、类型、默认值及首版编辑上下限来自共享 [EnvironmentFields.json](../../../src/MapAdapter/EnvironmentFields.json)，通过 `map_entity_catalog` 返回。数值范围是本项目的编辑策略，不代表引擎全部合法范围。位置与角度在操作顶层，字段在 `settings`；颜色使用三个 0–255 整数，布尔使用 JSON 布尔值。创建须显式提供 `settings`，允许空对象使用默认值。
 
@@ -60,3 +60,9 @@ node tests/p7d-environment.mjs --transactions
 - [资源发现](../../../src/mcp-server/model-assets.ts)、[编辑计划资源绑定](../../../src/mcp-server/connection-edits.ts)。
 - 创建、更新、体积几何分别复用 `PointCreation`、`PointFields`、`BoxGeometry`；已有 P9 几何修改保留。
 - [可重复回归脚本](../../../tests/p7d-environment.mjs)。
+
+## 球形灯的生成默认值（2026-12-05）
+
+晴日检修站中，用户将 600 lm 球形灯移离顶棚后，反馈实机接近正常灯光效果。通用 `light_omni2` 创建在省略 `lumens` 时改用 600 lm，目录和适配器从同一份字段定义读取该值。创建时仍显式传入 `origin`。布置吸顶灯时，按顶棚底面、灯罩位置和台面照度在实际场景中确定光源高度。[晴日检修站记录](../晴日检修站-终验记录.md)
+
+P7-D 定向回归复读省略 `lumens` 的候选，核对目录、600 lm 实际写入、默认范围 256 和坐标。显式亮度和既有更新调用继续通过原测试。

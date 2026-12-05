@@ -30,7 +30,8 @@ internal static class CommonEntityFields
             case "light_omni2":
                 var color = op.TryGetProperty("color", out var rgb) ? rgb.EnumerateArray().Select(c => c.GetByte()).ToArray() : new byte[] {255,255,255};
                 if (color.Length != 3) throw new QueryException("INVALID_ARGUMENT", "需要三个颜色分量。");
-                return new() { ["brightness_units"] = "1", ["brightness_lumens"] = Number("lumens", 1000, 0, 4000),
+                return new() { ["brightness_units"] = "1",
+                    ["brightness_lumens"] = Number("lumens", EnvironmentFields.DefaultNumber(cls, "brightness_lumens"), 0, 4000),
                     ["range"] = Number("range", 256, 2, 32768), ["color"] = string.Join(" ", color), ["directlight"] = "2", ["enabled"] = "1" };
             case "func_button": return new() { ["spawnflags"] = "1024", ["wait"] = "1" };
             case "func_movelinear":
