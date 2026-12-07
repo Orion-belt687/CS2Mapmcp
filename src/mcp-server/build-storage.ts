@@ -47,6 +47,7 @@ const file = z.object({ path: z.string().max(512), sha256: z.string().regex(/^[A
 export const buildRecord = z.object({ schemaVersion: z.literal(1), projectId: z.string(), taskId: z.string(), buildId: guid,
   task: buildTask, state: z.enum(['preparing', 'queued', 'running', 'succeeded', 'failed', 'interrupted']),
   createdAtUtc: z.string(), finishedAtUtc: z.string().nullable(), workerPid: z.number().int().nullable(),
+  playtest: z.literal(true).optional(),
   sourceRoot: z.string(), lockKey: z.string().regex(/^[A-F0-9]{64}$/),
   inputs: z.array(file).max(10000), inputsSha256: z.string(), configSha256: z.string(),
   executable: z.string(), executableSha256: z.string(), toolVersion: z.string().nullable(),

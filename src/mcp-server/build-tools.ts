@@ -2,6 +2,7 @@ import path from 'node:path';
 import { mkdir, open, readdir, lstat, writeFile, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { type Config, project, workspace } from './config.js';
 import { AppError } from './schemas.js';
@@ -13,6 +14,7 @@ import { digest, within, key } from './script-project-fs.js';
 import { analyzeLogText, redactLog } from './log-analysis.js';
 import { readCandidate, loadBatch } from './candidate-workflows.js';
 import { publishedEdit } from './map-edit-input.js';
+import { readPlaytest } from './playtest-storage.js';
 
 export async function startBuild(config: Config, input: z.infer<typeof buildStartInput>) {
   if (input.candidatePlanId && input.candidateBatchId) throw new AppError('BUILD_CANDIDATE_INVALID', '单文件候选与批次不能同时指定。');
@@ -43,6 +45,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
     await held.writeFile(JSON.stringify({ buildId, projectId: input.projectId })); await held.close();
     await makeDirectory(directory); const work = path.join(directory, 'work'); await makeDirectory(work);
     const record: BuildRecord = { schemaVersion: 1, projectId: input.projectId, taskId: input.taskId, buildId, task,
+      ...(task.kind === 'valve_map' && p.deploymentTargets?.some(target => target.mapId === task.mapId && target.mapTaskId === task.taskId) ? { playtest: true } : {}),
       state: 'preparing', createdAtUtc: new Date().toISOString(), finishedAtUtc: null, workerPid: null,
       sourceRoot, lockKey, inputs: [], inputsSha256: '', configSha256: digest(JSON.stringify(task)), executable,
       executableSha256: tool.sha256, toolVersion: null, dependencyVersions: [], candidate: null,
@@ -137,7 +140,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       const cwd = await safeChild(work, task.workingDirectory);
       if (!(await lstat(cwd)).isDirectory()) throw new AppError('BUILD_WORKDIR_MISSING', '工作目录不存在于隔离输入中。');
       record.state = 'queued'; await saveRecord(directory, record);
-      const worker = spawn(process.execPath, [path.join(workspace, '.local/dist/src/mcp-server/build-worker.js'), buildId],
+      const worker = spawn(process.execPath, [fileURLToPath(new URL('./build-worker.js', import.meta.url)), buildId],
         { cwd: workspace, shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
       await new Promise<void>((resolve, reject) => { worker.once('spawn', resolve); worker.once('error', reject); });
       worker.unref(); dispatched = true;
@@ -159,7 +162,11 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
 export async function statusBuild(config: Config, input: z.infer<typeof buildStatusInput>) {
   project(config, input.projectId); const { directory, record } = await loadBuild(input.buildId);
   if (record.projectId !== input.projectId) throw new AppError('BUILD_PROJECT_MISMATCH', '构建记录不属于请求项目。');
+  const playtest = record.playtest && record.task.mapId ? await readPlaytest(record.projectId, record.task.mapId) : null;
+  const packageRetired = Boolean(playtest && record.state === 'succeeded' && playtest.latest &&
+    playtest.installing?.buildId !== record.buildId && (playtest.latest !== record.buildId || !playtest.staged));
   for (const artifact of record.artifacts) {
+    if (packageRetired && /\.vpk$/i.test(artifact.path)) continue;
     const actual = await fileIdentity(await safeChild(path.join(directory, 'work', record.task.outputDirectory), artifact.path));
     if (actual.sha256 !== artifact.sha256 || actual.bytes !== artifact.bytes) throw new AppError('BUILD_ARTIFACT_CHANGED', '构建产物已变化，不能沿用成功记录。');
   }
@@ -181,6 +188,7 @@ export async function statusBuild(config: Config, input: z.infer<typeof buildSta
     dependencies: record.dependencyVersions.slice(0, 20).map(v => ({ ...v, path: redactLog(v.path), name: redactLog(v.name), version: redactLog(v.version) })),
     dependencyCount: record.dependencyVersions.length, mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode, failureMessage: record.failureMessage,
     artifacts: record.artifacts.slice(0, 32).map(v => ({ ...v, path: redactLog(v.path) })), artifactCount: record.artifacts.length,
+    ...(playtest ? { playtestPackage: packageRetired ? 'retired' : record.state === 'succeeded' ? 'available' : 'unavailable' } : {}),
     metadataTruncated: record.artifacts.length > 32 || record.dependencyVersions.length > 20, log: record.log,
     terminationConfirmed: record.terminationConfirmed, validation: record.validation, diagnostics,
     evidenceBoundary: 'isolated_build_only_no_deployment_or_runtime_load_proof' };

@@ -9,6 +9,7 @@ import { fileIdentity, loadBuild, makeDirectory, projectRoot, safeChild, saveRec
 import { digest, key } from './script-project-fs.js';
 import { noLinks } from './patches.js';
 import { runProcess } from './adapter.js';
+import { prunePlaytestBuilds, withPlaytest, type PlaytestState } from './playtest-storage.js';
 
 export const previewInput = mapInput.extend({ mapBuildId: guid, scriptBuildId: guid.optional(),
   extraBuilds: z.array(z.strictObject({ taskId: id, buildId: guid })).min(1).max(31).optional() });
@@ -95,6 +96,20 @@ function result(r: Record, errors: string[] = []) {
     recovery: errors.length ? { tool: 'deploy_restore', arguments: { deploymentId: r.deploymentId } } : null };
 }
 export async function previewDeploy(config: Config, input: z.infer<typeof previewInput>) {
+  return withPlaytest(input.projectId, input.mapId, async state => {
+    requireLatestBuild(state, input.mapBuildId);
+    return previewDeployment(config, input);
+  });
+}
+
+function requireLatestBuild(state: PlaytestState, buildId: string) {
+  if (state.latest && (buildId !== state.latest || !state.staged))
+    throw new AppError('PLAYTEST_BUILD_RETIRED', state.staged
+      ? `旧试玩包已过期，请使用新构建 ${state.latest} 重新预览。`
+      : '该试玩包已经安装或被替换，请重新构建后预览。');
+}
+
+async function previewDeployment(config: Config, input: z.infer<typeof previewInput>) {
   const { projectId, mapId } = input, { gameAddonRoot, slots, mapTaskId, scriptTaskId } = await mapping(config, projectId, mapId);
   if (Boolean(input.scriptBuildId) !== Boolean(scriptTaskId))
     throw new AppError('DEPLOY_BUILD_MISMATCH', scriptTaskId ? '该地图需要 scriptBuildId。' : '该地图未登记外置脚本，不接受 scriptBuildId。');
@@ -141,6 +156,23 @@ async function readRecord(dir: string, deploymentId: string) {
   if (r.deploymentId !== deploymentId) conflict('部署记录 ID 不匹配。');
   return r;
 }
+
+async function prunePlaytestBackups(r: Record, state: PlaytestState) {
+  const remaining: string[] = [];
+  for (const deploymentId of state.retiredBackups) {
+    try {
+      const dir = await safeChild(root, deploymentId), retired = await readRecord(dir, deploymentId);
+      if (retired.projectId !== r.projectId || retired.mapId !== r.mapId) continue;
+      const original = retired.items[0].original;
+      if (!original) continue;
+      const file = await safeChild(dir, 'before-0.bin');
+      if (await hashOrAbsent(file) === original) await fs.unlink(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') remaining.push(deploymentId);
+    }
+  }
+  state.retiredBackups = remaining;
+}
 async function acquireDeploymentLock(gameAddonRoot: string, deploymentId: string) {
   const identity = digest(key(gameAddonRoot)), file = await safeChild(root, identity + '.lock');
   // Serialize stale-owner recovery as well as writes. The kernel releases the endpoint on exit.
@@ -180,6 +212,13 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
   const { gameAddonRoot, slots } = await mapping(config, initial.projectId, initial.mapId);
   const release = await acquireDeploymentLock(gameAddonRoot, deploymentId);
   try {
+    return await withPlaytest(initial.projectId, initial.mapId, (playtest, savePlaytest) =>
+      changeDeployment(mode, dir, deploymentId, gameAddonRoot, slots, playtest, savePlaytest));
+  } finally { await release(); }
+}
+
+async function changeDeployment(mode: 'apply' | 'restore', dir: string, deploymentId: string, gameAddonRoot: string,
+  slots: Awaited<ReturnType<typeof mapping>>['slots'], playtest: PlaytestState, savePlaytest: () => Promise<void>) {
     const r = await readRecord(dir, deploymentId);
     if (key(r.gameAddonRoot) !== key(gameAddonRoot) || r.items.length !== slots.length || r.items.some((i,n) => i.taskId !== slots[n].taskId || i.artifact !== slots[n].artifact ||
         i.action !== (i.original === null ? 'create' : i.original === i.sha256 ? 'reuse' : 'replace'))) conflict('部署记录与登记目标不符。');
@@ -190,8 +229,22 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
     const targets = r.items.map(i => path.join(gameAddonRoot, i.artifact));
     const backups = r.items.map((_,n) => path.join(dir, `before-${n}.bin`));
     const errors: string[] = [];
+    if (playtest.installing && playtest.installing.deploymentId !== deploymentId)
+      throw new AppError('PLAYTEST_BUSY', `请先完成或恢复部署 ${playtest.installing.deploymentId}。`);
+    const resuming = playtest.installing?.deploymentId === deploymentId;
+    const managed = resuming || playtest.latest !== null;
     if (mode === 'apply') {
+      if (resuming && playtest.installing?.mode === 'restore') conflict('该部署已在恢复，请继续恢复。');
+      if (r.state === 'installed' && !resuming) {
+        for (const [n,i] of r.items.entries()) if (await hashOrAbsent(targets[n]) !== i.sha256) conflict(`已安装版本已变化：${i.artifact}`);
+        return result(r);
+      }
       if (r.state === 'restored' || r.state === 'restoring') conflict('该部署已进入恢复流程，重新安装需生成新预览。');
+      if (managed && !resuming) {
+        requireLatestBuild(playtest, r.items[0].buildId);
+        playtest.installing = { deploymentId, buildId: r.items[0].buildId, mode: 'apply' };
+        await savePlaytest();
+      }
       r.state = 'applying'; await save();
       try {
         const sources: string[] = [];
@@ -218,6 +271,13 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
         r.state = 'installed';
       } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
     } else {
+      if (r.state === 'restored' && !resuming) return result(r);
+      if (playtest.activated && !resuming && playtest.rollback !== deploymentId)
+        throw new AppError('PLAYTEST_ROLLBACK_EXPIRED', '该部署的回退已过期，普通试玩只保留一次回退。');
+      if (managed && (resuming || playtest.rollback === deploymentId)) {
+        playtest.installing = { deploymentId, buildId: r.items[0].buildId, mode: 'restore' };
+        await savePlaytest();
+      }
       r.state = 'restoring'; await save();
       for (const [n,i] of r.items.entries()) {
         try {
@@ -237,6 +297,27 @@ export async function changeDeploy(config: Config, mode: 'apply' | 'restore', { 
       }
       if (!errors.length) r.state = 'restored';
     }
-    await save(); return result(r, errors);
-  } finally { await release(); }
+    await save();
+    if (!errors.length && managed) {
+      if (mode === 'apply') {
+        if (playtest.latest === r.items[0].buildId) {
+          playtest.staged = false;
+          playtest.retiredBuilds.push(r.items[0].buildId);
+        }
+        if (r.items.some(item => item.action !== 'reuse')) {
+          if (playtest.rollback && playtest.rollback !== deploymentId) playtest.retiredBackups.push(playtest.rollback);
+          playtest.rollback = deploymentId;
+        }
+        playtest.activated = true;
+      } else if (playtest.rollback === deploymentId) {
+        playtest.rollback = null;
+        playtest.retiredBackups.push(deploymentId);
+      }
+      playtest.installing = null;
+      await savePlaytest();
+      await prunePlaytestBuilds(r.projectId, r.mapId, playtest);
+      await prunePlaytestBackups(r, playtest);
+      await savePlaytest();
+    }
+    return result(r, errors);
 }

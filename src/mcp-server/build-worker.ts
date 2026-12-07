@@ -5,6 +5,7 @@ import { loadBuild, saveRecord, safeChild, fileIdentity, stableBytes } from './b
 import { digest } from './script-project-fs.js';
 import { AppError } from './schemas.js';
 import { buildRoot } from './build-storage.js';
+import { prunePlaytestBuilds, withPlaytest } from './playtest-storage.js';
 
 // This worker belongs to a single persisted build. It can outlive the stdio MCP server.
 const { directory, record } = await loadBuild(process.argv[2]);
@@ -96,6 +97,35 @@ try {
   record.artifacts = [];
 } finally {
   record.finishedAtUtc = new Date().toISOString(); record.terminationConfirmed = allStopped;
-  await saveRecord(directory, record); await workerLock.close();
-  if (allStopped) { await unlink(path.join(directory, 'worker.lock')); await unlink(lock); }
+  try {
+    if (record.state === 'succeeded' && record.playtest && record.task.mapId) {
+      const mapId = record.task.mapId;
+      await withPlaytest(record.projectId, mapId, async (state, save) => {
+        if (state.latest && state.staged) state.retiredBuilds.push(state.latest);
+        state.latest = record.buildId;
+        state.staged = true;
+        await saveRecord(directory, record);
+        await save();
+        await prunePlaytestBuilds(record.projectId, mapId, state);
+        await save();
+      });
+    } else {
+      await saveRecord(directory, record);
+      if (record.playtest && record.state === 'failed' && allStopped) {
+        for (const artifact of record.task.artifacts.filter(file => /\.vpk$/i.test(file))) {
+          try {
+            const file = await safeChild(output, artifact);
+            if (!record.inputs.some(input => path.resolve(work, input.path).toLowerCase() === file.toLowerCase()))
+              await unlink(file);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+              process.stderr.write(`清理失败的试玩包时出错：${String(error)}\n`);
+          }
+        }
+      }
+    }
+  } finally {
+    await workerLock.close();
+    if (allStopped) { await unlink(path.join(directory, 'worker.lock')); await unlink(lock); }
+  }
 }
