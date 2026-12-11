@@ -5,12 +5,15 @@ import { workspace } from './config.js';
 import { noLinks } from './patches.js';
 import { readTextBytes } from './text-files.js';
 import { within, digest } from './script-project-fs.js';
-import { AppError, guid } from './schemas.js';
+import { AppError, candidateBase, guid } from './schemas.js';
 import { buildTask } from './build-schemas.js';
 import { z } from 'zod';
 
 export const buildRoot = path.join(workspace, '.local/p4/builds');
 export const buildDir = (id: string) => path.join(buildRoot, guid.parse(id));
+export function checkInputBytes(total: number) {
+  if (total > 256 * 1024 * 1024) throw new AppError('BUILD_INPUT_LIMIT', '构建输入总计超过 256 MiB。');
+}
 export async function safeChild(root: string, relative: string) {
   const file = path.resolve(root, relative);
   if (!within(root, file)) throw new AppError('BUILD_PATH_NOT_ALLOWED', '构建路径越界。');
@@ -44,13 +47,16 @@ const file = z.object({ path: z.string().max(512), sha256: z.string().regex(/^[A
 export const buildRecord = z.object({ schemaVersion: z.literal(1), projectId: z.string(), taskId: z.string(), buildId: guid,
   task: buildTask, state: z.enum(['preparing', 'queued', 'running', 'succeeded', 'failed', 'interrupted']),
   createdAtUtc: z.string(), finishedAtUtc: z.string().nullable(), workerPid: z.number().int().nullable(),
+  playtest: z.literal(true).optional(),
   sourceRoot: z.string(), lockKey: z.string().regex(/^[A-F0-9]{64}$/),
   inputs: z.array(file).max(10000), inputsSha256: z.string(), configSha256: z.string(),
   executable: z.string(), executableSha256: z.string(), toolVersion: z.string().nullable(),
+  mapCandidate: z.object({ mapId: z.string(), planId: guid, inputPath: z.string(), sourceSnapshotId: z.string(),
+    candidateSnapshotId: z.string(), baseCandidate: candidateBase.optional() }).nullable().default(null),
   dependencyVersions: z.array(z.object({ path: z.string(), name: z.string(), version: z.string() })).max(1000),
   candidate: z.object({ planId: guid, fileId: z.string(), sourceSnapshotId: z.string(), candidateSnapshotId: z.string() }).nullable(),
   candidateBatch: z.object({ batchId: guid, batchSnapshotId: z.string(), planIds: z.array(guid).max(16) }).nullable().default(null),
-  exitCode: z.number().int().nullable(), failureCode: z.string().nullable(),
+  exitCode: z.number().int().nullable(), failureCode: z.string().nullable(), failureMessage: z.string().max(512).optional(),
   log: file.nullable(), artifacts: z.array(file).max(128), terminationConfirmed: z.boolean(),
   validation: z.object({ build: z.enum(['not_run', 'passed', 'failed']), deployment: z.literal('not_run'), gameplay: z.literal('not_run'), runtimeIdentity: z.literal('unknown') })
 }).strict();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { appendFile, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { debugRoot, configSchema, resolveLog } from '../src/debug-session/config.js';
 import { launchDebug, archiveDebug, closeDebug, statusDebug, captureLog, previewDebug } from '../src/debug-session/sessions.js';
 import { type ProcessDriver, type DebugProcess } from '../src/debug-session/processes.js';
@@ -84,9 +84,12 @@ try {
   assert.equal((await closeDebug(closed.sessionId, true, driver)).status, 'closed_without_archive'); current = undefined;
   assert.equal((await statusDebug(undefined, driver)).activeSessionId, null);
   const fakeSteam = path.join(run, 'client/steam.exe'); await mkdir(path.dirname(fakeSteam)); await writeFile(fakeSteam, 'FAKE_CLIENT_NEVER_EXECUTE');
-  const steamConfig = configSchema.parse({ ...config, launchVia: 'steam', steamExecutable: fakeSteam });
+  // Windows registration casing may differ from the path returned by realpath.
+  const registeredSteam = process.platform === 'win32' ? path.join(run, 'client/STEAM.EXE') : fakeSteam;
+  const canonicalSteam = await realpath(fakeSteam);
+  const steamConfig = configSchema.parse({ ...config, launchVia: 'steam', steamExecutable: registeredSteam });
   const steamDriver: ProcessDriver = { inspect: async () => processes, launch: async (executable, args) => {
-    assert.equal(executable, fakeSteam); assert.deepEqual(args, ['-applaunch', '730', '-tools', '-addon', 'fixture', '-condebug']);
+    assert.equal(executable, canonicalSteam); assert.deepEqual(args, ['-applaunch', '730', '-tools', '-addon', 'fixture', '-condebug']);
     processes = [{ pid: 202, name: 'cs2.exe', executablePath: path.join(game, 'bin/win64/cs2.exe'), commandLine: '-steam -tools -addon fixture -condebug', createdAtUtc: null }]; return 201;
   } };
   const steamSession = await launchDebug(steamConfig, 'fixture', steamDriver); current = steamSession.sessionId;

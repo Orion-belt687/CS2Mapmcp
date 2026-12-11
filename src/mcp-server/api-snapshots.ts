@@ -2,6 +2,7 @@ import { mkdir, open, readdir, realpath, link, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { textPage } from './text-files.js';
 import { baseline } from './scripts.js';
 import { project, workspace, type Config } from './config.js';
 import { AppError, id, snapshot } from './schemas.js';
@@ -75,8 +76,7 @@ export async function readApi(config: Config, input: z.infer<typeof readInput>) 
   const dir = await directory(config, input.projectId), s = await load(dir, input.baselineId, input.projectId);
   const text = s[input.document].toString('utf8');
   return { projectId: input.projectId, baseline: s.record.baseline, sourceKind: s.record.sourceKind, gameBuildId: null, document: input.document,
-    offset: input.offset, totalCharacters: text.length, text: text.slice(input.offset, input.offset + input.limit),
-    nextOffset: input.offset + input.limit < text.length ? input.offset + input.limit : null, offsetUnit: 'utf16_code_units' };
+    ...textPage(text, input.offset, input.limit) };
 }
 
 // Internal complete read: callers cannot supply a filesystem path.

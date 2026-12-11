@@ -1,0 +1,146 @@
+[
+  {
+    "asset": "models/generic/gutter_kit_01/gutter_kit_gutters_01.vsmart",
+    "sha256": "38C758DE34AC0DA614F914AE109FC72CA85B92CAB49C480FE536DEF70C0C3AC7",
+    "level": "compiled",
+    "fits": ["line"],
+    "frame": { "lengthAxis": "+Y", "slope": { "maxRisePerUnit": 0.125, "via": "roll" } },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_CreateSizer", "CSmartPropOperation_Rotate",
+      "CSmartPropOperation_SetTintColor", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "length": { "elementPath": [409], "locator": "", "field": "m_vDeltaMax", "component": 1,
+        "default": 128, "min": 64, "max": 640 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": true,
+    "allowAdditionalConfigurations": true
+  },
+  {
+    "asset": "models/generic/trimkit_01/trimkit_01_railing_generic.vsmart",
+    "sha256": "8C7277CB3A7BBDD2FF96453245D0A3EC3CC4A6EC65366544458898C117F301DA",
+    "level": "compiled",
+    "fits": ["line"],
+    "frame": { "lengthAxis": "+Y", "slope": { "maxRisePerUnit": 0, "via": "roll" } },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropElement_ModifyState", "CSmartPropElement_PickOne", "CSmartPropElement_SmartProp",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_CreateLocator", "CSmartPropOperation_CreateSizer",
+      "CSmartPropOperation_RestoreState", "CSmartPropOperation_Rotate", "CSmartPropOperation_SaveState",
+      "CSmartPropOperation_SetVariable", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "length": { "elementPath": [586], "locator": "sizer_width", "field": "m_vDeltaMax", "component": 1,
+        "default": 32, "min": 64, "max": 320 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": true,
+    "allowAdditionalConfigurations": false,
+    "notes": "带额外嵌套控件的实例不支持改长。"
+  },
+  {
+    "asset": "models/generic/bollard_kit_01/bollard_kit_01.vsmart",
+    "sha256": "17B966D574BEC7F08FDEB4BA0852D0B4518C16378EDA8D6EAC8B434844377432",
+    "level": "fit_verified",
+    "fits": ["line"],
+    "frame": { "lengthAxis": "+Y", "slope": { "maxRisePerUnit": 0, "via": "roll" } },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_CreateLocator", "CSmartPropOperation_CreateSizer",
+      "CSmartPropOperation_Scale", "CSmartPropOperation_SetTintColor", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "length": { "elementPath": [466], "locator": "", "field": "m_vDeltaMax", "component": 1,
+        "default": 128, "min": 256, "max": 420 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": false,
+    "notes": "默认样式为铁链围栏，支持同高端点和 256–420 单位的长度。Hammer 外观已确认，另存待验。"
+  },
+  {
+    "asset": "models/generic/roof_shingles_01/roof_shingles_generic_01.vsmart",
+    "sha256": "7AEB2AA1060B7025EF6E0D05EF3BA4C5433750137152D6B49706EFDB3CEC5B34",
+    "level": "fit_verified",
+    "fits": ["rect"],
+    "frame": { "widthAxis": "+Y", "heightAxis": "-X", "surfaceOffset": 0.5, "horizontalOnly": true,
+      "planeRotationParameter": "exact_rotation_angle" },
+    "classNames": [
+      "CSmartPropElement_FitOnLine", "CSmartPropElement_Group", "CSmartPropElement_Model",
+      "CSmartPropElement_ModifyState", "CSmartPropElement_PickOne", "CSmartPropFilter_VariableValue",
+      "CSmartPropOperation_CreateLocator", "CSmartPropOperation_CreateRotator", "CSmartPropOperation_CreateSizer",
+      "CSmartPropOperation_Rotate", "CSmartPropOperation_SetVariable", "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {
+      "width": { "elementPath": [60, 59], "locator": "Length", "field": "m_vDeltaMin", "component": 0,
+        "default": 128, "min": 128, "max": 384 },
+      "height": { "elementPath": [60, 59], "locator": "Height", "field": "m_vDeltaMin", "component": 1,
+        "default": 128, "min": 80, "max": 176 }
+    },
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": true,
+    "notes": "水平屋面候选，宽度与进深为尺寸手柄值。Hammer 已确认手柄方向。"
+  },
+  {
+    "asset": "models/generic/bird_spikes_01/bird_spikes_01.vsmart",
+    "sha256": "DFDB8067A06E71203BD0B30D43E624EA1B65368F6B9FDC8D914012D200BF781F",
+    "level": "fit_verified",
+    "fits": ["path"],
+    "frame": {},
+    "pathReference": "Spikes_Path",
+    "usesTrace": true,
+    "classNames": [
+      "CSmartPropElement_Group", "CSmartPropElement_Model", "CSmartPropElement_PickOne",
+      "CSmartPropElement_PlaceOnPath", "CSmartPropFilter_VariableValue", "CSmartPropOperation_Rotate",
+      "CSmartPropOperation_Scale", "CSmartPropOperation_TraceInDirection", "CSmartPropOperation_Translate",
+      "CSmartPropRoot"
+    ],
+    "controls": {},
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": false,
+    "notes": "开放的原生路径，防鸟刺接触位置由 Valve 向下采样。Hammer 已确认渲染，折线及曲线保存件均可复读。"
+  },
+  {
+    "asset": "models/de_inferno/railing_kit_01/railing_kit_01_corners.vsmart",
+    "sha256": "13311291E6FB297D11D88FC468DF54CDAC8411D41E394094AA137C0577ABB3B0",
+    "level": "fit_verified",
+    "fits": ["point"],
+    "frame": {},
+    "classNames": [
+      "CSmartPropElement_Group", "CSmartPropElement_Model", "CSmartPropFilter_VariableValue", "CSmartPropRoot"
+    ],
+    "controls": {},
+    "parameters": {},
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": false,
+    "notes": "Inferno 默认样式直角件，沿用资产默认参数，接口位置已复读，用户已确认栏杆外观与碰撞。"
+  },
+  {
+    "asset": "models/generic/interior_lamp_kit_03/interior_lamp_kit_03.vsmart",
+    "sha256": "9E97E1A469881B701700F30E27FE8980380639D82D7C63FC0776F73232B04173",
+    "level": "default_only",
+    "fits": ["point"],
+    "frame": {},
+    "classNames": [
+      "CSmartPropElement_Group", "CSmartPropElement_Model", "CSmartPropElement_ModifyState",
+      "CSmartPropFilter_VariableValue", "CSmartPropOperation_RandomRotation", "CSmartPropOperation_Rotate",
+      "CSmartPropOperation_Translate", "CSmartPropRoot"
+    ],
+    "controls": {},
+    "parameters": { "Enable_Glass": { "id": 21, "type": "bool", "default": true } },
+    "variants": null,
+    "legacyLinear": false,
+    "allowAdditionalConfigurations": true,
+    "notes": "沿用 zoo 类列表的点放置，启用已取证的玻璃布尔参数，等待 Hammer 另存。"
+  }
+]

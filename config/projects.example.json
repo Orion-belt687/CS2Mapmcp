@@ -5,15 +5,29 @@
       "projectId": "my_project",
       "rootPath": "${CS2_GAME_ROOT}/../content/csgo_addons/my_addon_debug",
       "sourceWritesEnabled": false,
+      "assetSources": [{ "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }, { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/core/pak01_dir.vpk" }],
+      "soundToolsGameRoot": "${CS2_GAME_ROOT}",
       "modelAssets": [
         {
           "model": "models/generic/metal_barrel_001/metal_barrel_001.vmdl",
           "classes": ["prop_dynamic", "prop_static", "prop_physics_multiplayer"],
           "source": { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }
+        },
+        {
+          "model": "models/generic/conveyor_control_panel_01/conveyor_emergency_button_01.vmdl",
+          "classes": ["prop_dynamic", "prop_static"],
+          "source": { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }
+        },
+        {
+          "model": "models/generic/conveyor_control_panel_01/conveyor_emergency_button_01_base.vmdl",
+          "classes": ["prop_dynamic", "prop_static"],
+          "source": { "kind": "vpk", "directory": "${CS2_GAME_ROOT}/csgo/pak01_dir.vpk" }
         }
       ],
       "textWritesEnabled": false,
       "buildTasks": [],
+      "mapPresets": [],
+      "deploymentTargets": [],
       "logProfiles": [
         {
           "profileId": "initialization",

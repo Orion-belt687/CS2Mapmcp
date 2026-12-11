@@ -6,7 +6,7 @@ import { digest, within } from './script-project-fs.js';
 import { AppError } from './schemas.js';
 
 export const textMaxBytes = 256 * 1024;
-export async function textPath(config: Config, projectId: string, fileId: string) {
+export async function textPath(config: Config, projectId: string, fileId: string, allowAbsent = false) {
   const p = project(config, projectId), configured = p.textFiles.find(f => f.fileId === fileId);
   if (!configured) throw new AppError('TEXT_FILE_NOT_CONFIGURED', '文本文件未登记；工具不接受任意路径。');
   const root = await realpath(p.rootPath), requested = path.resolve(root, configured.path);
@@ -14,7 +14,11 @@ export async function textPath(config: Config, projectId: string, fileId: string
   await noLinks(requested);
   let actual: string;
   try { actual = await realpath(requested); }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError('TEXT_FILE_NOT_FOUND', '登记的文本文件不存在。'); throw e; }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    if (!allowAbsent) throw new AppError('TEXT_FILE_NOT_FOUND', '登记的文本文件不存在。');
+    actual = path.join(await realpath(path.dirname(requested)),path.basename(requested));
+  }
   if (!within(root, actual)) throw new AppError('PATH_NOT_ALLOWED', '文本文件真实路径越界。');
   return actual;
 }
@@ -60,11 +64,21 @@ export function encodeText(text: string, format: TextFormat) {
   if (result.length > textMaxBytes) throw new AppError('TEXT_INPUT_LIMIT', '候选超过 256 KiB。');
   return result;
 }
+export function textPage(text: string, offset: number, limit: number) {
+  function splitsPair(index: number) {
+    const unit = text.charCodeAt(index);
+    return unit >= 0xdc00 && unit <= 0xdfff;
+  }
+  if (splitsPair(offset)) throw new AppError('INVALID_ARGUMENT', 'offset 位于字符中间，请使用上一页的 nextOffset。');
+  let end = Math.min(text.length, offset + limit);
+  if (splitsPair(end)) end += end === offset + 1 ? 1 : -1;
+  return { offset, totalCharacters: text.length, offsetUnit: 'utf16_code_units', text: text.slice(offset, end),
+    nextOffset: end < text.length ? end : null };
+}
 export async function readRegisteredText(config: Config, input: { projectId: string; fileId: string; expectedSnapshotId?: string; offset: number; limit: number }) {
   const file = await textPath(config, input.projectId, input.fileId), bytes = await readTextBytes(file), snapshotId = digest(bytes), format = decodeText(bytes);
   if (input.expectedSnapshotId && input.expectedSnapshotId !== snapshotId) throw new AppError('TEXT_CHANGED', '文件已变化；不能混合旧快照分页。');
   if (input.offset > 0 && !input.expectedSnapshotId) throw new AppError('SNAPSHOT_REQUIRED', '后续分页必须携带首次读取的 expectedSnapshotId。');
   return { projectId: input.projectId, fileId: input.fileId, snapshotId, encoding: format.encoding, newline: format.newline,
-    totalCharacters: format.text.length, offset: input.offset, offsetUnit: 'utf16_code_units',
-    text: format.text.slice(input.offset, input.offset + input.limit), nextOffset: input.offset + input.limit < format.text.length ? input.offset + input.limit : null };
+    ...textPage(format.text, input.offset, input.limit) };
 }

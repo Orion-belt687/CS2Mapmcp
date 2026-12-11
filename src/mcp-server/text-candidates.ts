@@ -8,12 +8,12 @@ import { AppError, sourceWriteOutput } from './schemas.js';
 import { digest } from './script-project-fs.js';
 import { noLinks } from './patches.js';
 import { runProcess } from './adapter.js';
-import { textCandidateInput, textCommitInput, textRestoreInput, textPlan } from './text-schemas.js';
+import { textCandidateInput, textCommitInput, textRestoreInput, textSnapshot, textPlan } from './text-schemas.js';
 import { textPath, readTextBytes, decodeText, encodeText, normalizeLines } from './text-files.js';
 
 const root = path.join(workspace, '.local/p2/text');
 const absent = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
-async function optionalBytes(file: string) { try { return await readTextBytes(file); } catch (e) { if (absent(e)) return null; throw e; } }
+export async function optionalBytes(file: string) { try { return await readTextBytes(file); } catch (e) { if (absent(e)) return null; throw e; } }
 async function requireHash(file: string, expected: string, code: string, message: string) {
   const bytes = await optionalBytes(file);
   if (!bytes || digest(bytes) !== expected) throw new AppError(code, message);
@@ -39,10 +39,19 @@ async function gitDiff(directory: string) {
 }
 
 export async function createTextCandidate(config: Config, input: z.infer<typeof textCandidateInput>) {
-  const source = await textPath(config, input.projectId, input.fileId), bytes = await readTextBytes(source), format = decodeText(bytes);
-  if (digest(bytes) !== input.snapshotId) throw new AppError('TEXT_CHANGED', '源文件与审阅快照不一致，请重新读取。');
+  const creating = input.snapshotId === 'absent';
+  if ((input.content === undefined) === (input.edits === undefined) || creating && input.content === undefined)
+    throw new AppError('INVALID_ARGUMENT', '新增文件使用 absent 与 content，修改已有文件使用快照与 edits。');
+  const source = await textPath(config,input.projectId,input.fileId,creating);
+  const original = await optionalBytes(source);
+  if ((original === null ? 'absent' : digest(original)) !== input.snapshotId)
+    throw new AppError('TEXT_CHANGED', '目标状态与候选前提不符。');
+  const bytes = original ?? Buffer.alloc(0);
+  const format = decodeText(bytes);
+  if (!creating && input.content !== undefined && format.text.length !== 0)
+    throw new AppError('INVALID_ARGUMENT', '已有非空文本使用 edits；content 仅用于新增或空文本。');
   const replacements: { start: number; end: number; text: string }[] = [];
-  for (const edit of input.edits) {
+  for (const edit of input.edits ?? []) {
     const old = normalizeLines(edit.oldText), next = normalizeLines(edit.newText);
     if (old === next) throw new AppError('TEXT_NO_CHANGE', '替换前后相同。');
     const start = format.normalized.indexOf(old);
@@ -52,23 +61,24 @@ export async function createTextCandidate(config: Config, input: z.infer<typeof 
     if (replacements.some(r => start < r.end && end > r.start)) throw new AppError('TEXT_EDITS_OVERLAP', '替换范围重叠。所有位置均以原快照为准。');
     replacements.push({ start, end, text: next });
   }
-  let next = format.normalized;
+  let next = input.content !== undefined ? normalizeLines(input.content) : format.normalized;
   for (const r of replacements.sort((a, b) => b.start - a.start)) next = next.slice(0, r.start) + r.text + next.slice(r.end);
   const candidate = encodeText(next, format);
   if (digest(candidate) === input.snapshotId) throw new AppError('TEXT_NO_CHANGE', '最终字节没有变化。');
   const planId = randomUUID(), directory = path.join(root, planId), ext = path.extname(source);
   await noLinks(directory); await mkdir(directory, { recursive: true });
   // Publish plan.json last: incomplete directories can never be submitted.
-  await writeFile(path.join(directory, `baseline${ext}`), bytes, { flag: 'wx' });
+  if (!creating) await writeFile(path.join(directory, `baseline${ext}`), bytes, { flag: 'wx' });
   await writeFile(path.join(directory, `candidate${ext}`), candidate, { flag: 'wx' });
   await writeFile(path.join(directory, 'before.txt'), format.normalized, { flag: 'wx' });
   await writeFile(path.join(directory, 'after.txt'), next, { flag: 'wx' });
   const diff = await gitDiff(directory);
-  if (digest(await readTextBytes(source)) !== input.snapshotId) throw new AppError('TEXT_CHANGED', '生成差异期间源文件变化；请重新生成候选。');
+  const current = await optionalBytes(source);
+  if ((current === null ? 'absent' : digest(current)) !== input.snapshotId) throw new AppError('TEXT_CHANGED', '生成差异期间源文件变化；请重新生成候选。');
   await writeFile(path.join(directory, 'changes.patch'), diff, { flag: 'wx' });
   const plan = textPlan.parse({ schemaVersion: 1, status: 'candidate_ready', projectId: input.projectId, fileId: input.fileId, planId,
-    sourcePath: source, sourceSnapshotId: input.snapshotId, candidateSnapshotId: digest(candidate), encoding: format.encoding, newline: format.newline,
-    editCount: input.edits.length, diffSha256: digest(diff), createdAtUtc: new Date().toISOString(), validation: { syntax: 'not_run', build: 'not_run', gameplay: 'not_run' } });
+    sourcePath: source, sourceSnapshotId: input.snapshotId, candidateSnapshotId: digest(candidate), encoding: format.encoding, newline: decodeText(candidate).newline,
+    editCount: input.edits?.length ?? 1, diffSha256: digest(diff), createdAtUtc: new Date().toISOString(), validation: { syntax: 'not_run', build: 'not_run', gameplay: 'not_run' } });
   await writeFile(path.join(directory, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   return { ...plan, candidatePath: path.join(directory, `candidate${ext}`), diffPath: path.join(directory, 'changes.patch'),
     diff, diffFormat: 'git_no_index_utf8_lf_review', sourceUnchanged: true,
@@ -78,7 +88,7 @@ export async function createTextCandidate(config: Config, input: z.infer<typeof 
 export async function writeTextSource(config: Config, action: 'commit' | 'restore', input: z.infer<typeof textRestoreInput> & { candidateSnapshotId?: string }) {
   (action === 'commit' ? textCommitInput : textRestoreInput).parse(input);
   if (!project(config, input.projectId).textWritesEnabled) throw new AppError('TEXT_WRITES_DISABLED', '项目未启用 textWritesEnabled；仍可读取并生成候选。');
-  const source = await textPath(config, input.projectId, input.fileId), directory = path.join(root, input.planId), ext = path.extname(source);
+  const source = await textPath(config, input.projectId, input.fileId, true), directory = path.join(root, input.planId), ext = path.extname(source);
   if (await optionalBytes(path.join(directory, 'batch-membership.json'))) throw new AppError('TEXT_BATCH_MEMBER', '该候选属于多文件批次，请使用批次提交/恢复接口。');
   let plan: z.infer<typeof textPlan>;
   try { plan = textPlan.parse(JSON.parse((await readTextBytes(path.join(directory, 'plan.json'))).toString('utf8'))); }
@@ -96,14 +106,14 @@ export async function writeTextSource(config: Config, action: 'commit' | 'restor
       catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new AppError('SOURCE_BUSY', '文件或计划正在操作，或存在中断锁；需人工核对。'); throw e; }
     }
     if (action === 'commit') {
-      await requireHash(path.join(directory, `baseline${ext}`), plan.sourceSnapshotId, 'BASELINE_CHANGED', '基准副本丢失或变化。');
+      if (plan.sourceSnapshotId !== 'absent') await requireHash(path.join(directory, `baseline${ext}`), plan.sourceSnapshotId, 'BASELINE_CHANGED', '基准副本丢失或变化。');
       const candidate = await requireHash(path.join(directory, `candidate${ext}`), plan.candidateSnapshotId, 'CANDIDATE_CHANGED', '候选丢失或变化。');
       decodeText(candidate);
       await requireHash(path.join(directory, 'changes.patch'), plan.diffSha256, 'TEXT_DIFF_CHANGED', '审阅差异文件丢失或变化，请重新生成候选。');
     }
     const restored = await optionalBytes(path.join(directory, 'restore.json'));
     if (action === 'commit' && restored) throw new AppError('PLAN_ALREADY_RESTORED', '该候选已恢复，不能重新提交；请生成新候选。');
-    const result = sourceWriteOutput.safeParse(await runProcess([`text-${action}`, '--map', source, '--directory', directory, '--query', JSON.stringify({
+    const result = sourceWriteOutput.extend({ beforeSnapshotId:textSnapshot, afterSnapshotId:textSnapshot, backupSnapshotId:textSnapshot }).safeParse(await runProcess([`text-${action}`, '--map', source, '--directory', directory, '--query', JSON.stringify({
       planId: plan.planId, expectedSourceSnapshotId: input.expectedSourceSnapshotId, sourceSnapshotId: plan.sourceSnapshotId,
       candidateSnapshotId: plan.candidateSnapshotId, editorClosed: input.editorClosed
     })]));

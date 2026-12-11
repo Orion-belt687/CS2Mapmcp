@@ -3,20 +3,31 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Datamodel;
 
 namespace Cs2MapAdapter;
 
 internal sealed record GeometryPlan(int SchemaVersion, string SnapshotId, JsonElement Operation, Guid Seed,
-    Guid ParentId, Guid RootId, Guid[] MemberIds, int TargetMemberCount, Guid[] TargetMemberIds, Guid? OriginalInstanceId);
+    Guid ParentId, Guid RootId, Guid[] MemberIds, int TargetMemberCount, Guid[] TargetMemberIds, Guid? OriginalInstanceId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WedgePreview[]? Wedges,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StairPreview? Stairs,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FacePreview? Face,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SmartPropPreview? SmartProp,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CablePreview? Cable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? Streetscape = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RectSmartPropPreview? RectSmartProp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PathSmartPropPreview? PathSmartProp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PointSmartPropPreview? PointSmartProp = null);
 
 internal static class WorldGeometry
 {
-    internal static bool Handles(string? type) => type is "create_world_box" or "create_mesh_group" or "place_instance";
-    private static HashSet<string> Materials(MapDocument doc)
+    internal static bool Handles(string? type) => type is "create_world_box" or "create_world_wedge" or "create_world_face" or "create_mesh_group" or "create_stairs" or "place_instance";
+    internal static HashSet<string> Materials(MapDocument doc)
     {
-        var materials = new HashSet<string>(StringComparer.Ordinal) { "materials/dev/reflectivity_30.vmat", "materials/dev/dev_measuregeneric01.vmat" };
+        var materials = new HashSet<string>(doc.SelectedMaterialHashes.Keys, StringComparer.Ordinal);
+        materials.UnionWith(SurfaceMaterialProfiles.DevelopmentNames);
         foreach (var mesh in doc.Data.AllElements.Where(e => !e.Stub && e.ClassName == "CDmePolygonMesh"))
             if (mesh.TryGetValue("materials", out var raw) && raw is IEnumerable<string> names)
                 foreach (var name in names)
@@ -32,7 +43,7 @@ internal static class WorldGeometry
     }
 
     // Hammer stores a grouped mesh in map space. CMapInstance applies instance * inverse(target pivot).
-    private static Quaternion Rotation(QAngle a)
+    internal static Quaternion Rotation(QAngle a)
     {
         const double rad = Math.PI / 180;
         return Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)(a.Yaw * rad)) *
@@ -48,12 +59,17 @@ internal static class WorldGeometry
             throw new QueryException("INVALID_ARGUMENT", "组合件子网格的地图坐标超出范围。");
         mesh["origin"] = origin;
         var rotation = Quaternion.Normalize(parent * Rotation((QAngle)mesh["angles"]!));
+        mesh["angles"] = Angles(rotation);
+    }
+
+    internal static QAngle Angles(Quaternion rotation)
+    {
         var forward = Vector3.Transform(Vector3.UnitX, rotation);
         var left = Vector3.Transform(Vector3.UnitY, rotation);
         var up = Vector3.Transform(Vector3.UnitZ, rotation);
         float xy = MathF.Sqrt(forward.X * forward.X + forward.Y * forward.Y);
         const float deg = 180 / MathF.PI;
-        mesh["angles"] = new QAngle {
+        return new QAngle {
             Pitch = MathF.Atan2(-forward.Z, xy) * deg,
             Yaw = (xy > 1e-5f ? MathF.Atan2(forward.Y, forward.X) : MathF.Atan2(-left.X, left.Y)) * deg,
             Roll = xy > 1e-5f ? MathF.Atan2(left.Z, up.Z) * deg : 0
@@ -65,7 +81,8 @@ internal static class WorldGeometry
     {
         ConnectionEdits.ValidateDocument(doc, input);
         var op = input.GetProperty("operation").Clone();
-        if (op.GetProperty("coordinateSpace").GetString() != "local") throw new QueryException("INVALID_ARGUMENT", "仅支持局部坐标。");
+        var space = op.GetProperty("type").GetString() == "create_world_cable" ? "world" : "local";
+        if (op.GetProperty("coordinateSpace").GetString() != space) throw new QueryException("INVALID_ARGUMENT", $"坐标空间须为 {space}。");
         var world = PointCreation.World(doc);
         var materials = Materials(doc);
         var used = doc.Data.AllElements.Select(e => e.ID).Append(doc.Data.PrefixElementId).ToHashSet();
@@ -88,23 +105,35 @@ internal static class WorldGeometry
             do id = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(NextBytes()); while (!references.Add(id));
             return id;
         }
-        Element Box(JsonElement box)
+        var wedges = new List<WedgePreview>();
+        string Material(JsonElement part)
         {
-            var material = box.GetProperty("material").GetString();
+            var material = part.GetProperty("material").GetString();
             if (material is null || !materials.Contains(material)) throw new QueryException("MATERIAL_NOT_FOUND", "请从 map_geometry_catalog 选择材质。");
-            var identity = new MeshIdentity(Enumerable.Range(0, BoxGeometry.ElementCount).Select(_ => Id()).ToArray(),
-                Node(), Reference().ToString(CultureInfo.InvariantCulture));
-            return BoxGeometry.Create(doc, identity, box, material, serial,
-                box.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle());
+            return material;
         }
-        Element NewNode(string cls)
+        MeshIdentity AllocateMesh() => new(Enumerable.Range(0, BoxGeometry.ElementCount).Select(_ => Id()).ToArray(),
+                Node(), Reference().ToString(CultureInfo.InvariantCulture));
+        Element Mesh(JsonElement part, bool isWedge, Element? group = null)
+        {
+            var material = Material(part);
+            var identity = AllocateMesh();
+            var wedge = isWedge ? WedgeGeometry.Parse(part, material) : null;
+            var mesh = wedge is not null ? wedge.Create(doc, identity, serial) :
+                BoxGeometry.Create(doc, identity, part, material, serial,
+                    part.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle());
+            if (group is not null) PositionMember(mesh, group);
+            if (wedge is not null) wedges.Add(wedge.Preview(mesh));
+            return mesh;
+        }
+        Element NewNode(string cls, Vector3? origin = null, QAngle? rotation = null)
         {
             var e = new Element(doc.Data, "", Id(), cls);
             e["nodeID"] = Node(); e["referenceID"] = Reference();
             e["children"] = new ElementArray();
             e["variableTargetKeys"] = new StringArray(); e["variableNames"] = new StringArray();
-            e["origin"] = PointFields.Vector(op.GetProperty("origin"));
-            e["angles"] = op.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle();
+            e["origin"] = origin ?? PointFields.Vector(op.GetProperty("origin"));
+            e["angles"] = rotation ?? (op.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle());
             e["scales"] = Vector3.One; e["transformLocked"] = false;
             e["force_hidden"] = false; e["editorOnly"] = false; e["customVisGroup"] = ""; e["randomSeed"] = serial;
             var pin = new Element(doc.Data, "transformPin", Id(), "DmElement");
@@ -113,27 +142,146 @@ internal static class WorldGeometry
             e["transformPin"] = pin;
             return e;
         }
+        Element NativeProp(string model, Vector3 origin, QAngle angles, Vector3 scale, bool solid)
+        {
+            var prop = NewNode("CMapEntity", origin, angles);
+            prop["scales"] = scale;
+            var properties = Streetscape.Entity(doc, prop, Id, "prop_static");
+            properties["model"] = model;
+            properties["solid"] = solid ? "6" : "0";
+            return prop;
+        }
 
         Element root;
         Guid? originalInstanceId = null;
         Guid[] targetMembers = [];
         int targetMemberCount = 0;
+        StairPreview? stairs = null;
+        FacePreview? face = null;
+        SmartPropPreview? smartProp = null;
+        RectSmartPropPreview? rectSmartProp = null;
+        PathSmartPropPreview? pathSmartProp = null;
+        PointSmartPropPreview? pointSmartProp = null;
+        CablePreview? cable = null;
+        object? streetscape = null;
         switch (op.GetProperty("type").GetString())
         {
+            case "place_static_overlay":
+                Material(op);
+                root = NewNode("CMapStaticOverlay");
+                var temporary = StaticOverlay.Create(doc, root, AllocateMesh(), op, serial);
+                var discarded = new[] { temporary.ID, ((Element)temporary["transformPin"]!).ID };
+                foreach (var id in discarded)
+                {
+                    doc.Data.AllElements.Remove(doc.Data.AllElements[id]!, Datamodel.Datamodel.ElementList.RemoveMode.MakeNulls);
+                    added.Remove(id);
+                }
+                break;
             case "create_world_box":
-                root = Box(op);
+            case "create_world_wedge":
+                root = Mesh(op, op.GetProperty("type").GetString() == "create_world_wedge");
+                break;
+            case "create_water_surface":
+            case "fit_window_trim":
+            case "place_climbable_ladder":
+            case "place_railing_run":
+                if (op.TryGetProperty("material", out _)) Material(op);
+                if (op.GetProperty("type").GetString() == "place_climbable_ladder" &&
+                    (!materials.Contains(Streetscape.Clip) || !materials.Contains(Streetscape.Ladder)))
+                    throw new QueryException("MATERIAL_NOT_FOUND", "梯子需要登记 toolsclip 和 toolsinvisibleladder 材质。");
+                root = NewNode(op.GetProperty("type").GetString() == "create_water_surface" ? "CMapEntity" : "CMapGroup",
+                    Vector3.Zero);
+                streetscape = Streetscape.Build(doc, root, op, Id, (center, size, angles, material) =>
+                    BoxGeometry.Create(doc, AllocateMesh(), JsonSerializer.SerializeToElement(new {
+                        origin = LayoutEdits.Vector(center), size = LayoutEdits.Vector(size)
+                    }, JsonFiles.Options), material, serial, angles), NativeProp);
+                break;
+            case "place_fountain_jet":
+                root = NewNode("CMapEntity");
+                var effect = op.GetProperty("effect").GetString();
+                if (effect != Streetscape.Fountain) throw new QueryException("INVALID_ARGUMENT", "喷泉需要已验证的粒子资源。");
+                var particle = Streetscape.Entity(doc, root, Id, "info_particle_system");
+                var active = !op.TryGetProperty("startActive", out var activeField) || activeField.GetBoolean();
+                particle["effect_name"] = effect;
+                particle["start_active"] = active ? "1" : "0";
+                particle["targetname"] = "";
+                streetscape = new { entityId = root.ID, className = "info_particle_system", effect, startActive = active,
+                    origin = op.GetProperty("origin"), angles = op.TryGetProperty("angles", out var effectAngles)
+                        ? PointFields.Angles(effectAngles) : new QAngle() };
+                break;
+            case "place_drainpipe_run":
+                root = NewNode("CMapGroup", Vector3.Zero);
+                root["deformationMode"] = 1;
+                streetscape = Streetscape.Drainpipe(root, op, (model, origin, angles, scale) => NativeProp(model, origin, angles, scale, false));
+                break;
+            case "create_world_face":
+                var polygon = FaceGeometry.Parse(op, Material(op));
+                root = polygon.Create(doc, AllocateMesh(), serial);
+                MeshInspection.ReadMesh(doc, root, out _, allowOpen: true);
+                face = polygon.Preview;
+                break;
+            case "create_world_cylinder":
+            case "create_world_arch":
+                var curved = CurvedGeometry.Parse(op, Material(op));
+                root = curved.Create(doc, AllocateMesh(), serial);
+                MeshInspection.ReadMesh(doc, root, out _);
+                break;
+            case "place_linear_smartprop":
+            case "place_smartprop":
+                var fitKind = op.TryGetProperty("fit", out var fit) ? fit.GetProperty("kind").GetString() : "line";
+                if (fitKind == "rect")
+                    (root, rectSmartProp) = RectSmartProp.Place(doc, op, (origin, rotation) =>
+                        NewNode("CMapSmartProp", origin, rotation), Id, Reference);
+                else if (fitKind == "path")
+                    (root, pathSmartProp) = PathSmartProp.Place(doc, op, (type, origin, rotation) =>
+                        NewNode(type, origin, rotation), Id);
+                else if (fitKind == "point")
+                    (root, pointSmartProp) = SmartPropInstance.PlacePoint(doc, op, (origin, rotation) =>
+                        NewNode("CMapSmartProp", origin, rotation), Id);
+                else
+                {
+                    var line = LinearSmartProp.Placement(op);
+                    root = NewNode("CMapSmartProp", line.Start, line.Angles);
+                    smartProp = LinearSmartProp.Initialize(doc, root, line.Profile, line.Length, Id, Reference());
+                }
+                if (SmartPropOptions.Requested(op)) SmartPropOptions.Apply(doc, root, op, Id, false);
+                break;
+            case "create_world_cable":
+                (root, cable) = CableGeometry.Create(doc, op, Material(op), AllocateMesh(), serial);
                 break;
             case "create_mesh_group":
                 root = NewNode("CMapGroup");
                 root["deformationMode"] = 1;
                 var parts = op.GetProperty("parts");
-                if (parts.GetArrayLength() is < 2 or > 16) throw new QueryException("INVALID_ARGUMENT", "组合件需要 2–16 个长方体。");
+                if (parts.GetArrayLength() is < 2 or > 16) throw new QueryException("INVALID_ARGUMENT", "组合件需要 2–16 个网格。");
                 foreach (var part in parts.EnumerateArray())
                 {
-                    var mesh = Box(part);
-                    PositionMember(mesh, root);
+                    var mesh = Mesh(part, part.TryGetProperty("shape", out var shape) && shape.GetString() == "wedge", root);
                     root.GetArray<Element>("children")!.Add(mesh);
                 }
+                break;
+            case "create_stairs":
+                var dimensions = StairGeometry.Parse(op, materials);
+                root = NewNode("CMapGroup");
+                root["deformationMode"] = 1;
+                root["angles"] = new QAngle { Yaw = dimensions.Yaw };
+                var stairAllocations = new Dictionary<Guid, Guid[]>();
+                Element CreateStep(JsonElement part)
+                {
+                    var start = added.Count;
+                    var step = Mesh(part, false);
+                    stairAllocations.Add(step.ID, added.Skip(start).ToArray());
+                    return step;
+                }
+                void DiscardStep(Element step)
+                {
+                    foreach (var id in stairAllocations[step.ID])
+                    {
+                        doc.Data.AllElements.Remove(doc.Data.AllElements[id]!, Datamodel.Datamodel.ElementList.RemoveMode.MakeNulls);
+                        added.Remove(id);
+                    }
+                }
+                stairs = dimensions.Build(doc, root, CreateStep, DiscardStep);
                 break;
             case "place_instance":
                 var targetId = op.GetProperty("targetGroupId").GetGuid();
@@ -170,6 +318,7 @@ internal static class WorldGeometry
         }
         world.GetArray<Element>("children")!.Add(root);
         return (new(8, doc.FileHash, op, seed, world.ID, root.ID,
-            root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId), added);
+            root.GetArray<Element>("children")!.Select(e => e.ID).ToArray(), targetMemberCount, targetMembers, originalInstanceId,
+            wedges.Count == 0 ? null : wedges.ToArray(), stairs, face, smartProp, cable, streetscape, rectSmartProp, pathSmartProp, pointSmartProp), added);
     }
 }

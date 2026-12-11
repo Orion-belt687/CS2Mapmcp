@@ -2,16 +2,19 @@ import path from 'node:path';
 import { mkdir, open, readdir, lstat, writeFile, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { type Config, project, workspace } from './config.js';
 import { AppError } from './schemas.js';
 import { buildStartInput, buildStatusInput } from './build-schemas.js';
-import { buildRoot, buildDir, safeChild, stableBytes, fileIdentity, makeDirectory, projectRoot, saveRecord, loadBuild, type BuildRecord } from './build-storage.js';
-import { digest, within } from './script-project-fs.js';
-import { textPath } from './text-files.js';
-import { textPlan } from './text-schemas.js';
+import { buildRoot, buildDir, safeChild, stableBytes, fileIdentity, makeDirectory, projectRoot, saveRecord, loadBuild, checkInputBytes, type BuildRecord } from './build-storage.js';
+import { digest, within, key } from './script-project-fs.js';
+
+
 import { analyzeLogText, redactLog } from './log-analysis.js';
 import { readCandidate, loadBatch } from './candidate-workflows.js';
+import { publishedEdit } from './map-edit-input.js';
+import { readPlaytest } from './playtest-storage.js';
 
 export async function startBuild(config: Config, input: z.infer<typeof buildStartInput>) {
   if (input.candidatePlanId && input.candidateBatchId) throw new AppError('BUILD_CANDIDATE_INVALID', '单文件候选与批次不能同时指定。');
@@ -22,6 +25,13 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
   if (process.platform === 'win32' && !/\.exe$/i.test(executable)) throw new AppError('BUILD_EXECUTABLE_NOT_ALLOWED', 'Windows 构建只接受直接 .exe；npm/rollup 请使用 node.exe 加登记 CLI 脚本，不经过 shell。');
   if (/\{[^}]*\}/.test(executable) || task.args.some(v => /\{(?!work\}|output\})[^}]*\}/.test(v)))
     throw new AppError('BUILD_TEMPLATE_INVALID', '只支持固定参数中的 {work}/{output} 占位符。');
+  const selection = input.mapCandidate;
+  if (selection && (task.kind !== 'valve_map' || task.mapId !== selection.mapId))
+    throw new AppError('BUILD_MAP_TASK_MISMATCH', `任务 ${task.taskId} 的地图为 ${task.mapId ?? '未登记'}，请求地图为 ${selection.mapId}，计划为 ${selection.planId}。`);
+  const map = selection && await publishedEdit(config, { projectId: input.projectId, ...selection });
+  const mapEntry = map && path.relative(sourceRoot, map.source).replaceAll('\\', '/');
+  if (mapEntry && !task.args.some(arg => [mapEntry, `{work}/${mapEntry}`].includes(arg.replaceAll('\\', '/'))))
+    throw new AppError('BUILD_MAP_INPUT_MISMATCH', `固定任务参数须引用登记的地图输入 ${mapEntry}。`);
   const tool = await fileIdentity(executable);
   const outputKey = path.resolve(sourceRoot, task.outputDirectory);
   const lockKey = digest(process.platform === 'win32' ? outputKey.toLowerCase() : outputKey), buildId = randomUUID(), directory = buildDir(buildId);
@@ -35,10 +45,11 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
     await held.writeFile(JSON.stringify({ buildId, projectId: input.projectId })); await held.close();
     await makeDirectory(directory); const work = path.join(directory, 'work'); await makeDirectory(work);
     const record: BuildRecord = { schemaVersion: 1, projectId: input.projectId, taskId: input.taskId, buildId, task,
+      ...(task.kind === 'valve_map' && p.deploymentTargets?.some(target => target.mapId === task.mapId && target.mapTaskId === task.taskId) ? { playtest: true } : {}),
       state: 'preparing', createdAtUtc: new Date().toISOString(), finishedAtUtc: null, workerPid: null,
       sourceRoot, lockKey, inputs: [], inputsSha256: '', configSha256: digest(JSON.stringify(task)), executable,
       executableSha256: tool.sha256, toolVersion: null, dependencyVersions: [], candidate: null,
-      candidateBatch: null, exitCode: null, failureCode: null, log: null, artifacts: [], terminationConfirmed: true,
+      mapCandidate: null, candidateBatch: null, exitCode: null, failureCode: null, log: null, artifacts: [], terminationConfirmed: true,
       validation: { build: 'not_run', deployment: 'not_run', gameplay: 'not_run', runtimeIdentity: 'unknown' } };
     await saveRecord(directory, record);
     try {
@@ -51,6 +62,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         if (within(output, from)) return; // Existing outputs never enter a fresh build.
         const info = await lstat(from);
         if (info.isDirectory()) {
+          await makeDirectory(await safeChild(work, relative));
           for (const name of (await readdir(from)).sort()) {
             if (['.git', '.local'].includes(name.toLowerCase())) continue;
             await copy(path.join(relative, name));
@@ -60,7 +72,7 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         if (!info.isFile()) throw new AppError('BUILD_PATH_NOT_ALLOWED', '输入必须是普通文件或目录。');
         if (record.inputs.length >= 10000) throw new AppError('BUILD_INPUT_LIMIT', '输入超过 10000 文件。');
         const b = await stableBytes(from); total += b.bytes.length;
-        if (total > 256 * 1024 * 1024) throw new AppError('BUILD_INPUT_LIMIT', '构建输入总计超过 256 MiB。');
+        checkInputBytes(total);
         const to = await safeChild(work, relative); await makeDirectory(path.dirname(to)); await writeFile(to, b.bytes, { flag: 'wx' });
         const portable = path.relative(sourceRoot, from).replaceAll('\\', '/');
         record.inputs.push({ path: portable, sha256: b.sha256, bytes: b.bytes.length }); originals.set(portable, b.sha256);
@@ -69,8 +81,6 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
             record.dependencyVersions.push({ path: portable, name: pkg.name.slice(0, 256), version: pkg.version.slice(0, 128) }); } catch { /* Hash remains in manifest. */ }
         }
       }
-      for (const relative of task.inputs) await copy(relative);
-      if (!record.inputs.length) throw new AppError('BUILD_INPUT_MISSING', '任务没有有效输入，或输入与输出重叠。');
       const planIds = input.candidatePlanId ? [input.candidatePlanId] : [];
       let batchMembers: { planId: string; sourceSnapshotId: string; candidateSnapshotId: string }[] = [];
       if (input.candidateBatchId) {
@@ -79,26 +89,50 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
         batchMembers = batch.manifest.members;
         record.candidateBatch = { batchId: input.candidateBatchId, batchSnapshotId: batch.batchSnapshotId, planIds };
       }
-      for (const planId of planIds) {
-        const checked = await readCandidate(config, input.projectId, planId, false);
+      const candidates = await Promise.all(planIds.map(planId => readCandidate(config,input.projectId,planId,false)));
+      const newPaths = new Set(candidates.filter(c => c.plan.sourceSnapshotId === 'absent').map(c => key(c.source)));
+      for (const relative of task.inputs) {
+        if (newPaths.has(key(path.resolve(sourceRoot, relative)))) continue;
+        await copy(relative);
+      }
+      if (!record.inputs.length && !newPaths.size) throw new AppError('BUILD_INPUT_MISSING', '任务没有有效输入，或输入与输出重叠。');
+      for (const { plan, source, bytes } of candidates) {
+        const planId = plan.planId;
         const member = batchMembers.find(v => v.planId === planId);
-        if (input.candidateBatchId && (!member || member.sourceSnapshotId !== checked.plan.sourceSnapshotId || member.candidateSnapshotId !== checked.plan.candidateSnapshotId))
+        if (input.candidateBatchId && (!member || member.sourceSnapshotId !== plan.sourceSnapshotId || member.candidateSnapshotId !== plan.candidateSnapshotId))
           throw new AppError('BUILD_CANDIDATE_CHANGED', '批次与候选快照不符。');
-        const candidateDirectory = path.join(workspace, '.local/p2/text', planId);
-        const plan = textPlan.parse(JSON.parse((await stableBytes(path.join(candidateDirectory, 'plan.json'))).bytes.toString('utf8')));
-        if (plan.planId !== planId || plan.projectId !== input.projectId)
-          throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
-        const source = await textPath(config, input.projectId, plan.fileId);
-        if (plan.planId !== planId || plan.projectId !== input.projectId || plan.sourcePath !== source)
-          throw new AppError('BUILD_CANDIDATE_INVALID', '文本候选归属不符。');
         const relative = path.relative(sourceRoot, source).replaceAll('\\', '/'), entry = record.inputs.find(v => v.path === relative);
-        const candidate = await stableBytes(path.join(candidateDirectory, `candidate${path.extname(source)}`));
-        if (!entry || entry.sha256 !== plan.sourceSnapshotId || candidate.sha256 !== plan.candidateSnapshotId)
+
+        if ((entry?.sha256 ?? 'absent') !== plan.sourceSnapshotId)
           throw new AppError('BUILD_CANDIDATE_CHANGED', '候选、原始快照或登记输入不符。');
-        await writeFile(await safeChild(work, relative), candidate.bytes);
-        entry.sha256 = candidate.sha256; entry.bytes = candidate.bytes.length;
+        if (!entry) {
+          if (within(output, source) || !task.inputs.some(dir => within(path.resolve(sourceRoot,dir),source)))
+            throw new AppError('BUILD_CANDIDATE_INVALID', '新增文件须位于登记构建输入内。');
+          await readCandidate(config,input.projectId,planId);
+          if (record.inputs.length >= 10000) throw new AppError('BUILD_INPUT_LIMIT','新增候选超过构建文件数量上限。');
+          await makeDirectory(path.dirname(await safeChild(work,relative)));
+          await writeFile(await safeChild(work,relative),bytes,{flag:'wx'});
+          record.inputs.push({path:relative,sha256:plan.candidateSnapshotId,bytes:bytes.length});
+        } else {
+          await writeFile(await safeChild(work, relative), bytes);
+          entry.sha256 = plan.candidateSnapshotId; entry.bytes = bytes.length;
+        }
         if (!input.candidateBatchId) record.candidate = { planId: plan.planId, fileId: plan.fileId, sourceSnapshotId: plan.sourceSnapshotId, candidateSnapshotId: plan.candidateSnapshotId };
       }
+      if (map && mapEntry && selection) {
+        const entry = record.inputs.find(v => key(path.resolve(sourceRoot, v.path)) === key(map.source));
+        if (!entry || entry.sha256 !== map.rootSourceSnapshotId)
+          throw new AppError('BUILD_MAP_INPUT_MISMATCH', '隔离输入缺少登记源图或源图快照已变化。');
+        const candidate = await stableBytes(map.candidatePath);
+        if (candidate.sha256 !== map.candidateSnapshotId)
+          throw new AppError('CANDIDATE_CHANGED', '地图候选内容与复读报告不符。');
+        await writeFile(await safeChild(work, entry.path), candidate.bytes);
+        entry.sha256 = candidate.sha256;
+        entry.bytes = candidate.bytes.length;
+        record.mapCandidate = { ...selection, inputPath: entry.path, sourceSnapshotId: map.rootSourceSnapshotId,
+          candidateSnapshotId: candidate.sha256, ...(map.baseCandidate ? { baseCandidate: map.baseCandidate } : {}) };
+      }
+      checkInputBytes(record.inputs.reduce((sum, file) => sum + file.bytes, 0));
       for (const [relative, hash] of originals) if ((await fileIdentity(await safeChild(sourceRoot, relative), 16 * 1024 * 1024)).sha256 !== hash)
         throw new AppError('BUILD_INPUT_CHANGED', '准备副本期间源输入变化；请重新构建。');
       record.inputs.sort((a, b) => a.path.localeCompare(b.path)); record.inputsSha256 = digest(JSON.stringify(record.inputs));
@@ -106,16 +140,21 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
       const cwd = await safeChild(work, task.workingDirectory);
       if (!(await lstat(cwd)).isDirectory()) throw new AppError('BUILD_WORKDIR_MISSING', '工作目录不存在于隔离输入中。');
       record.state = 'queued'; await saveRecord(directory, record);
-      const worker = spawn(process.execPath, [path.join(workspace, '.local/dist/src/mcp-server/build-worker.js'), buildId],
+      const worker = spawn(process.execPath, [fileURLToPath(new URL('./build-worker.js', import.meta.url)), buildId],
         { cwd: workspace, shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
       await new Promise<void>((resolve, reject) => { worker.once('spawn', resolve); worker.once('error', reject); });
       worker.unref(); dispatched = true;
       return { projectId: input.projectId, taskId: input.taskId, buildId, state: 'queued', inputsSha256: record.inputsSha256,
-        candidate: record.candidate, candidateBatch: record.candidateBatch, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
+        mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, nextAction: '使用 build_status 查询；不自动部署或启动游戏。' };
     } catch (e) {
       record.state = 'failed'; record.failureCode = e instanceof AppError ? e.code : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'BUILD_INPUT_MISSING' : 'BUILD_PREPARE_FAILED';
+      const missingPath = (e as NodeJS.ErrnoException).path;
+      record.failureMessage = e instanceof AppError ? redactLog(e.message).slice(0, 512)
+        : typeof missingPath === 'string' && within(sourceRoot, missingPath)
+          ? '无法读取构建输入：' + path.relative(sourceRoot, missingPath).slice(0, 450)
+          : '无法准备构建副本，请检查登记的输入和工作目录。';
       record.finishedAtUtc = new Date().toISOString(); record.validation.build = 'failed'; await saveRecord(directory, record);
-      return { projectId: input.projectId, taskId: input.taskId, buildId, state: record.state, failureCode: record.failureCode };
+      return { projectId: input.projectId, taskId: input.taskId, buildId, state: record.state, failureCode: record.failureCode, failureMessage: record.failureMessage };
     }
   } finally { if (!dispatched) { await held.close().catch(() => {}); await unlink(lock); } }
 }
@@ -123,7 +162,11 @@ export async function startBuild(config: Config, input: z.infer<typeof buildStar
 export async function statusBuild(config: Config, input: z.infer<typeof buildStatusInput>) {
   project(config, input.projectId); const { directory, record } = await loadBuild(input.buildId);
   if (record.projectId !== input.projectId) throw new AppError('BUILD_PROJECT_MISMATCH', '构建记录不属于请求项目。');
+  const playtest = record.playtest && record.task.mapId ? await readPlaytest(record.projectId, record.task.mapId) : null;
+  const packageRetired = Boolean(playtest && record.state === 'succeeded' && playtest.latest &&
+    playtest.installing?.buildId !== record.buildId && (playtest.latest !== record.buildId || !playtest.staged));
   for (const artifact of record.artifacts) {
+    if (packageRetired && /\.vpk$/i.test(artifact.path)) continue;
     const actual = await fileIdentity(await safeChild(path.join(directory, 'work', record.task.outputDirectory), artifact.path));
     if (actual.sha256 !== artifact.sha256 || actual.bytes !== artifact.bytes) throw new AppError('BUILD_ARTIFACT_CHANGED', '构建产物已变化，不能沿用成功记录。');
   }
@@ -143,8 +186,9 @@ export async function statusBuild(config: Config, input: z.infer<typeof buildSta
       version: record.task.executable === 'node' && record.task.versionArgs.length === 1 && record.task.versionArgs[0] === '--version' ? record.toolVersion : null,
       versionProbeOutput: record.toolVersion ? redactLog(record.toolVersion).slice(0, 2048) : null },
     dependencies: record.dependencyVersions.slice(0, 20).map(v => ({ ...v, path: redactLog(v.path), name: redactLog(v.name), version: redactLog(v.version) })),
-    dependencyCount: record.dependencyVersions.length, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode,
+    dependencyCount: record.dependencyVersions.length, mapCandidate: record.mapCandidate, candidate: record.candidate, candidateBatch: record.candidateBatch, exitCode: record.exitCode, failureCode: record.failureCode, failureMessage: record.failureMessage,
     artifacts: record.artifacts.slice(0, 32).map(v => ({ ...v, path: redactLog(v.path) })), artifactCount: record.artifacts.length,
+    ...(playtest ? { playtestPackage: packageRetired ? 'retired' : record.state === 'succeeded' ? 'available' : 'unavailable' } : {}),
     metadataTruncated: record.artifacts.length > 32 || record.dependencyVersions.length > 20, log: record.log,
     terminationConfirmed: record.terminationConfirmed, validation: record.validation, diagnostics,
     evidenceBoundary: 'isolated_build_only_no_deployment_or_runtime_load_proof' };

@@ -28,6 +28,7 @@
     },
     {
       "taskId": "map",
+      "mapId": "example",
       "kind": "valve_map",
       "enabled": false,
       "executable": "${CS2_GAME_ROOT}/bin/win64/resourcecompiler.exe",

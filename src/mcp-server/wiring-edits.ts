@@ -13,7 +13,11 @@ const create = z.strictObject({ type: z.literal('create_point_entity'), alias: n
 const mount = z.strictObject({ type: z.literal('set_script_asset'), entityAlias: name, newAsset: assetOperation.shape.newAsset });
 const composedEdge = z.union([add.omit({ targetEntityId: true }).extend({ targetAlias: name }),
   retarget.omit({ targetEntityId: true }).extend({ targetAlias: name })]);
-const compose = z.strictObject({ type: z.literal('compose'), steps: z.tuple([create, mount, composedEdge]) });
+const steps = z.array(z.union([create, mount, composedEdge])).length(3)
+  .refine(value => create.safeParse(value[0]).success && mount.safeParse(value[1]).success
+    && composedEdge.safeParse(value[2]).success, 'steps 必须依次为创建节点、挂载脚本、新增或改接连接')
+  .describe('Exactly three ordered steps: create_point_entity, set_script_asset, then add_connection or retarget_connection.');
+const compose = z.strictObject({ type: z.literal('compose'), steps });
 export const wiringOperation = z.discriminatedUnion('type', [add, remove, retarget, compose]);
 export const wiringDetails = z.object({ sourceEntityId: guid, connectionId: guid, oldTargetId: guid.nullable(), oldTargetName: name.nullable(),
   targetEntityId: guid.nullable(), targetName: name.nullable(), scriptAsset: assetOperation.shape.newAsset.nullable(),

@@ -31,10 +31,18 @@ internal static class MapQueries
         if (input.ValueKind != JsonValueKind.Object) throw new QueryException("INVALID_ARGUMENT", "查询参数必须为 JSON 对象。");
         string? Text(string key) => input.TryGetProperty(key, out var v) ? v.GetString() : null;
         using var doc = Read(path);
+        if (action == "overview") return MapOverview.Read(doc, path, input);
+        if (action == "mesh") return MeshInspection.Read(doc, input);
+        if (action == "mesh-contact") return MeshContact.Inspect(doc, input);
+        if (action == "smartprop") return SmartPropInstance.Inspect(doc, input);
         void CheckSnapshot(string? snapshot)
         {
             if (snapshot != doc.FileHash) throw new QueryException("MAP_CHANGED", "地图快照已变化，请重新查询。");
         }
+        if (action == "summary" && input.TryGetProperty("validateForCreation", out var validate) && validate.ValueKind == JsonValueKind.True)
+            ConnectionEdits.ValidateDocument(doc, input);
+        bool spatial = input.TryGetProperty("spatial", out _);
+        if (spatial && action is "geometry" or "find") return SpatialQuery.Run(doc, path, action, input);
         if (action == "geometry") return WorldGeometry.Catalog(doc);
         var entities = Entities(doc);
         if (action == "summary")
@@ -53,7 +61,10 @@ internal static class MapQueries
                 value["overrideType"] = e.GetOverrideType(a.Key)?.ToString();
                 return value;
             });
-            return new EntityResult(1, doc.FileHash, View(doc, entity), Attributes(entity), Attributes(Properties(entity)), Limitations);
+            var detail = new EntityResult(1, doc.FileHash, View(doc, entity), Attributes(entity), Attributes(Properties(entity)), Limitations);
+            if (spatial) return new { detail.SchemaVersion, detail.SnapshotId, detail.Entity, detail.Attributes, detail.Properties,
+                limitations = new[] { "entity 保存局部值；spatial 按编辑器摆放计算，未应用运行时 parentname。" }, spatial = SpatialQuery.Run(doc, path, action, input) };
+            return detail;
         }
         if (action != "find") throw new QueryException("INVALID_ARGUMENT", "未知查询操作。");
         var className = Text("className");

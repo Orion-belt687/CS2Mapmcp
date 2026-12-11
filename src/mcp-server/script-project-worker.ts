@@ -83,6 +83,10 @@ async function run(config: Config, input: ReturnType<typeof scriptProjectInput.p
     const file = slash(overlay.file);
     if (!within(host.source, file) || !/\.(ts|js)$/i.test(file) || host.replaced.some(v => key(v) === key(file)))
       throw new AppError('CANDIDATE_CHECK_UNSUPPORTED', '候选只能覆盖登记 TS/JS 源码。');
+    if (overlay.baseline === 'absent' && host.optional(file) === undefined) {
+      host.overlay(file, overlay.text, overlay.sha256, overlay.bytes);
+      continue;
+    }
     host.capture(file, host.source);
     const captured = host.captured.get(key(file))!;
     if (captured.sha256 !== overlay.baseline) throw new AppError('INPUT_CHANGED', '候选基准与实际检查源文件不符。');

@@ -15,18 +15,18 @@ internal static class SourceTransactions
         if (!condition) throw new QueryException(code, message);
     }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
-    private static string HashFile(string file)
+    internal static string HashFile(string file)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         return Convert.ToHexString(SHA256.HashData(stream));
     }
-    private static void NoLinks(string file)
+    internal static void NoLinks(string file)
     {
         for (string? current = Path.GetFullPath(file); current is not null; current = Path.GetDirectoryName(current))
             if (File.Exists(current) || Directory.Exists(current))
                 Require((File.GetAttributes(current) & FileAttributes.ReparsePoint) == 0, "PATH_NOT_ALLOWED", "写入路径不允许重定向链接。");
     }
-    private static void EditorClosed()
+    internal static void EditorClosed()
     {
         foreach (var name in new[] { "cs2", "hammer" })
         {
@@ -55,15 +55,17 @@ internal static class SourceTransactions
         var changedCode = text ? "TEXT_CHANGED" : "MAP_CHANGED";
         var planId = input.GetProperty("planId").GetString()!;
         Require(Guid.TryParse(planId, out _), "INVALID_ARGUMENT", "planId 无效。");
-        var wiring = !text && input.TryGetProperty("editSchemaVersion", out var editVersion) && editVersion.GetInt32() == 9;
+        var wiring = !text && input.TryGetProperty("editSchemaVersion", out var editVersion) && editVersion.GetInt32() is >= 1 and <= 10;
+        var promotion = !text && input.TryGetProperty("promotion", out var promoted) && promoted.ValueKind == JsonValueKind.True;
         var expectedDirectory = Path.GetFullPath(text
             ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "text", planId)
+            : promotion ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "promotions", planId)
             : wiring ? Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", "edits", planId)
             : Path.Combine(Directory.GetCurrentDirectory(), ".local", "p2", planId));
         Require(string.Equals(directory, expectedDirectory, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "操作目录与计划编号不一致。");
         var extension = Path.GetExtension(source);
         Require(!text || !File.Exists(Path.Combine(directory, "batch-membership.json")), "TEXT_BATCH_MEMBER", "批次成员不能使用单文件写入接口。");
-        Require(text ? new[] { ".ts", ".js", ".cfg", ".json" }.Contains(extension, StringComparer.OrdinalIgnoreCase)
+        Require(text ? new[] { ".ts", ".js", ".cfg", ".json", ".vsndevts" }.Contains(extension, StringComparer.OrdinalIgnoreCase)
             : extension.Equals(".vmap", StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "文件扩展名不受当前操作支持。");
         Require(!source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "源图不能是该操作目录内的产物。");
         NoLinks(source);
@@ -80,6 +82,9 @@ internal static class SourceTransactions
         var suffix = text ? extension : ".vmap";
         var backup = Path.Combine(directory, stem + "-backup" + suffix);
         var intent = Path.Combine(directory, stem + "-intent.json");
+        var creating = text && originalHash == "absent";
+        if (creating && !restoring) backup += ".absent";
+        string Current() => creating && !File.Exists(source) ? "absent" : HashFile(source);
         var beforeHash = restoring ? candidateHash : originalHash;
         var afterHash = restoring ? originalHash : candidateHash;
         if (File.Exists(recordPath))
@@ -88,8 +93,8 @@ internal static class SourceTransactions
             Require(previous.PlanId == planId && previous.SourcePath == source && previous.BeforeSnapshotId == beforeHash
                 && previous.AfterSnapshotId == afterHash && previous.BackupPath == backup && previous.BackupSnapshotId == beforeHash
                 && previous.Status == (restoring ? "restored" : "committed"), "TRANSACTION_INVALID", "已有记录与当前操作不匹配。");
-            Require(File.Exists(backup) && HashFile(backup) == beforeHash, "BACKUP_CHANGED", "操作备份丢失或变化。");
-            Require(HashFile(source) == afterHash, changedCode, "操作完成后源文件已变化，不能重复应用历史记录。");
+            Require(File.Exists(backup) && (creating && !restoring ? new FileInfo(backup).Length == 0 : HashFile(backup) == beforeHash), "BACKUP_CHANGED", "操作备份丢失或变化。");
+            Require(Current() == afterHash, changedCode, "操作完成后源文件已变化，不能重复应用历史记录。");
             Require(suppliedHash == beforeHash || suppliedHash == afterHash, changedCode, "重试快照与本次操作不符。");
             return previous;
         }
@@ -104,7 +109,34 @@ internal static class SourceTransactions
             var commit = ReadJson<SourceWriteResult>(commitPath);
             Require(commit.PlanId == planId && commit.SourcePath == source && commit.Status == "committed"
                 && commit.BeforeSnapshotId == originalHash && commit.AfterSnapshotId == candidateHash
-                && commit.BackupPath == Path.Combine(directory, "commit-backup" + suffix), "TRANSACTION_INVALID", "提交记录不匹配。");
+                && commit.BackupPath == Path.Combine(directory, "commit-backup" + suffix + (creating ? ".absent" : "")), "TRANSACTION_INVALID", "提交记录不匹配。");
+        }
+        if (creating)
+        {
+            Require(Current() == beforeHash && !Directory.Exists(source), changedCode, "新增文件路径状态已变化。");
+            var staged = Path.Combine(Path.GetDirectoryName(source)!, $".mcp-{planId}-{stem}.tmp");
+            NoLinks(staged);
+            if (restoring)
+            {
+                using var handle = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                Require(Convert.ToHexString(SHA256.HashData(handle)) == candidateHash, changedCode, "文件已修改。");
+                File.Copy(source, backup, false);
+                File.Delete(source);
+            }
+            else
+            {
+                var contents = File.ReadAllBytes(Path.Combine(directory, "candidate" + suffix));
+                Require(contents.Length <= 256 * 1024 && Hash(contents) == candidateHash, "CANDIDATE_CHANGED", "新增内容发生变化。");
+                WriteNew(staged, contents);
+                try { WriteNew(backup, []); File.Move(staged, source); }
+                finally { if (File.Exists(staged)) File.Delete(staged); }
+            }
+            Require(Current() == afterHash, "RECOVERY_REQUIRED", "新增文件事务结果与预期不符。");
+            var result = new SourceWriteResult(1, restoring ? "restored" : "committed", planId, source, beforeHash, afterHash,
+                backup, beforeHash, "no_cs2_or_hammer_process", DateTimeOffset.UtcNow.ToString("O"));
+            WriteNew(recordPath + ".tmp", JsonSerializer.SerializeToUtf8Bytes(result, JsonFiles.Options));
+            File.Move(recordPath + ".tmp", recordPath);
+            return result;
         }
         var replacementPath = Path.Combine(directory, (restoring ? "commit-backup" : "candidate") + suffix);
         Require(File.Exists(replacementPath), restoring ? "BACKUP_CHANGED" : "CANDIDATE_CHANGED", "替换用文件不存在。");
@@ -150,7 +182,7 @@ internal static class SourceTransactions
             Require(HashFile(source) == beforeHash, changedCode, "替换前源文件发生变化。");
             replacementStarted = true;
             File.Replace(stage, source, null);
-            Require(HashFile(source) == afterHash, "RECOVERY_REQUIRED", "替换后哈希不符，请检查源图及备份。");
+            Require(Current() == afterHash, "RECOVERY_REQUIRED", "替换后哈希不符，请检查源图及备份。");
             var result = new SourceWriteResult(1, restoring ? "restored" : "committed", planId, source, beforeHash, afterHash,
                 backup, beforeHash, "no_cs2_or_hammer_process", DateTimeOffset.UtcNow.ToString("O"));
             var tempReport = recordPath + ".tmp";

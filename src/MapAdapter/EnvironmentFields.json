@@ -1,0 +1,433 @@
+{
+  "env_sky": {
+    "skyname": {
+      "type": "material",
+      "default": "materials/dev/default_sky.vmat"
+    },
+    "tint_color": {
+      "type": "color",
+      "default": [
+        255,
+        255,
+        255
+      ]
+    },
+    "brightnessscale": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    "StartDisabled": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "light_environment": {
+    "color": {
+      "type": "color",
+      "default": [
+        255,
+        255,
+        255
+      ]
+    },
+    "brightness": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 100000
+    },
+    "directlight": {
+      "type": "enum",
+      "default": 3,
+      "values": [
+        0,
+        1,
+        3
+      ]
+    },
+    "skytexture": {
+      "type": "skyReference",
+      "default": ""
+    },
+    "skytexturescale": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    "skycolor": {
+      "type": "color",
+      "default": [
+        255,
+        255,
+        255
+      ]
+    },
+    "skyintensity": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "env_gradient_fog": {
+    "fogcolor": {
+      "type": "color",
+      "default": [
+        255,
+        255,
+        255
+      ]
+    },
+    "fogstrength": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    "fogmaxopacity": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    "fogstart": {
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 32768
+    },
+    "fogend": {
+      "type": "number",
+      "default": 4000,
+      "min": 0,
+      "max": 32768
+    },
+    "fogfalloffexponent": {
+      "type": "number",
+      "default": 2,
+      "min": 0.01,
+      "max": 100
+    },
+    "heightfog": {
+      "type": "boolean",
+      "default": true
+    },
+    "fogstartheight": {
+      "type": "number",
+      "default": 0,
+      "min": -32768,
+      "max": 32768
+    },
+    "fogendheight": {
+      "type": "number",
+      "default": 4000,
+      "min": -32768,
+      "max": 32768
+    },
+    "fogverticalexponent": {
+      "type": "number",
+      "default": 2,
+      "min": 0.01,
+      "max": 100
+    },
+    "fadetime": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 3600
+    },
+    "farz": {
+      "type": "number",
+      "default": -1,
+      "min": -1,
+      "max": 32768
+    },
+    "StartDisabled": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "env_cubemap_fog": {
+    "cubemapfogsource": {
+      "type": "enum",
+      "default": 1,
+      "values": [
+        1,
+        2
+      ]
+    },
+    "cubemapfogskyentity": {
+      "type": "skyReference",
+      "default": ""
+    },
+    "cubemapfogskymaterial": {
+      "type": "material",
+      "default": ""
+    },
+    "cubemapfoglodbiase": {
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    "cubemapfogstartdistance": {
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 32768
+    },
+    "cubemapfogenddistance": {
+      "type": "number",
+      "default": 4000,
+      "min": 0,
+      "max": 32768
+    },
+    "cubemapfogfalloffexponent": {
+      "type": "number",
+      "default": 2,
+      "min": 0.01,
+      "max": 100
+    },
+    "cubemapfogmaxopacity": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    "cubemapheightfog": {
+      "type": "boolean",
+      "default": true
+    },
+    "cubemapfogheightstart": {
+      "type": "number",
+      "default": 0,
+      "min": -32768,
+      "max": 32768
+    },
+    "cubemapfogheightend": {
+      "type": "number",
+      "default": 4000,
+      "min": -32768,
+      "max": 32768
+    },
+    "cubemapfogheightexponent": {
+      "type": "number",
+      "default": 2,
+      "min": 0.01,
+      "max": 100
+    },
+    "StartDisabled": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "post_processing_volume": {
+    "master": {
+      "type": "boolean",
+      "default": false
+    },
+    "postprocessing": {
+      "type": "postprocessing",
+      "default": ""
+    },
+    "minexposure": {
+      "type": "number",
+      "default": 1,
+      "min": 0.0001,
+      "max": 100
+    },
+    "maxexposure": {
+      "type": "number",
+      "default": 1,
+      "min": 0.0001,
+      "max": 100
+    },
+    "enableexposure": {
+      "type": "boolean",
+      "default": true
+    },
+    "exposurespeedup": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    "exposurespeeddown": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    "fadetime": {
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 3600
+    }
+  },
+  "env_combined_light_probe_volume": {
+    "box_mins": {
+      "type": "vector",
+      "default": [
+        -72,
+        -72,
+        -72
+      ],
+      "min": -32768,
+      "max": 32768
+    },
+    "box_maxs": {
+      "type": "vector",
+      "default": [
+        72,
+        72,
+        72
+      ],
+      "min": -32768,
+      "max": 32768
+    },
+    "voxel_size": {
+      "type": "enum",
+      "default": 48,
+      "values": [
+        6,
+        12,
+        24,
+        48,
+        108
+      ]
+    },
+    "indoor_outdoor_level": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        -2,
+        -1,
+        0,
+        1,
+        2
+      ]
+    },
+    "flood_fill": {
+      "type": "boolean",
+      "default": true
+    },
+    "voxelize": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "light_barn": {
+    "brightness_units": {
+      "type": "enum",
+      "default": 1,
+      "values": [1]
+    },
+    "brightness_lumens": {
+      "type": "number",
+      "default": 224,
+      "min": 0,
+      "max": 4000
+    },
+    "range": {
+      "type": "number",
+      "default": 256,
+      "min": 2,
+      "max": 32768
+    },
+    "colormode": {
+      "type": "enum",
+      "default": 0,
+      "values": [0]
+    },
+    "color": {
+      "type": "color",
+      "default": [255, 255, 255]
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "clientSideEntity": {
+      "type": "boolean",
+      "default": true
+    },
+    "directlight": {
+      "type": "enum",
+      "default": 1,
+      "values": [1]
+    },
+    "castshadows": {
+      "type": "enum",
+      "default": 2,
+      "values": [0, 2]
+    },
+    "luminaire_shape": {
+      "type": "enum",
+      "default": 1,
+      "values": [1]
+    },
+    "luminaire_size": {
+      "type": "number",
+      "default": 4,
+      "min": 0,
+      "max": 90
+    },
+    "size_params": {
+      "type": "vector",
+      "default": [16, 16, 0.0625],
+      "min": 0,
+      "max": 1024
+    }
+  },
+  "light_omni2": {
+    "brightness_units": {
+      "type": "enum",
+      "default": 1,
+      "values": [
+        1
+      ]
+    },
+    "brightness_lumens": {
+      "type": "number",
+      "default": 600,
+      "min": 0,
+      "max": 4000
+    },
+    "range": {
+      "type": "number",
+      "default": 256,
+      "min": 2,
+      "max": 32768
+    },
+    "color": {
+      "type": "color",
+      "default": [
+        255,
+        255,
+        255
+      ]
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "directlight": {
+      "type": "enum",
+      "default": 2,
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ]
+    }
+  }
+}

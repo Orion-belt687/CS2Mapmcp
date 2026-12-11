@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { analyzePlaytest } from '../src/mcp-server/playtest-log.js';
+
+const boundary = 'P8B_RUN_FIRST', expected = { boundary, scriptVersion: 'hall1' };
+const hit = '11/17 12:01:00 [VScript] [p8b:hall1] SpawnChicken returned 1';
+const marker = '11/17 12:01:00 [Console] ' + boundary;
+const read = (...lines: string[]) => analyzePlaytest(Buffer.from(lines.join('\n')), expected);
+assert.equal(read(hit).status, 'boundary_missing');
+assert.equal(read(hit, marker).status, 'no_callback');
+assert.equal(read(marker, '[Chat] ' + hit, '> echo ' + hit).status, 'no_callback');
+assert.equal(read(marker, hit.replace('hall1','old')).status, 'script_mismatch');
+const oldScript = '11/17 04:05:58 [cs_script] [p7c] SpawnChicken returned 1';
+assert.equal(read(oldScript).status, 'boundary_missing');
+assert.equal(read(marker, oldScript).status, 'script_mismatch');
+assert.equal(read(marker, hit.replace('[VScript]', '[cs_script]')).status, 'returned_positive');
+assert.equal(read(marker, hit.replace('returned 1','returned 0')).status, 'returned_zero');
+assert.equal(read(marker, hit, hit).status, 'multiple_callbacks');
+assert.equal(read(marker, hit, marker).status, 'boundary_repeated');
+assert.equal(read(marker, '[p8b:hall1] activated', hit).status, 'reload_after_boundary');
+const r = read(hit, marker, hit, 'P8B_RUN_SECOND', hit);
+assert.equal(r.status, 'returned_positive');
+assert.deepEqual(r.callbacks,[{line:3,version:'hall1',returned:1}]);
+console.log('P8-B archive boundary and script version checks passed');

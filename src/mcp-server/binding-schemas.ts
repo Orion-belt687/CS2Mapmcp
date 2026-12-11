@@ -1,12 +1,12 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { id, guid, snapshot } from './schemas.js';
+import { id, guid, mapQueryInput, snapshot } from './schemas.js';
 const relative = z.string().min(1).max(1024).refine(s => !/^(?:[\\/]|[A-Za-z]:)/.test(s) && !s.includes(':'));
 export const analysisProfile = z.object({ profileId: id, mapId: id, scriptProjectId: id,
   scriptEntityName: z.string().min(1), scriptAsset: relative,
   scriptArtifactRoot: z.string().refine(path.isAbsolute, '编译产物根须为绝对路径').optional(),
   resourceRoot: relative.default('.'), resources: z.array(z.object({ resourceId: id, path: relative }).strict()).max(128).default([]) }).strict();
-export const connectionInput = z.object({ projectId: id, mapId: id, snapshotId: snapshot,
+export const connectionInput = mapQueryInput.extend({ snapshotId: snapshot,
   entityId: guid.optional(), direction: z.enum(['outgoing', 'incoming', 'both']).default('outgoing'),
   limit: z.number().int().min(1).max(100).default(50), cursor: z.string().max(8192).optional() }).strict();
 export const bindingsInput = z.object({ projectId: id, profileId: id, entityId: guid.optional(),

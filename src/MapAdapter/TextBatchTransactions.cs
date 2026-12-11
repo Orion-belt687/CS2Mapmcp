@@ -10,7 +10,8 @@ internal static class TextBatchTransactions
     private sealed record Manifest(int SchemaVersion, string ProjectId, string BatchId, string CreatedAtUtc, Member[] Members);
     private sealed record Journal(int SchemaVersion, string BatchId, string ManifestHash, string Status, string Action, int Completed, string UpdatedAtUtc);
     private static void Need(bool condition, string code, string message) { if (!condition) throw new QueryException(code, message); }
-    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    private static string Hash(byte[]? bytes) => bytes is null ? "absent" : Convert.ToHexString(SHA256.HashData(bytes));
+    private static string State(string file) => File.Exists(file) ? Hash(Read(file)) : "absent";
     private static byte[] Read(string file)
     {
         Links(file); using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
@@ -55,7 +56,7 @@ internal static class TextBatchTransactions
         if (action == "commit") Need(journal is null || journal.Status == "committed", "RECOVERY_REQUIRED", "该批次已执行或中断，不可重新提交。");
         else if (!recovery) Need(journal?.Status is "committed" or "restored", "RECOVERY_REQUIRED", "仅可整批恢复完整提交；中断请显式 recover。");
         else Need(journal is not null, "NOT_COMMITTED", "没有可核对的批次写入日志。");
-        var held = new List<FileStream>(); var replacements = new List<byte[]>(); var current = new List<byte[]>();
+        var held = new List<FileStream>(); var replacements = new List<byte[]?>(); var current = new List<byte[]?>();
         var stages = new List<string>(); var completed = 0; var started = false;
         void Save(string state)
         {
@@ -68,22 +69,29 @@ internal static class TextBatchTransactions
             for (var i = 0; i < manifest.Members.Length; i++)
             {
                 var m = manifest.Members[i]; var source = Path.GetFullPath(m.SourcePath); Links(source);
-                Need(new[] { ".ts", ".js", ".cfg", ".json" }.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "批次扩展名不支持。");
+                Need(new[] { ".ts", ".js", ".cfg", ".json", ".vsndevts" }.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase), "PATH_NOT_ALLOWED", "批次扩展名不支持。");
                 var planDirectory = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), ".local/p2/text", m.PlanId));
                 Need(Guid.TryParse(m.PlanId, out _) && !source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "BATCH_INVALID", "批次成员身份无效。");
                 Links(planDirectory);
-                var stream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); held.Add(stream);
-                Need(stream.Length <= 256 * 1024, "TEXT_INPUT_LIMIT", "源文件过大。");
-                using var buffer = new MemoryStream(); stream.CopyTo(buffer); var bytes = buffer.ToArray(); current.Add(bytes);
+                byte[]? bytes = null;
+                if (File.Exists(source))
+                {
+                    var stream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                    held.Add(stream);
+                    Need(stream.Length <= 256 * 1024, "TEXT_INPUT_LIMIT", "源文件过大。");
+                    using var buffer = new MemoryStream(); stream.CopyTo(buffer); bytes = buffer.ToArray();
+                }
+                Need(!Directory.Exists(source), "TEXT_CHANGED", "目标被目录占用。");
+                current.Add(bytes);
                 var now = Hash(bytes); var expected = restoring ? m.CandidateSnapshotId : m.SourceSnapshotId;
                 var already = journal?.Status == terminal;
                 if (already) expected = restoring ? m.SourceSnapshotId : m.CandidateSnapshotId;
                 Need(recovery && !already ? now == m.SourceSnapshotId || now == m.CandidateSnapshotId : now == expected, "TEXT_CHANGED", "批次至少一个源文件有后续修改；没有替换任何文件。");
                 var backup = Path.Combine(directory, $"backup-{i}{Path.GetExtension(source)}");
-                byte[] next;
+                byte[]? next;
                 if (restoring || already)
                 {
-                    var saved = recovery && !File.Exists(backup) && now == m.SourceSnapshotId ? bytes : Read(backup);
+                    var saved = m.SourceSnapshotId == "absent" ? null : recovery && !File.Exists(backup) && now == m.SourceSnapshotId ? bytes : Read(backup);
                     Need(Hash(saved) == m.SourceSnapshotId, "BACKUP_CHANGED", "批次原始备份变化。");
                     next = restoring ? saved : bytes;
                 }
@@ -104,25 +112,36 @@ internal static class TextBatchTransactions
             if (journal?.Status == terminal) return new { schemaVersion = 1, status = terminal, batchId, reused = true, files = manifest.Members.Length };
             // Save all original backups before publishing intent or replacing the first member.
             Save("preparing"); started = true;
-            if (!restoring) for (var i = 0; i < current.Count; i++) NewFile(Path.Combine(directory, $"backup-{i}{Path.GetExtension(manifest.Members[i].SourcePath)}"), current[i]);
+            if (!restoring)
+            {
+                for (var i = 0; i < current.Count; i++)
+                    if (current[i] is byte[] originalBytes)
+                        NewFile(Path.Combine(directory, $"backup-{i}{Path.GetExtension(manifest.Members[i].SourcePath)}"), originalBytes);
+            }
             else for (var i = 0; i < current.Count; i++)
             {
                 var before = Path.Combine(directory, $"{action}-backup-{i}{Path.GetExtension(manifest.Members[i].SourcePath)}");
-                if (!File.Exists(before)) NewFile(before, current[i]);
+                if (current[i] is byte[] beforeBytes && !File.Exists(before)) NewFile(before, beforeBytes);
                 var original = Path.Combine(directory, $"backup-{i}{Path.GetExtension(manifest.Members[i].SourcePath)}");
-                if (recovery && !File.Exists(original)) NewFile(original, replacements[i]);
+                if (recovery && replacements[i] is byte[] savedBytes && !File.Exists(original)) NewFile(original, savedBytes);
             }
             Save(restoring ? "restoring" : "committing"); started = true;
             for (var i = 0; i < current.Count; i++)
             {
-                var m = manifest.Members[i]; Stopped(); Need(Hash(Read(m.SourcePath)) == Hash(current[i]), "TEXT_CHANGED", "替换前源文件变化。");
+                var m = manifest.Members[i]; Stopped(); Need(State(m.SourcePath) == Hash(current[i]), "TEXT_CHANGED", "替换前源文件变化。");
                 if (Hash(current[i]) == Hash(replacements[i])) { completed++; Save(restoring ? "restoring" : "committing"); continue; }
                 if (File.Exists(stages[i])) File.Delete(stages[i]);
-                NewFile(stages[i], replacements[i]); File.Replace(stages[i], m.SourcePath, null);
-                Need(Hash(Read(m.SourcePath)) == Hash(replacements[i]), "RECOVERY_REQUIRED", "替换后哈希不符。");
+                if (replacements[i] is byte[] replacement)
+                {
+                    NewFile(stages[i], replacement);
+                    if (current[i] is null) File.Move(stages[i], m.SourcePath);
+                    else File.Replace(stages[i], m.SourcePath, null);
+                }
+                else File.Delete(m.SourcePath);
+                Need(State(m.SourcePath) == Hash(replacements[i]), "RECOVERY_REQUIRED", "替换后哈希不符。");
                 completed++; Save(restoring ? "restoring" : "committing");
             }
-            for (var i = 0; i < current.Count; i++) Need(Hash(Read(manifest.Members[i].SourcePath)) == Hash(replacements[i]), "RECOVERY_REQUIRED", "批次结束时有成员发生变化。");
+            for (var i = 0; i < current.Count; i++) Need(State(manifest.Members[i].SourcePath) == Hash(replacements[i]), "RECOVERY_REQUIRED", "批次结束时有成员发生变化。");
             Save(terminal);
             return new { schemaVersion = 1, status = terminal, batchId, reused = false, files = completed, editorCheck = "no_cs2_hammer_csgocfg", completedAtUtc = DateTimeOffset.UtcNow.ToString("O") };
         }

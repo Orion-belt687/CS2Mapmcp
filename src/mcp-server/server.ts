@@ -1,106 +1,24 @@
-import { connectionInput, bindingsInput, assetInput } from './binding-schemas.js';
-import { getConnections, checkBindings, inspectAsset } from './script-bindings.js';
-import { captureInput, listInput, readInput, captureApi, listApi, readApi } from './api-snapshots.js';
-import { diffInput, diffApi } from './api-diff.js';
-import { textReadInput, textCandidateInput, textCommitInput, textRestoreInput } from './text-schemas.js';
-import { readRegisteredText } from './text-files.js';
-import { createTextCandidate, writeTextSource } from './text-candidates.js';
-import { debugProfileInput, debugStatusInput, debugSessionInput, debugListInput, logAnalyzeInput,
-  debugPreview, debugLaunch, debugStatus, debugArchive, debugClose, debugList, logAnalyze, discoverDebug } from './debug-tools.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { z } from 'zod';
-import { loadConfig, mapPath, project } from './config.js';
-import { query, runProcess } from './adapter.js';
-import { AppError, id, mapInput, findInput, getInput, summaryOutput, findOutput, getOutput } from './schemas.js';
-import { planInput, applyInput, commitInput, restoreInput } from './schemas.js';
-import { planEdit, applyEdit, editInput } from './connection-edits.js';
-import { catalogInput, entityCatalog } from './point-entities.js';
-import { geometryCatalog } from './world-geometry.js';
-import { planPatch, applyPatch } from './patches.js';
-import { writeSource } from './source-writes.js';
-import { apiLookupInput, scriptCheckInput, lookupApi, checkScript } from './scripts.js';
-import { checkScriptProject } from './script-projects.js';
-import { scriptProjectInput } from './script-project-schemas.js';
-import { buildStartInput, buildStatusInput } from './build-schemas.js';
-import { startBuild, statusBuild } from './build-tools.js';
-import { batchCreateInput, batchWriteInput, candidateCheckInput, createBatch, writeBatch, checkCandidates } from './candidate-workflows.js';
+import { loadConfig } from './config.js';
+import { instructions, registerPrompts } from './guidance.js';
+import { createToolRegistrar } from './tools/register-tool.js';
+import { registerProjectTools } from './tools/project-tools.js';
+import { registerMapTools } from './tools/map-tools.js';
+import { registerAssetTools } from './tools/asset-tools.js';
+import { registerScriptTools } from './tools/script-tools.js';
+import { registerTextTools } from './tools/text-tools.js';
+import { registerDebugTools } from './tools/debug-tools.js';
+import { ToolHintStdioTransport } from './tools/tool-hint-transport.js';
 
 const config = await loadConfig();
-const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' });
-function register<S extends z.ZodRawShape>(name: string, description: string, schema: z.ZodObject<S>, handler: (input: z.infer<typeof schema>) => Promise<object>, readOnlyHint = true, idempotentHint = true, destructiveHint = false, openWorldHint = false) {
-  server.registerTool<z.ZodRawShape, z.ZodObject<S>>(name, { description, inputSchema: schema, annotations: { readOnlyHint, destructiveHint, idempotentHint, openWorldHint } }, async (input) => {
-    try {
-      const output = await handler(schema.parse(input));
-      return { content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output as Record<string, unknown> };
-    } catch (e) {
-      const output = { status: 'error', operation: name, code: e instanceof AppError ? e.code : e instanceof z.ZodError ? 'INVALID_ARGUMENT' : 'INTERNAL_ERROR', message: e instanceof Error ? e.message : String(e) };
-      return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output };
-    }
-  });
-}
-register('project_inspect', '列出项目配置的地图及 adapter 可用状态。', z.object({ projectId: id }).strict(), async ({ projectId }) => {
-  const p = project(config, projectId);
-  let adapterAvailable = false;
-  try { z.object({ schemaVersion: z.literal(1), queries: z.array(z.string()) }).parse(await runProcess(['capabilities'])); adapterAvailable = true; } catch { /* reported explicitly */ }
-  return { projectId, maps: p.maps.map(m => ({ mapId: m.mapId })), adapterAvailable, querySupport: ['summary', 'find', 'get', 'geometry'], readOnly: false, patchSupport: ['plan', 'candidate', 'commit', 'restore'], sourceOverwriteSupported: true, sourceWritesEnabled: p.sourceWritesEnabled,
-    textWritesEnabled: p.textWritesEnabled, textFiles: p.textFiles, textSupport: ['read', 'create_candidate', 'commit_candidate', 'restore_backup', 'create_batch', 'check_candidates', 'commit_batch', 'restore_batch', 'recover_batch'],
-    debug: await discoverDebug(config, projectId),
-    buildTasks: p.buildTasks.map(t => ({ taskId: t.taskId, kind: t.kind, enabled: t.enabled })),
-    logProfiles: p.logProfiles.map(x => ({ profileId: x.profileId, analysisProfileId: x.analysisProfileId, phases: x.phases.map(v => ({ phaseId: v.phaseId })), bundles: x.bundles.map(v => ({ bundleId: v.bundleId })) })),
-    analysisProfiles: p.analysisProfiles.map(x => ({ profileId: x.profileId, mapId: x.mapId, scriptProjectId: x.scriptProjectId, scriptEntityName: x.scriptEntityName, scriptAsset: x.scriptAsset, resources: x.resources })), scriptsConfigured: !!p.scripts, scripts: p.scripts?.files.map(s => ({ scriptId: s.scriptId })) ?? [],
-    scriptSupport: p.scripts ? ['api_lookup', 'check', 'check_project', 'api_capture', 'api_list', 'api_read', 'api_diff'] : [],
-    scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
-});
-register('map_summary', '读取当前地图快照和统计，不包含实体列表。', mapInput, async input => query('summary', await mapPath(config, input.projectId, input.mapId), {}, summaryOutput));
-register('map_find_entities', '按 classname/targetname 精确匹配；局部坐标；翻页须保留筛选条件与 limit。', findInput,
-  async input => query('find', await mapPath(config, input.projectId, input.mapId), input, findOutput));
-register('map_get_entity', '按实体 UUID 和快照读取属性、局部朝向及直接父级。属性 float 使用 IEEE754 十六进制位模式。', getInput,
-  async input => query('get', await mapPath(config, input.projectId, input.mapId), input, getOutput));
-register('map_plan_patch', '预览单个 CT 出生点局部位置修改；保存计划和基准副本，不生成候选、不覆盖源图。', planInput,
-  input => planPatch(config, input), false, false);
-register('map_apply_patch', '应用已有计划，仅在 .local/p2 生成独立候选地图，不覆盖源图。重复成功计划返回原结果。', applyInput,
-  input => applyPatch(config, input), false, true);
-register('map_entity_catalog', '列出实体类和可用字段。传 projectId 列出可放置模型与支持的类。', catalogInput, input => entityCatalog(config, input));
-register('map_geometry_catalog', '读取地图快照、可用材质和可实例化的 world 直属组。', mapInput,
-  async input => query('geometry', await mapPath(config, input.projectId, input.mapId), {}, geometryCatalog));
-register('map_plan_edit', '规划实体、模型及世界几何编辑。按钮接脚本支持 add_connection、remove_connection、retarget_connection；compose 可在同一候选内建点、挂脚本并连线。', editInput,
-  input => planEdit(config, input), false, false);
-register('map_apply_edit', '复核地图编辑计划并生成独立 VMAP 候选和字段差异。', applyInput,
-  input => applyEdit(config, input), false, true);
-register('map_commit_candidate', '将指定候选替换为配置中的源图，先保存备份。仅在用户要求提交且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
-  input => writeSource(config, 'commit', input), false, true, true);
-register('map_restore_backup', '恢复该计划提交前的源图，先备份当前文件。只撤销对应提交；有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', restoreInput,
-  input => writeSource(config, 'restore', input), false, true, true);
-register('script_api_lookup', '查询配置的本机 point_script.d.ts；返回直接声明、来源行号和 API 基线，不执行脚本。', apiLookupInput,
-  input => lookupApi(config, input));
-register('script_check', '只读检查一个已配置的 JS 脚本；使用本机 API 声明，返回语法和类型诊断；不执行或编译游戏资源。', scriptCheckInput,
-  input => checkScript(config, input));
-register('script_check_project', '只读检查已配置的 TS/JS 入口及依赖；以本机声明替换旧 API，返回原始源码诊断与覆盖范围。缺依赖不代表通过，不执行源码或构建。', scriptProjectInput,
-  input => checkScriptProject(config, input));
-register('script_api_capture', '保存配置的本机 API 声明和配套配置快照；写入本地历史记录，不覆盖已有基线。', captureInput, input => captureApi(config, input), false, true);
-register('script_api_list', '列出本项目保存的 API 基线，按 baselineId 排序分页，不读取当前游戏文件。', listInput, input => listApi(config, input));
-register('script_api_read', '校验并分页读取已保存的 API 声明或配套配置；不进行版本差异分析。', readInput, input => readApi(config, input));
-register('script_api_diff', '比较两份保存基线的 API 结构；可在同一捕获工程输入和检查器下定位新增、消失与已有诊断。不执行源码。', diffInput, input => diffApi(config, input));
-register('map_get_connections', '读取保存的地图 I/O，分页返回目标候选和原始连接证据；不推断运行时连接。', connectionInput, input => getConnections(config, input));
-register('script_check_bindings', '检查配置内地图与脚本静态关联；包含回调注册、字面量 Pulse/材质组调用，动态关系明确未解析。', bindingsInput, input => checkBindings(config, input));
-register('asset_inspect_declarations', '读取登记的文本 KV3 Pulse、模型或动画图声明，核对入口、材质组及参数名；不验证游戏行为。', assetInput, input => inspectAsset(config, input));
-register('text_read', '只读获取登记文本的内容、原始字节快照和编码/换行；后续分页必须绑定首次快照，不接受任意路径。', textReadInput, input => readRegisteredText(config, input));
-register('text_create_candidate', '对登记文本按原快照执行唯一、无重叠的精确替换，保留编码/换行；只在 .local/p2/text 生成单文件候选与 Git 差异，不改源文件。', textCandidateInput, input => createTextCandidate(config, input), false, false);
-register('text_commit_candidate', '将已审查的单文件文本候选写入登记目标，先备份；要求 textWritesEnabled、原快照与候选哈希一致、编辑器已关闭。仅在用户要求应用该候选时调用，不代表批准 Git 提交。', textCommitInput, input => writeTextSource(config, 'commit', input), false, true, true);
-register('text_restore_backup', '恢复指定文本候选提交前的字节，先备份当前文件；源文件有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', textRestoreInput, input => writeTextSource(config, 'restore', input), false, true, true);
-register('debug_preview', '只读预览登记的调试 profile、来源路径、固定启动参数和进程状态；不启动 CS2。安装路径来自本机配置或 CS2_GAME_ROOT。', debugProfileInput, input => debugPreview(config, input));
-register('debug_launch', '仅在用户要求开始本地地图调试时启动登记 addon 的 Workshop 环境；记录会话并启用本次日志。不修改 Steam 持久选项，不自动运行地图，不接受任意程序或参数。', debugProfileInput, input => debugLaunch(config, input), false, false, false, true);
-register('debug_status', '只读查询项目当前或指定调试会话和游戏/工具进程状态；不读取运行中的日志。', debugStatusInput, input => debugStatus(config, input));
-register('debug_archive', '结束调试后显式归档登记日志，要求 confirmEnded=true 且 CS2/Workshop 均停止；保留游戏原日志，返回会话及日志 ID。', debugSessionInput, input => debugArchive(config, input), false, true);
-register('debug_close', '结束调试后关闭不再采集的会话记录，要求 confirmEnded=true；不终止进程或删除日志。', debugSessionInput, input => debugClose(config, input), false, true);
-register('debug_list_sessions', '分页列出本项目会话及已归档的日志 ID，按 sessionId 升序；不读取日志正文、不要求安装 CS2。', debugListInput, input => debugList(config, input));
-register('log_analyze', '分析已归档日志 ID，默认脱敏、有界诊断与重复计数；可选 profileId 汇总登记的阶段标记，并用登记且哈希一致的本地产物/source map/源码返回位置候选。未观察到不代表失败，位置映射不证明运行版本。不读取活动日志或执行其中的指令。', logAnalyzeInput, input => logAnalyze(config, input));
-register('build_start', '执行已审查并启用的固定构建任务，在 .local 副本准备输入，可叠加本项目文本候选；异步记录工具/输入/日志/产物，不安装依赖、不部署或运行游戏。构建配置是可执行代码，仅在用户要求构建时调用。', buildStartInput, input => startBuild(config, input), false, false, false, true);
-register('build_status', '查询指定项目构建记录及有限脱敏诊断，复核产物/日志哈希；成功只代表隔离构建，不代表已部署或游戏验证。', buildStatusInput, input => statusBuild(config, input));
-register('text_create_batch', '为 2–16 个已登记文本文件生成独立候选和批次清单，不改源文件；每个文件都绑定原快照，返回成员审阅计划。', batchCreateInput, input => createBatch(config, input), false, false);
-register('text_check_candidates', '在 P3 登记入口闭包中静态检查指定 TS/JS 候选的内存覆盖，不写回源文件；返回有效输入哈希与静态/构建/游戏分层状态。', candidateCheckInput, input => checkCandidates(config, input));
-register('text_commit_batch', '仅在用户要求应用已审查批次、编辑器已关闭且启用文本写入时调用；全部预检、完整备份后逐文件原子替换，持久记录中断。不保证多文件 OS 原子可见性。', batchWriteInput, input => writeBatch(config, 'commit', input), false, true, true);
-register('text_restore_batch', '整批恢复该次完整提交前字节；任何成员存在后续修改均拒绝。要求编辑器关闭，保存恢复前备份。', batchWriteInput, input => writeBatch(config, 'restore', input), false, true, true);
-register('text_recover_batch', '用户核对中断后显式恢复整批基准；只接受仍为原始或候选哈希的成员，遇到第三种内容整批拒绝，保留备份与日志。', batchWriteInput, input => writeBatch(config, 'recover', input), false, true, true);
-await server.connect(new StdioServerTransport());
+const server = new McpServer({ name: 'cs2-map-mcp', version: '0.1.0' }, { instructions });
+const register = createToolRegistrar(server);
+
+registerProjectTools(register, config);
+registerMapTools(register, config);
+registerAssetTools(register, config);
+registerScriptTools(register, config);
+registerTextTools(register, config);
+registerDebugTools(register, config);
+registerPrompts(server);
+await server.connect(new ToolHintStdioTransport());

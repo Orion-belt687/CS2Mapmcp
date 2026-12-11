@@ -32,6 +32,24 @@ internal static class PointCreation
         return world;
     }
 
+    private static Vector3 Scales(JsonElement operation)
+    {
+        if (operation.TryGetProperty("scale", out var uniform))
+        {
+            var scale = uniform.GetSingle();
+            Require(operation.GetProperty("className").GetString() == "prop_dynamic" && scale is >= 0.125f and <= 8f,
+                "INVALID_ARGUMENT", "仅动态模型支持 1/8–8 的均匀缩放。");
+            return new Vector3(scale);
+        }
+        if (operation.GetProperty("type").GetString() != "place_kit_model") return Vector3.One;
+        var scales = PointFields.Vector(operation.GetProperty("scales"));
+        Require(operation.GetProperty("className").GetString() == "prop_static" &&
+            new[] { scales.X, scales.Y, scales.Z }.Count(value => value != 1) <= 1 &&
+            Math.Min(scales.X, Math.Min(scales.Y, scales.Z)) >= 1f / 32 && Math.Max(scales.X, Math.Max(scales.Y, scales.Z)) <= 1,
+            "INVALID_ARGUMENT", "套件静态模型最多允许沿一个轴缩短，比例须在 1/32–1。");
+        return scales;
+    }
+
     private static (JsonElement Operation, Element World) Context(MapDocument doc, JsonElement input)
     {
         ConnectionEdits.ValidateDocument(doc, input);
@@ -44,9 +62,12 @@ internal static class PointCreation
             && (!named || target is { Length: > 0 and <= 128 } && Regex.IsMatch(target, @"\A[A-Za-z0-9_-]+\z")),
             "INVALID_ARGUMENT", "实体类、名称或坐标空间无效。");
         PointFields.Vector(op.GetProperty("origin"));
+        _ = Scales(op);
         if (!legacy)
         {
             PointFields.Properties(op, cls, true);
+            EnvironmentFields.Validate(doc, op, cls, null);
+            SoundEntityFields.ValidateReferences(doc, op, cls, target);
             if (op.TryGetProperty("angles", out var angles)) PointFields.Angles(angles);
         }
         var world = World(doc);
@@ -147,7 +168,11 @@ internal static class PointCreation
         var props = Make(plan.Ids.Properties, "EditGameClassProps");
         var cls = op.GetProperty("className").GetString()!;
         props["classname"] = cls;
-        if (cls is not ("prop_static" or "cs_minimap_boundary")) props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
+        // light_environment has no Targetname base in the SDK FGD. Do not
+        // emit an unused empty key for unnamed environment lights.
+        if (cls is not ("prop_static" or "cs_minimap_boundary") &&
+            (cls != "light_environment" || op.TryGetProperty("targetName", out _)))
+            props["targetname"] = op.TryGetProperty("targetName", out var name) ? name.GetString()! : "";
         if (cls == "point_script") props["cs_script"] = "";
         else foreach (var (key, value) in PointFields.Properties(op, cls, true)) props[key] = value;
         var plugs = Make(plan.Ids.Plugs, "DmePlugList");
@@ -175,7 +200,7 @@ internal static class PointCreation
         e["isProceduralEntity"] = false;
         e["origin"] = PointFields.Vector(op.GetProperty("origin"));
         e["angles"] = op.TryGetProperty("angles", out var angles) ? PointFields.Angles(angles) : new QAngle();
-        e["scales"] = Vector3.One;
+        e["scales"] = Scales(op);
         e["transformLocked"] = false;
         e["transformPin"] = pin;
         e["force_hidden"] = false;

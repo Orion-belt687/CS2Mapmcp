@@ -5,10 +5,13 @@ import { workspace } from './config.js';
 import { AppError, errorOutput } from './schemas.js';
 
 export const adapterPath = path.join(workspace, '.local/bin/MapAdapter/Debug/net10.0/MapAdapter.dll');
-export function runProcess(args: string[], timeoutMs = 15000, maxBytes = 4 * 1024 * 1024): Promise<unknown> {
+export function runProcess(args: string[], timeoutMs = 15000, maxBytes = 4 * 1024 * 1024,
+  input?: string | Buffer, executable = adapterPath): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const child = spawn('dotnet', [adapterPath, ...args], { cwd: workspace, shell: false, windowsHide: true,
-      env: { ...process.env, DOTNET_CLI_HOME: path.join(workspace, '.local/dotnet-home'), DOTNET_CLI_TELEMETRY_OPTOUT: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('dotnet', [executable, ...args], { cwd: workspace, shell: false, windowsHide: true,
+      env: { ...process.env, DOTNET_CLI_HOME: path.join(workspace, '.local/dotnet-home'), DOTNET_CLI_TELEMETRY_OPTOUT: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => { /* Process exit/error below reports an early close. */ });
+    child.stdin.end(input, 'utf8');
     const out: Buffer[] = [], err: Buffer[] = [];
     let bytes = 0;
     let failure: AppError | undefined;

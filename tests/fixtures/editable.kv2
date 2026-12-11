@@ -1,0 +1,41 @@
+<!-- dmx encoding keyvalues2 4 format vmap 40 -->
+"$prefix_element$"
+{
+    "id" "elementid" "a0000000-0000-4000-8000-000000000007"
+    "fixture_description" "string" "Synthetic MCP test map"
+}
+"CMapRootElement"
+{
+    "id" "elementid" "a0000000-0000-4000-8000-000000000001"
+    "world" "CMapWorld"
+    {
+        "id" "elementid" "a0000000-0000-4000-8000-000000000002"
+        "children" "element_array"
+        [
+            "CMapEntity"
+            {
+                "id" "elementid" "a0000000-0000-4000-8000-000000000003"
+                "origin" "vector3" "32 16 8"
+                "angles" "qangle" "0 90 0"
+                "entity_properties" "DmeEntityProperties"
+                {
+                    "id" "elementid" "a0000000-0000-4000-8000-000000000004"
+                    "classname" "string" "info_player_counterterrorist"
+                    "targetname" "string" "test_ct"
+                }
+            }
+            "CMapEntity"
+            {
+                "id" "elementid" "a0000000-0000-4000-8000-000000000005"
+                "origin" "vector3" "-32 16 8"
+                "angles" "qangle" "0 90 0"
+                "entity_properties" "DmeEntityProperties"
+                {
+                    "id" "elementid" "a0000000-0000-4000-8000-000000000006"
+                    "classname" "string" "info_player_terrorist"
+                    "targetname" "string" "test_t"
+                }
+            }
+        ]
+    }
+}

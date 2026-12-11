@@ -9,8 +9,9 @@ export type ResourceInspection = { file: string; resolution: string; sha256: str
   references: { path: string; field: string; line: number }[]; animationUses?: AnimationUse[] };
 
 // Deliberately restricted text-KV3 parser. No source execution or regex extraction of declarations.
-function parse(text: string) {
-  let i = text.indexOf('-->') + 3, count = 0;
+export function parseResourceKv3(text: string) {
+  const headerEnd = text.trimStart().startsWith('<!--') ? text.indexOf('-->') : -1;
+  let i = headerEnd < 0 ? 0 : headerEnd + 3, count = 0;
   const positions = new WeakMap<object, number>();
   const skip = () => { for (;;) {
     while (/\s/.test(text[i] ?? '') && i < text.length) i++;
@@ -68,8 +69,8 @@ export async function inspectResource(projectRoot: string, resourceRoot: string,
   const header = text.slice(0, text.indexOf('-->') + 3);
   const model40 = extension === '.vmdl' && header.includes('format:modeldoc40:version{da0ab1f8-9722-4910-94b8-10b6a08c0934}');
   if (!header.startsWith('<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d}') || !(header.includes(`format:${format}`) || model40)) return { file, sha256: digest(bytes), resolution: 'unsupported_format', declarations: [], references: [] };
-  let parsed: ReturnType<typeof parse>;
-  try { parsed = parse(text); } catch { return { file, sha256: digest(bytes), resolution: 'unsupported_format', reason: '文本 KV3 结构超出当前解析子集或文件损坏。', declarations: [], references: [] }; }
+  let parsed: ReturnType<typeof parseResourceKv3>;
+  try { parsed = parseResourceKv3(text); } catch { return { file, sha256: digest(bytes), resolution: 'unsupported_format', reason: '文本 KV3 结构超出当前解析子集或文件损坏。', declarations: [], references: [] }; }
   if (!parsed.root || typeof parsed.root !== 'object' || Array.isArray(parsed.root) ||
       extension === '.vpulse' && !Array.isArray(parsed.root.m_Cells) ||
       extension === '.vanmgrph' && !Array.isArray(parsed.root.m_localParameters) ||

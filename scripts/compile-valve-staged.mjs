@@ -8,9 +8,14 @@ const args = process.argv.slice(2), value = name => args[args.indexOf(name) + 1]
 for (const flag of ['--game-root', '--source', '--entry', '--output']) if (args.indexOf(flag) < 0) throw new Error(`Missing ${flag}`);
 if (!args.includes('--allow-sdk-stage')) throw new Error('SDK staging must be explicitly enabled in a reviewed fixed task.');
 const game = path.resolve(value('--game-root')), source = path.resolve(value('--source')), output = path.resolve(value('--output'));
-const entry = value('--entry').replaceAll('\\', '/');
-if (path.isAbsolute(entry) || entry.split('/').includes('..') || !/\.(js|vjs|vpulse|vmat|vmap)$/i.test(entry)) throw new Error('Invalid fixed entry');
+const entryArg = value('--entry');
+const entry = (path.isAbsolute(entryArg) ? path.relative(source, entryArg) : entryArg).replaceAll('\\', '/');
+if (path.isAbsolute(entry) || entry.split('/').includes('..') || !/\.(js|vjs|vpulse|vmat|vmap|vsndevts|wav)$/i.test(entry)) throw new Error('Invalid fixed entry');
 const under = (root, file) => { const r = path.relative(root, file); return r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r); };
+const scriptSource = args.includes('--script-source') ? path.resolve(source, value('--script-source')) : null;
+const scriptEntry = args.includes('--script-entry') ? value('--script-entry') : null;
+if (Boolean(scriptSource) !== Boolean(scriptEntry) || scriptSource && (!under(source, scriptSource) || !/^maps\/scripts\/[a-z0-9_]+\.js$/.test(scriptEntry)))
+  throw new Error('Invalid preset script mapping');
 async function noLinks(file) {
   for (let current = path.resolve(file);;) {
     try { if ((await lstat(current)).isSymbolicLink()) throw new Error('SDK staging rejects links'); }
@@ -39,6 +44,16 @@ async function copy(from, relative = '') {
 let exit = 1;
 try {
   await copy(source);
+  if (scriptSource) {
+    await noLinks(scriptSource);
+    const content = await readFile(scriptSource);
+    if (content.length > 256 * 1024) throw new Error('Preset script input limit');
+    const destination = path.join(stage, scriptEntry);
+    await noLinks(destination);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await writeFile(destination, content, { flag: 'wx' });
+    files.set(path.normalize(scriptEntry), hash(content));
+  }
   if (args.includes('--expected-assettypes-sha')) {
     const expected = value('--expected-assettypes-sha');
     if (!/^[a-f0-9]{64}$/i.test(expected) || hash(await readFile(path.join(game, 'bin/assettypes_common.txt'))) !== expected.toLowerCase())
@@ -48,8 +63,9 @@ try {
   console.log(`SDK stage ${path.basename(stage)}; output remains in registered build work.`);
   const compiler = path.join(game, 'bin/win64/resourcecompiler.exe'); await noLinks(compiler);
   console.log(`ResourceCompiler SHA256 ${hash(await readFile(compiler))}`);
+  console.log("SDK entry", entry, "SHA256", hash(await readFile(path.join(stage, entry))));
   exit = await new Promise((resolve, reject) => {
-    const child = spawn(compiler, ['-nop4', '-f', '-i', path.join(stage, entry), '-game', path.join(game, 'csgo'), '-outroot', output],
+    const child = spawn(compiler, ['-nop4', '-f', ...(entry.endsWith('.vmap') ? ['-vpk'] : []), '-i', path.join(stage, entry), '-game', path.join(game, 'csgo'), '-outroot', output],
       { shell: false, windowsHide: true, stdio: 'inherit' });
     child.once('error', reject); child.once('close', code => resolve(code ?? 1));
   });
