@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { syncBuiltinESMExports } from 'node:module';
+import { mock } from 'node:test';
 
 const [dist, source, firstPackage, secondPackage] = process.argv.slice(2);
 const moduleAt = name => import(pathToFileURL(path.resolve(dist, 'src/mcp-server', name)).href);
@@ -86,21 +91,65 @@ await assert.rejects(change('restore', before.deploymentId), { code: 'PLAYTEST_R
 const interruptedBuild = await build(secondPackage);
 const interrupted = await preview(interruptedBuild);
 const rename = fs.rename;
-fs.rename = async (from, to) => {
-  if (path.normalize(to) === path.normalize(target)) throw new Error('模拟安装写入中断');
-  return rename(from, to);
-};
-try {
+async function withTargetError(code, work, onAttempt = () => {}) {
+  const hook = mock.method(fs, 'rename', async (from, to) => {
+    if (path.normalize(to) === path.normalize(target)) {
+      onAttempt();
+      throw Object.assign(new Error('simulated target write error'), { code });
+    }
+    return rename(from, to);
+  });
+  try { await work(); }
+  finally { hook.mock.restore(); }
+}
+
+await withTargetError('EPERM', async () => {
   const incomplete = await change('apply', interrupted.deploymentId);
   assert.equal(incomplete.state, 'applying');
-  assert.match(incomplete.errors.join(' '), /模拟安装写入中断/);
-} finally {
-  fs.rename = rename;
-}
+  assert.match(incomplete.errors.join(' '), /EPERM.*检查目录写入权限/);
+  assert.deepEqual(await fs.readFile(target), await fs.readFile(firstPackage));
+});
 const newer = await build(firstPackage);
 assert.equal((await fs.stat(staged(interruptedBuild))).isFile(), true);
 assert.equal((await change('apply', interrupted.deploymentId)).readyToLoad, true);
 await absent(staged(interruptedBuild));
 assert.equal((await fs.stat(staged(newer))).isFile(), true);
 assert.deepEqual(await fs.readFile(target), initial);
-console.log('通过：旧预览失效、失败保留可用包、安装后移除构建副本、只退一版、安装中断后可继续。');
+
+await withTargetError('EBUSY', async () => {
+  const incomplete = await change('restore', interrupted.deploymentId);
+  assert.equal(incomplete.state, 'restoring');
+  assert.match(incomplete.errors.join(' '), /EBUSY.*目标文件正被占用/);
+  assert.deepEqual(await fs.readFile(target), initial);
+});
+if (process.platform === 'win32') {
+  let editorStarted = false;
+  const spawn = mock.method(childProcess, 'spawn', (_command, args) => {
+    assert.equal(args.at(-1), 'check-editor-closed');
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true,
+    });
+    queueMicrotask(() => {
+      child.stdout.end(JSON.stringify(editorStarted
+        ? { status: 'error', code: 'EDITOR_RUNNING', message: '模拟检查后启动 Hammer' }
+        : { editorClosed: true }));
+      child.stderr.end();
+      child.emit('close', editorStarted ? 1 : 0);
+    });
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    await withTargetError('EPERM', async () => {
+      const incomplete = await change('restore', interrupted.deploymentId);
+      assert.match(incomplete.errors.join(' '), /EPERM.*检测到 CS2\/Hammer 正在运行/);
+      assert.deepEqual(await fs.readFile(target), initial);
+    }, () => { editorStarted = true; });
+  } finally {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+assert.equal((await change('restore', interrupted.deploymentId)).state, 'restored');
+assert.deepEqual(await fs.readFile(target), await fs.readFile(firstPackage));
+console.log('通过：旧预览过期、待安装包保留、一次回退、占用与权限提示、安装和回退失败后可按原 ID 重试。');

@@ -35,6 +35,23 @@ async function requireEditorClosed() {
   if (!z.object({ editorClosed: z.literal(true) }).safeParse(response).success)
     throw new AppError('ADAPTER_INVALID_OUTPUT', '未能确认 CS2/Hammer 已关闭。');
 }
+
+async function writeGameTarget(target: string, write: () => Promise<void>) {
+  await requireEditorClosed();
+  try {
+    await write();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') throw error;
+    let editorRunning = false;
+    try { await requireEditorClosed(); }
+    catch (checkError) { editorRunning = checkError instanceof AppError && checkError.code === 'EDITOR_RUNNING'; }
+    const hint = editorRunning ? '检测到 CS2/Hammer 正在运行，请关闭后使用同一个部署 ID 重试。'
+      : code === 'EBUSY' ? '目标文件正被占用，请关闭使用它的程序后，使用同一个部署 ID 重试。'
+      : '请检查目录写入权限，以及文件是否被 CS2/Hammer 或其他程序占用，再使用同一个部署 ID 重试。';
+    throw new AppError('DEPLOY_TARGET_WRITE_FAILED', `无法更新游戏文件 ${target}（${code}）。${hint}`);
+  }
+}
 async function hashOrAbsent(file: string) {
   try { return (await fileIdentity(file)).sha256; }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
@@ -140,15 +157,16 @@ async function previewDeployment(config: Config, input: z.infer<typeof previewIn
 }
 
 // Prepare a complete sibling before publishing. A new file may never overwrite a racing creator.
-async function publish(source: string, target: string, before: string | null, after: string) {
+async function publish(source: string, target: string, before: string | null, after: string, gameTarget = false) {
   await makeDirectory(path.dirname(target));
   const temp = await safeChild(path.dirname(target), `.mcp-deploy-${randomUUID()}.tmp`);
   await noLinks(source);
   await fs.copyFile(source, temp, fs.constants.COPYFILE_EXCL);
   try {
     if (await hashOrAbsent(temp) !== after || await hashOrAbsent(target) !== before) conflict(`发布前文件已变化：${target}`);
-    if (before === null) await fs.link(temp, target);
-    else await fs.rename(temp, target);
+    const write = () => before === null ? fs.link(temp, target) : fs.rename(temp, target);
+    if (gameTarget) await writeGameTarget(target, write);
+    else await write();
   } finally { await fs.rm(temp, { force: true }); }
 }
 async function readRecord(dir: string, deploymentId: string) {
@@ -263,7 +281,7 @@ async function changeDeployment(mode: 'apply' | 'restore', dir: string, deployme
           const current = await installTarget(i, targets[n]);
           if (current !== i.sha256) {
             i.phase = 'writing'; await save();
-            await publish(sources[n], targets[n], i.original, i.sha256);
+            await publish(sources[n], targets[n], i.original, i.sha256, true);
           }
           i.phase = 'installed'; await save();
         }
@@ -287,8 +305,8 @@ async function changeDeployment(mode: 'apply' | 'restore', dir: string, deployme
             const current = await hashOrAbsent(targets[n]);
             if (current !== i.original) {
               if (current !== i.sha256) conflict(`保留后续修改：${i.artifact}`);
-              if (i.original === null) await fs.unlink(targets[n]);
-              else await publish(backups[n], targets[n], i.sha256, i.original);
+              if (i.original === null) await writeGameTarget(targets[n], () => fs.unlink(targets[n]));
+              else await publish(backups[n], targets[n], i.sha256, i.original, true);
             }
             if (await hashOrAbsent(targets[n]) !== i.original) conflict(`恢复复核失败：${i.artifact}`);
           }
