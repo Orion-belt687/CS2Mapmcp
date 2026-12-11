@@ -22,6 +22,7 @@
 ## 验收与排查
 
 - `npm.cmd run test:p2`、`test:p2b`、`test:p2c` 和 `test:workflows` 覆盖候选、冲突、哈希篡改、重复调用及中断恢复。先按项目说明构建。
+- 写回和恢复会核对计划记录及其地图身份。同名空目录不会挡住有效计划。若同一个 ID 对应两份有效记录，返回 `PLAN_CONFLICT`，需重新生成计划。隔离夹具验证了这两种情况。[候选提升测试](../../../tests/candidate-promotion-smoke.mjs)
 - 真实地图曾验证 CT 局部 Z 从 16 调到 32，再按原哈希恢复。Hammer 另存保留目标坐标与 761 个元素的引用关系，重建了部分内部 UUID，并改变了三项编辑器元数据。
 - 真实文本工程已验证多文件写回、Rollup 构建以及原字节恢复。静态通过、隔离构建通过和游戏运行是三份证据。
 - 遇到 `RECOVERY_REQUIRED` 或 `SOURCE_BUSY`，先核对编辑器、事务记录及备份。实现见 [候选提升](../../../src/mcp-server/candidate-promotion.ts)、[文本候选](../../../src/mcp-server/text-candidates.ts) 和 [文件事务](../../../src/MapAdapter/SourceTransactions.cs)。

@@ -8,7 +8,8 @@ import { AppError, commitInput, restoreInput, sourceWriteOutput } from './schema
 import { runProcess } from './adapter.js';
 
 import { editWriteRecord } from './connection-edits.js';
-import { promotionDirectory, promotionWriteRecord } from './candidate-promotion.js';
+import { promotionDirectory, promotionWriteRecord, readPromotionRecord } from './candidate-promotion.js';
+import { loadEditPlan, readEditReport } from './map-edit-records.js';
 
 async function patchWriteRecord(input: z.infer<typeof restoreInput>, source: string, directory: string) {
   const planPath = path.join(directory, 'plan.json');
@@ -29,26 +30,44 @@ async function patchWriteRecord(input: z.infer<typeof restoreInput>, source: str
   return { schemaVersion: 1, snapshotId: plan.snapshotId, candidateSnapshotId: report.candidateSnapshotId };
 }
 
+async function resolveWritePlan(input: z.infer<typeof restoreInput>, source: string) {
+  const patch = path.join(patchRoot, input.planId);
+  const edit = path.join(patchRoot, 'edits', input.planId);
+  const promotion = promotionDirectory(input.planId);
+  const locations = [
+    { kind: 'patch', directory: patch, validate: () => patchWriteRecord(input, source, patch) },
+    { kind: 'edit', directory: edit, validate: async () => {
+      if (!await readEditReport(await loadEditPlan(input, source)))
+        throw new AppError('PLAN_INVALID', '候选报告缺失。');
+    } },
+    { kind: 'promotion', directory: promotion, validate: () => readPromotionRecord(input, source) },
+  ] as const;
+  const matches: typeof locations[number][] = [];
+  let invalid: AppError | undefined;
+  for (const location of locations) {
+    try { await lstat(location.directory); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+    await noLinks(location.directory);
+    try { await location.validate(); matches.push(location); }
+    catch (error) {
+      if (!(error instanceof AppError) || !['PLAN_INVALID', 'PLAN_NOT_FOUND'].includes(error.code)) throw error;
+      invalid ??= error;
+    }
+  }
+  if (matches.length > 1) throw new AppError('PLAN_CONFLICT', '同一 ID 对应多份有效写回记录，请重新生成计划。');
+  if (!matches.length) throw invalid ?? new AppError('PLAN_NOT_FOUND', '未找到已保存的地图编辑计划。');
+  return matches[0];
+}
+
 // One lock per canonical source, not per plan: two plans cannot replace the same map together.
 export async function writeSource(config: Config, action: 'commit' | 'restore', input: z.infer<typeof restoreInput> & { candidateSnapshotId?: string }) {
   (action === 'commit' ? commitInput : restoreInput).parse(input);
   if (!project(config, input.projectId).sourceWritesEnabled)
     throw new AppError('SOURCE_WRITES_DISABLED', '该项目未启用 sourceWritesEnabled，仍可生成候选。');
   const source = await mapPath(config, input.projectId, input.mapId);
-  let directory = path.join(patchRoot, input.planId);
-  let edit = false;
-  let promotion = false;
-  try { await lstat(directory); }
-  catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-    edit = true;
-    directory = path.join(patchRoot, 'edits', input.planId);
-    const promoted = promotionDirectory(input.planId);
-    try { await lstat(promoted); directory = promoted; promotion = true; edit = false; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  }
   await noLinks(source);
-  await noLinks(directory);
+  const { directory, kind } = await resolveWritePlan(input, source);
+  const edit = kind === 'edit', promotion = kind === 'promotion';
   const record = promotion ? await promotionWriteRecord(config, input, source, action === 'commit')
     : edit ? await editWriteRecord(config, input, source, action === 'commit')
     : await patchWriteRecord(input, source, directory);

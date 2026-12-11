@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, mkdtemp, readFile, rename, rmdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -64,6 +64,30 @@ try {
   assert.deepEqual(await readFile(source), original);
   const write = { ...preview.commitArguments, editorClosed: true };
   const restore = { planId: preview.planId, expectedSourceSnapshotId: C.candidateSnapshotId, editorClosed: true };
+
+  // A leftover directory must not hide a valid edit record. Two valid records must stop before writing.
+  const shadow = path.join(path.dirname(path.dirname(preview.candidatePath)), A.planId);
+  await mkdir(shadow);
+  const direct = { planId: A.planId, expectedSourceSnapshotId: initial.snapshotId,
+    candidateSnapshotId: A.candidateSnapshotId, editorClosed: true };
+  try {
+    await call('map_commit_candidate', direct);
+    assert.equal(hash(await readFile(source)), A.candidateSnapshotId);
+    await call('map_restore_backup', { planId: A.planId, expectedSourceSnapshotId: A.candidateSnapshotId, editorClosed: true });
+    assert.deepEqual(await readFile(source), original);
+    const shadowPlan = path.join(shadow, 'plan.json');
+    const record = JSON.parse(await readFile(path.join(path.dirname(preview.candidatePath), 'plan.json'), 'utf8'));
+    record.planId = A.planId;
+    record.difference.artifactPath = path.join(shadow, 'semantic-diff.json');
+    await writeFile(shadowPlan, JSON.stringify(record));
+    try {
+      await call('map_commit_candidate', direct, 'PLAN_CONFLICT');
+      await call('map_restore_backup', { planId: A.planId, expectedSourceSnapshotId: A.candidateSnapshotId,
+        editorClosed: true }, 'PLAN_CONFLICT');
+      assert.deepEqual(await readFile(source), original);
+    } finally { await unlink(shadowPlan); }
+  } finally { await rmdir(shadow); }
+
   await call('map_restore_backup', restore, 'NOT_COMMITTED');
   await call('map_commit_candidate', { ...write, projectId: 'readonly' }, 'SOURCE_WRITES_DISABLED');
   await call('map_preview_commit', { candidatePlanId: C.planId, mapId: 'other' }, 'PLAN_INVALID');

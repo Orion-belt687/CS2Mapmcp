@@ -102,7 +102,7 @@ export async function previewCommit(config: Config, input: z.infer<typeof promot
     hint: '审阅整条链及语义差异，取得用户写回授权并确认 Hammer/CS2 已关闭后，在 commitArguments 中补 editorClosed:true 调用 map_commit_candidate。' };
 }
 
-export async function promotionWriteRecord(config: Config, input: z.infer<typeof applyInput>, source: string, committing: boolean) {
+export async function readPromotionRecord(input: z.infer<typeof applyInput>, source: string) {
   const directory = promotionDirectory(input.planId), file = path.join(directory, 'plan.json');
   await noLinks(file);
   let record: z.infer<typeof promotionRecord>;
@@ -114,6 +114,12 @@ export async function promotionWriteRecord(config: Config, input: z.infer<typeof
       record.difference.sourceSnapshotId !== record.sourceSnapshotId || record.difference.candidateSnapshotId !== record.candidateSnapshotId ||
       record.difference.artifactPath !== path.join(directory, 'semantic-diff.json'))
     throw new AppError('PLAN_INVALID', '提升预览与当前工程、地图或快照不符。');
+  return record;
+}
+
+export async function promotionWriteRecord(config: Config, input: z.infer<typeof applyInput>, source: string, committing: boolean) {
+  const directory = promotionDirectory(input.planId);
+  const record = await readPromotionRecord(input, source);
   // Recovery and successful commit retries depend on the transaction and backup,
   // not on resources or historical candidates that may have changed afterwards.
   if (committing && !await exists(path.join(directory, 'commit.json'))) {
