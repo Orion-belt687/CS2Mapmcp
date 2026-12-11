@@ -324,6 +324,69 @@
       "default": true
     }
   },
+  "light_barn": {
+    "brightness_units": {
+      "type": "enum",
+      "default": 1,
+      "values": [1]
+    },
+    "brightness_lumens": {
+      "type": "number",
+      "default": 224,
+      "min": 0,
+      "max": 4000
+    },
+    "range": {
+      "type": "number",
+      "default": 256,
+      "min": 2,
+      "max": 32768
+    },
+    "colormode": {
+      "type": "enum",
+      "default": 0,
+      "values": [0]
+    },
+    "color": {
+      "type": "color",
+      "default": [255, 255, 255]
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "clientSideEntity": {
+      "type": "boolean",
+      "default": true
+    },
+    "directlight": {
+      "type": "enum",
+      "default": 1,
+      "values": [1]
+    },
+    "castshadows": {
+      "type": "enum",
+      "default": 2,
+      "values": [0, 2]
+    },
+    "luminaire_shape": {
+      "type": "enum",
+      "default": 1,
+      "values": [1]
+    },
+    "luminaire_size": {
+      "type": "number",
+      "default": 4,
+      "min": 0,
+      "max": 90
+    },
+    "size_params": {
+      "type": "vector",
+      "default": [16, 16, 0.0625],
+      "min": 0,
+      "max": 1024
+    }
+  },
   "light_omni2": {
     "brightness_units": {
       "type": "enum",
