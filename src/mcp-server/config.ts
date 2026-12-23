@@ -16,7 +16,9 @@ export const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url
 const absolute = z.string().refine(path.isAbsolute, '必须为绝对路径');
 const scripts = z.object({ apiDirectory: absolute,
   files: z.array(z.object({ scriptId: id, path: z.string().min(1) }).strict()), projects: z.array(scriptProjectConfig).default([]) }).strict();
-const schema = z.object({ configVersion: z.literal(1), projects: z.array(z.object({ projectId: id,
+const schema = z.object({ configVersion: z.literal(1),
+  addonCreation: z.strictObject({ gameRoot: absolute, templatePath: absolute.optional() }).optional(),
+  projects: z.array(z.object({ projectId: id,
   rootPath: absolute, analysisProfiles: z.array(analysisProfile).max(32).default([]), sourceWritesEnabled: z.boolean().default(false),
   mapTemplates: z.array(z.strictObject({ templateId: id, mapId: id, snapshotId: z.string().regex(/^[A-F0-9]{64}$/), description: z.string().min(1) })).max(32).optional(),
   mapPresets: z.array(mapPreset).max(32).optional(),
@@ -35,6 +37,8 @@ function expandConfigPaths(raw: any) {
       throw new AppError('CONFIG_ENV_NOT_SET', `配置路径需要环境变量 ${name}；也可在本机配置中填写绝对路径。`);
     return process.env[name]!;
   });
+  if (typeof raw?.addonCreation?.gameRoot === 'string') raw.addonCreation.gameRoot = expand(raw.addonCreation.gameRoot);
+  if (typeof raw?.addonCreation?.templatePath === 'string') raw.addonCreation.templatePath = expand(raw.addonCreation.templatePath);
   for (const p of Array.isArray(raw?.projects) ? raw.projects : []) {
     if (typeof p.rootPath === 'string') p.rootPath = expand(p.rootPath);
     if (typeof p.soundToolsGameRoot === 'string') p.soundToolsGameRoot = expand(p.soundToolsGameRoot);
@@ -70,6 +74,7 @@ function expandConfigPaths(raw: any) {
 }
 export async function loadConfig(): Promise<Config> {
   const config = schema.parse(expandConfigPaths(JSON.parse(await readFile(process.env.CS2_MCP_CONFIG ?? path.join(workspace, 'config/projects.local.json'), 'utf8'))));
+  await (await import('./addon-creation.js')).hydrateAddons(config);
   if (new Set(config.projects.map(p => p.projectId)).size !== config.projects.length || config.projects.some(p => new Set(p.maps.map(m => m.mapId)).size !== p.maps.length))
     throw new AppError('CONFIG_INVALID', '项目或地图 ID 重复。');
   if (config.projects.some(p => p.scripts && new Set(p.scripts.files.map(s => s.scriptId)).size !== p.scripts.files.length))

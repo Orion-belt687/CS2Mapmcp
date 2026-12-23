@@ -10,6 +10,7 @@ import { loadEditPlan, readEditReport, verifyEditCandidate } from './map-edit-re
 import { hashFile, noLinks, patchRoot } from './patches.js';
 import { checkedImportPaths } from './selection-import.js';
 import { AppError, applyInput, guid, mapInput, snapshot } from './schemas.js';
+import { initialAddonSnapshot } from './addon-creation.js';
 
 const maximumChainLength = 128;
 export const promotionInput = mapInput.extend({ candidatePlanId: guid.describe('最终 map_apply_edit 候选的计划 UUID。预览将返回独立的写回 planId。') });
@@ -94,7 +95,10 @@ export async function previewCommit(config: Config, input: z.infer<typeof promot
     sourceSnapshotId: inspected.rootSnapshot, candidateSnapshotId: inspected.finalSnapshot, chain: inspected.chain, difference: diff });
   await writeFile(path.join(directory, 'plan.tmp'), JSON.stringify(record, null, 2), { flag: 'wx' });
   await rename(path.join(directory, 'plan.tmp'), path.join(directory, 'plan.json'));
-  return { ...record, status: 'commit_ready', candidatePath, baselinePath, backupPath: path.join(directory, 'commit-backup.vmap'),
+  const reuseBaseline = initialAddonSnapshot(project(config, input.projectId), input.mapId) === inspected.rootSnapshot;
+  return { ...record, status: 'commit_ready', candidatePath, baselinePath,
+    backupPath: reuseBaseline ? baselinePath : path.join(directory, 'commit-backup.vmap'),
+    backupMode: reuseBaseline ? 'existing_baseline' : 'new_backup',
     sourceWritesEnabled: project(config, input.projectId).sourceWritesEnabled,
     validation: { structure: 'passed', hammer: 'not_run', compile: 'not_run', gameplay: 'not_run' },
     commitArguments: { projectId: input.projectId, mapId: input.mapId, planId,

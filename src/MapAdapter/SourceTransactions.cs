@@ -80,7 +80,17 @@ internal static class SourceTransactions
         var stem = restoring ? "restore" : "commit";
         var recordPath = Path.Combine(directory, stem + ".json");
         var suffix = text ? extension : ".vmap";
+        var commitPath = Path.Combine(directory, "commit.json");
+        var regularCommitBackup = Path.Combine(directory, "commit-backup" + suffix);
+        var baseline = Path.Combine(directory, "baseline.vmap");
+        // Only a registered, untouched addon starter can request reuse. Completed
+        // transactions retain their actual backup path across config changes.
+        var reuseBaseline = !text && input.TryGetProperty("reuseBaseline", out var reuse) && reuse.ValueKind == JsonValueKind.True;
+        if (!text && File.Exists(commitPath))
+            reuseBaseline = ReadJson<SourceWriteResult>(commitPath).BackupPath == baseline;
+        var reuseExistingBackup = reuseBaseline && !restoring;
         var backup = Path.Combine(directory, stem + "-backup" + suffix);
+        if (reuseExistingBackup) backup = baseline;
         var intent = Path.Combine(directory, stem + "-intent.json");
         var creating = text && originalHash == "absent";
         if (creating && !restoring) backup += ".absent";
@@ -98,18 +108,20 @@ internal static class SourceTransactions
             Require(suppliedHash == beforeHash || suppliedHash == afterHash, changedCode, "重试快照与本次操作不符。");
             return previous;
         }
-        Require(!File.Exists(intent) && !File.Exists(backup), "RECOVERY_REQUIRED", "发现未完成的写入记录，请检查源图和备份；不会自动重试覆盖。");
+        Require(!File.Exists(intent) && !(reuseExistingBackup ? File.Exists(regularCommitBackup) : File.Exists(backup)),
+            "RECOVERY_REQUIRED", "发现未完成的写入记录，请检查源图和备份；不会自动重试覆盖。");
+        if (reuseExistingBackup)
+            Require(File.Exists(backup) && HashFile(backup) == originalHash, "BASELINE_CHANGED", "新 addon 起步图的基准副本丢失或变化。");
         Require(suppliedHash == beforeHash, changedCode, "当前请求快照与计划前提不一致。");
         if (!restoring)
             Require(!File.Exists(Path.Combine(directory, "restore.json")), "PLAN_ALREADY_RESTORED", "此计划已恢复，请重新生成计划。");
         else
         {
-            var commitPath = Path.Combine(directory, "commit.json");
             Require(File.Exists(commitPath), "NOT_COMMITTED", "计划尚未提交，没有可恢复的提交备份。");
             var commit = ReadJson<SourceWriteResult>(commitPath);
             Require(commit.PlanId == planId && commit.SourcePath == source && commit.Status == "committed"
                 && commit.BeforeSnapshotId == originalHash && commit.AfterSnapshotId == candidateHash
-                && commit.BackupPath == Path.Combine(directory, "commit-backup" + suffix + (creating ? ".absent" : "")), "TRANSACTION_INVALID", "提交记录不匹配。");
+                && commit.BackupPath == (reuseBaseline ? baseline : regularCommitBackup + (creating ? ".absent" : "")), "TRANSACTION_INVALID", "提交记录不匹配。");
         }
         if (creating)
         {
@@ -138,7 +150,7 @@ internal static class SourceTransactions
             File.Move(recordPath + ".tmp", recordPath);
             return result;
         }
-        var replacementPath = Path.Combine(directory, (restoring ? "commit-backup" : "candidate") + suffix);
+        var replacementPath = restoring ? (reuseBaseline ? baseline : regularCommitBackup) : Path.Combine(directory, "candidate" + suffix);
         Require(File.Exists(replacementPath), restoring ? "BACKUP_CHANGED" : "CANDIDATE_CHANGED", "替换用文件不存在。");
         byte[] replacementBytes;
         var maximumBytes = text ? 256 * 1024 : MapDocument.MaximumInputBytes;
@@ -173,7 +185,9 @@ internal static class SourceTransactions
             var oldBytes = buffer.ToArray();
             Require(oldBytes.Length <= maximumBytes, text ? "TEXT_INPUT_LIMIT" : "MAP_READ_FAILED", "源文件超过大小上限。");
             Require(Hash(oldBytes) == beforeHash, changedCode, "源文件已变化，拒绝覆盖。");
-            WriteNew(backup, oldBytes);
+            if (reuseExistingBackup)
+                Require(HashFile(backup) == beforeHash, "BASELINE_CHANGED", "替换前起步图基准副本发生变化。");
+            else WriteNew(backup, oldBytes);
             WriteNew(stage, replacementBytes);
             stageCreated = true;
             WriteNew(intent, JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, status = "prepared", action, source,

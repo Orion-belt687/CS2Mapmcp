@@ -8,8 +8,12 @@ import { previewDeploy, changeDeploy, deploymentInput, previewInput as deployPre
 import type { RegistryIssue } from '../map-registry.js';
 import { id } from '../schemas.js';
 import type { RegisterTool } from './register-tool.js';
+import { addonInput, createAddon } from '../addon-creation.js';
 
 export function registerProjectTools(register: RegisterTool, config: Config) {
+  register('addon_create', '创建独立 CS2 addon 及可直接编辑的白天起步图，自动登记固定构建与部署目标。需本机启用 addonCreation、用户要求创建且 CS2/Hammer 已关闭；现有 addon 不可覆盖。', addonInput, input => createAddon(config, input),
+    { readOnlyHint: false, idempotentHint: false, openWorldHint: true });
+
   register('project_inspect', '列出项目配置的地图及 adapter 可用状态。', z.object({ projectId: id }).strict(), async ({ projectId }) => {
     const p = project(config, projectId);
     const registrationIssues: RegistryIssue[] = [];

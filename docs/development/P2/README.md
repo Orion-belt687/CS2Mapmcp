@@ -9,6 +9,8 @@
 3. 需要正式写回时，以 `map_preview_commit` 审阅整条候选链，传其返回的写回计划 ID 调用 `map_commit_candidate`。项目须允许 `sourceWritesEnabled`，关闭编辑器并获得用户授权。
 4. `map_restore_backup` 使用该事务的实际备份恢复原字节。源图已有后续改动会拒绝恢复。
 
+`addon_create` 登记的起步图源哈希仍为初始版本时，写回可复用已复读的 `baseline.vmap` 作为事务恢复依据。后续已修改版本仍生成独立写回备份。预览返回相应 `backupPath` 和 `backupMode`。
+
 ## 文本流程
 
 | 场景 | 建议顺序 |

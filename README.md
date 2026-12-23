@@ -18,6 +18,24 @@ npm.cmd run build
 
 用 [projects.example.json](config/projects.example.json) 配置 `config/projects.local.json`。项目的 `rootPath` 指向 addon 的 `content` 目录，地图路径相对于该目录。
 
+### 创建全新 addon
+
+若还没有地图，可将以下内容保存为 `config/projects.local.json`，修改路径为自己的 CS2 安装位置。
+
+```json
+{
+  "configVersion": 1,
+  "addonCreation": {
+    "gameRoot": "C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game"
+  },
+  "projects": []
+}
+```
+
+在 MCP 客户端连接服务、关闭 CS2/Hammer 后，调用 `addon_create`，例如 `{"addonId":"my_addon","mapId":"my_map","editorClosed":true}`。省略 `mapId` 时采用 addon 名。工具从 Workshop Tools 的 `cs_script_demo` 生成白天起步图，在 `content/csgo_addons/my_addon/maps/my_map.vmap` 发布，并创建对应的 `game/csgo_addons/my_addon`。也可通过本机配置的 `addonCreation.templatePath` 指定 binary 9 / vmap 40 模板。已有 addon 受路径冲突保护。
+
+返回的 `projectId`、`mapId` 可立即用于 `project_inspect`、`map_summary`、编辑和构建，无须再手工登记。重启从 addon 的 `.mcp-addon.json` 恢复登记。第一次替换未修改的起步图时，复用候选已有基准副本，避免额外生成默认图备份；恢复接口仍可用。
+
 ## 连接客户端
 
 把下面的启动配置加到支持 stdio 的 MCP 客户端中，按需替换绝对路径。

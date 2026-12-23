@@ -70,7 +70,7 @@ export function registerMapTools(register: RegisterTool, config: Config) {
   register('map_preview_commit', '预览将最终候选的整条编辑链提升为正式源图，复核根快照、资源与语义差异。返回独立写回 planId，供 map_commit_candidate 和 map_restore_backup 使用；不替换源图。',
     promotionInput, input => previewCommit(config, input), { readOnlyHint: false, idempotentHint: false });
 
-  register('map_commit_candidate', '将候选替换为登记源图，先保存备份。整链提升先用 map_preview_commit，再传其返回的写回 planId。仅在用户授权且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
+  register('map_commit_candidate', '将候选替换为登记源图，先核对备份；新 addon 未修改的起步图复用已有基准副本。整链提升先用 map_preview_commit，再传其返回的写回 planId。仅在用户授权且编辑器已关闭时调用；必须启用项目源图写入。', commitInput,
     input => writeSource(config, 'commit', input), { readOnlyHint: false, destructiveHint: true });
 
   register('map_restore_backup', '恢复该计划提交前的源图，先备份当前文件。只撤销对应提交；有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', restoreInput,

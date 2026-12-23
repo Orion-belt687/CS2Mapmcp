@@ -9,7 +9,7 @@ import { presetScriptPaths } from './map-presets.js';
 
 export const starterResult = z.object({ candidateSnapshotId: snapshot, removedTemplateChildren: z.int().nonnegative(),
   aliases: z.record(z.string(), guid), entities: z.int().nonnegative(), scope: z.literal('new_map_root_export'), sourceUnchanged: z.literal(true) });
-export async function createStarter(config: Config, projectId: string, preset: MapPreset, mapId: string,
+export async function createStarter(config: Config, projectId: string, preset: Pick<MapPreset, 'starter'>, mapId: string,
   planId: string, source: string, directory: string, snapshotId: string, script: boolean, fog?: 'off' | 'light') {
   const starter = preset.starter!;
   const [width, depth, height] = starter.size, thickness = 32;

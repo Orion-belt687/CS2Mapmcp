@@ -4,7 +4,7 @@ import { candidateQuery, id } from './schemas.js';
 
 // Workflow guidance shown to any MCP client; keep it short and in sync with the tool registrations.
 export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地图修改先生成候选，不直接改源图。
-1. 先调用 project_inspect 确认 projectId、mapId、adapterAvailable，以及构建任务和部署目标。
+1. 新 addon 用 addon_create 创建并登记。project_inspect 核对 projectId、mapId、adapterAvailable、构建任务及部署目标。
 2. 用 map_summary 取 snapshotId，后续查询和计划绑定同一快照；map_overview 可生成该源图或候选的结构概览。返回 MAP_CHANGED 时重新读取并定位对象。
 3. 编辑前用 map_edit_catalog 查 operationType 的参数、坐标、材质和调用层级；compose 目录列出子操作与 alias 规则。map_plan_edit 的公开 schema 只列通用字段。
 4. map_plan_edit 只做预览，map_apply_edit 生成 .local 下的候选。map_plan_patch / map_apply_patch 只能移动单个 CT 出生点，不是通用编辑入口。
@@ -26,6 +26,7 @@ const hints: Record<string, string> = {
   SOURCE_WRITES_DISABLED: '项目未启用源图写入，需要用户在工程配置中开启 sourceWritesEnabled。',
   TEXT_WRITES_DISABLED: '项目未启用文本写入，需要用户在工程配置中开启 textWritesEnabled。',
   SOURCE_BUSY: '另一项写入正在进行，等待完成后重试；不要强行删除锁。',
+  ADDON_CREATION_DISABLED: '在本机配置中设置 addonCreation.gameRoot 为 CS2 的 game 目录，再重启 MCP。',
   PATH_NOT_ALLOWED: '路径不在工程登记范围内。用 project_inspect 查看可用的地图、文本和资源来源。',
   MAP_NOT_FOUND: '该地图未登记。用 project_inspect 查看工程中的 mapId。',
   ENTITY_NOT_SUPPORTED: '该实体类不受此操作支持。用 map_entity_catalog 查可用的实体类。',

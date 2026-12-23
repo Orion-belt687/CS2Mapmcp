@@ -10,6 +10,7 @@ import { runProcess } from './adapter.js';
 import { editWriteRecord } from './connection-edits.js';
 import { promotionDirectory, promotionWriteRecord, readPromotionRecord } from './candidate-promotion.js';
 import { loadEditPlan, readEditReport } from './map-edit-records.js';
+import { initialAddonSnapshot } from './addon-creation.js';
 
 async function patchWriteRecord(input: z.infer<typeof restoreInput>, source: string, directory: string) {
   const planPath = path.join(directory, 'plan.json');
@@ -73,6 +74,7 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
     : await patchWriteRecord(input, source, directory);
   if (action === 'commit' && input.candidateSnapshotId !== record.candidateSnapshotId)
     throw new AppError('CANDIDATE_CHANGED', '提交的候选哈希与报告不一致。');
+  const reuseBaseline = initialAddonSnapshot(project(config, input.projectId), input.mapId) === record.snapshotId;
   const locks = path.join(patchRoot, 'source-locks');
   await noLinks(locks);
   await mkdir(locks, { recursive: true });
@@ -92,7 +94,8 @@ export async function writeSource(config: Config, action: 'commit' | 'restore', 
     const result = sourceWriteOutput.safeParse(await runProcess([`source-${action}`, '--map', source, '--directory', directory, '--query', JSON.stringify({
       planId: input.planId, editSchemaVersion: edit ? record.schemaVersion : undefined, promotion: promotion || undefined,
       expectedSourceSnapshotId: input.expectedSourceSnapshotId,
-      sourceSnapshotId: record.snapshotId, candidateSnapshotId: record.candidateSnapshotId, editorClosed: input.editorClosed
+      sourceSnapshotId: record.snapshotId, candidateSnapshotId: record.candidateSnapshotId, editorClosed: input.editorClosed,
+      reuseBaseline
     })]));
     if (!result.success) throw new AppError('ADAPTER_INVALID_OUTPUT', '写入结果无效；请先检查操作记录，勿盲目重复写入。');
     return { ...result.data, projectId: input.projectId, mapId: input.mapId };
