@@ -15,7 +15,7 @@ const root = await fs.mkdtemp(path.join(workspace, '.local/deploy-extra-'));
 const content = path.join(root, 'content'), game = path.join(root, 'game');
 await fs.mkdir(path.join(content, 'maps'), { recursive: true }); await fs.mkdir(game);
 await fs.copyFile('tests/fixtures/editable.vmap', path.join(content, 'maps/hall.vmap'));
-const projectId = 'extra_fixture', mapId = 'hall';
+const projectId = path.basename(root), mapId = 'hall';
 const map = 'maps/hall.vpk', script = 'maps/scripts/hall.vjs_c', material = 'materials/hall.vmat_c';
 const event = 'soundevents/hall.vsndevts_c', sound = 'sounds/hall/test.vsnd_c';
 const output: Record<string, Record<string,string>> = { map: { [map]: 'new map', [material]: 'same material' },
@@ -104,6 +104,8 @@ try {
   await fs.writeFile(path.join(game,event),'new events');
   assert.equal((await call('deploy_restore',{deploymentId:next.deploymentId})).state,'restored');
   assert.equal((await call('deploy_restore',{deploymentId:next.deploymentId})).state,'restored');
+  await assert.rejects(previewDeploy(config,input),{code:'PLAYTEST_BUILD_RETIRED'});
+  input.mapBuildId=await build('map');
   const changed=await previewDeploy(config,input),assetRecord=await loadBuild(assetBuildId);
   const builtSound=path.join(assetRecord.directory,'work',assetRecord.record.task.outputDirectory,sound);
   const original=await fs.readFile(builtSound);await fs.appendFile(builtSound,'tampered');
@@ -115,6 +117,7 @@ try {
   const four=await previewDeploy(noScript,{...input,scriptBuildId:undefined});assert.equal(four.items.length,4);
   assert.equal((await changeDeploy(noScript,'apply',{deploymentId:four.deploymentId})).readyToLoad,true);
   assert.equal((await changeDeploy(noScript,'restore',{deploymentId:four.deploymentId})).state,'restored');
+  input.mapBuildId=await build('map');
   // Exercise the supported upper boundary, with many files sharing one build.
   const many=structuredClone(config);
   const extra=Array.from({length:27},(_,n)=>'textures/deploy_'+n+'.vtex_c');

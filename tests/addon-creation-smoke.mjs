@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -115,6 +117,24 @@ try {
   await restore(second);
   await restore(first);
   assert.equal(hash(await readFile(created.sourcePath)), initial.snapshotId);
+  // File.Replace must reject a handle that denies delete sharing, even after
+  // the process check succeeds. Keep the source and recovery data intact.
+  const locked = await edit(initial.snapshotId, 'locked_marker');
+  const locker = spawn('powershell.exe', ['-NoProfile', '-Command',
+    '$f = [IO.File]::Open($env:MCP_LOCKED_MAP, "Open", "Read", "Read"); try { [Console]::WriteLine("ready"); [Console]::ReadLine() | Out-Null } finally { $f.Dispose() }'],
+    { env: { ...process.env, MCP_LOCKED_MAP: created.sourcePath }, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  const closed = once(locker, 'close');
+  try {
+    const ready = await Promise.race([once(locker.stdout, 'data'), closed.then(() => { throw new Error('Fixture file locker exited early'); })]);
+    assert.match(String(ready[0]), /ready/);
+    const error = await call('map_commit_candidate', { ...locked.commitArguments, editorClosed: true }, 'RECOVERY_REQUIRED');
+    assert.match(error.message, /占用/);
+    assert.equal(hash(await readFile(created.sourcePath)), initial.snapshotId);
+    assert.equal(hash(await readFile(locked.baselinePath)), initial.snapshotId);
+  } finally {
+    locker.stdin.end('\n');
+    await closed;
+  }
   assert.deepEqual(await readFile(template), originalTemplate);
   assert.equal(await readFile(configFile, 'utf8'), config);
   console.log(JSON.stringify({ status: 'passed', root, projectId, mapId, starterBackupReused: true, restored: true }));

@@ -46,6 +46,31 @@ internal static class SourceTransactions
 
     internal static SourceWriteResult Run(string action, string source, string directory, string json)
     {
+        try { return RunCore(action, source, directory, json); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw WriteFailure(error, false);
+        }
+    }
+
+    private static QueryException WriteFailure(Exception error, bool recoveryRequired, string? backup = null)
+    {
+        var editorRunning = false;
+        try { EditorClosed(); }
+        catch (QueryException check) when (check.Code == "EDITOR_RUNNING") { editorRunning = true; }
+        var sharingViolation = (error.HResult & 0xffff) is 32 or 33;
+        var hint = editorRunning ? "检测到 CS2/Hammer 正在运行，文件可能被占用，请关闭后核对源文件。"
+            : sharingViolation ? "文件正被其他进程占用，请关闭 CS2/Hammer 或其他占用程序后核对源文件。"
+            : "请检查目录写入权限和文件占用情况。";
+        var code = recoveryRequired ? "RECOVERY_REQUIRED" : editorRunning ? "EDITOR_RUNNING"
+            : sharingViolation ? "SOURCE_FILE_IN_USE" : "SOURCE_WRITE_FAILED";
+        return new QueryException(code, $"{error.Message}；{hint}" +
+            (backup is null ? "" : $"备份位置：{backup}。") +
+            (recoveryRequired ? "请先核对事务记录和备份再处理。" : ""));
+    }
+
+    private static SourceWriteResult RunCore(string action, string source, string directory, string json)
+    {
         Require(OperatingSystem.IsWindows(), "PLATFORM_NOT_SUPPORTED", "P2-B 当前仅验证 Windows。");
         source = Path.GetFullPath(source);
         directory = Path.GetFullPath(directory);
@@ -204,8 +229,10 @@ internal static class SourceTransactions
             File.Move(tempReport, recordPath);
             return result;
         }
-        catch (IOException ex) { throw new QueryException(replacementStarted ? "RECOVERY_REQUIRED" : "SOURCE_WRITE_FAILED", $"{ex.Message}；备份位置：{backup}。不会自动回写。"); }
-        catch (UnauthorizedAccessException ex) { throw new QueryException("SOURCE_WRITE_FAILED", ex.Message); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw WriteFailure(error, replacementStarted || File.Exists(intent) || (!reuseExistingBackup && File.Exists(backup)), backup);
+        }
         finally { if (stageCreated && File.Exists(stage)) File.Delete(stage); }
     }
 }

@@ -26,6 +26,7 @@ const hints: Record<string, string> = {
   SOURCE_WRITES_DISABLED: '项目未启用源图写入，需要用户在工程配置中开启 sourceWritesEnabled。',
   TEXT_WRITES_DISABLED: '项目未启用文本写入，需要用户在工程配置中开启 textWritesEnabled。',
   SOURCE_BUSY: '另一项写入正在进行，等待完成后重试；不要强行删除锁。',
+  SOURCE_FILE_IN_USE: '关闭占用源文件的程序后重新核对地图快照，再重试。',
   ADDON_CREATION_DISABLED: '在本机配置中设置 addonCreation.gameRoot 为 CS2 的 game 目录，再重启 MCP。',
   PATH_NOT_ALLOWED: '路径不在工程登记范围内。用 project_inspect 查看可用的地图、文本和资源来源。',
   MAP_NOT_FOUND: '该地图未登记。用 project_inspect 查看工程中的 mapId。',

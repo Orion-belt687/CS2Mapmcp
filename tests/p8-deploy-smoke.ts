@@ -12,7 +12,7 @@ import { previewDeploy, changeDeploy } from '../src/mcp-server/deployment.js';
 
 const root = await fs.mkdtemp(path.join(workspace, '.local/p8-deploy-test-'));
 const content = path.join(root, 'content'), game = path.join(root, 'game');
-const projectId = 'p8_fixture', mapId = 'hall';
+const projectId = path.basename(root), mapId = 'hall';
 const map = 'maps/hall.vpk', script = 'maps/scripts/hall.vjs_c';
 await fs.mkdir(path.join(content, 'maps/scripts'), {recursive: true});
 await fs.mkdir(path.join(game, 'maps/scripts'), {recursive: true});
@@ -111,10 +111,14 @@ assert.equal((await change('restore',next.deploymentId)).state,'restored');
 assert.equal((await change('restore',next.deploymentId)).state,'restored');
 await assert.rejects(fs.stat(js),{code:'ENOENT'});
 
+await assert.rejects(previewDeploy(config,input), { code: 'PLAYTEST_BUILD_RETIRED' });
+input.mapBuildId = await build('map');
 const stale = await previewDeploy(config,input);
 await fs.writeFile(js,'new script');
 assert.equal((await change('apply',stale.deploymentId)).readyToLoad,false);
 assert.equal(await fs.readFile(vpk,'utf8'),'old map');
+assert.equal((await change('restore',stale.deploymentId)).state,'restored');
+assert.equal(await fs.readFile(js,'utf8'),'new script');
 const reuse = await previewDeploy(config,input);
 assert.equal(reuse.items[1].action,'reuse');
 if (process.platform === 'win32') {
