@@ -90,8 +90,13 @@ try {
   const instructions = client.getInstructions();
   assert.ok(instructions);
   const instructionLength = [...instructions].length;
-  assert.ok(instructionLength <= 1000, `instructions has ${instructionLength} characters; limit is 1000.`);
-  console.log('instructions: ' + instructionLength + ' characters (limit 1000).');
+  // Clients can repeat the initialize instructions beside every exposed tool.
+  const instructionLimit = 140;
+  assert.ok(instructionLength <= instructionLimit, `instructions has ${instructionLength} characters; limit is ${instructionLimit}.`);
+  for (const guard of ['候选', '写回', '用户授权', '关闭 CS2/Hammer', '部署', '游戏验收'])
+    assert.ok(instructions.includes(guard), 'missing workflow guard: ' + guard);
+  assert.ok(tools.every(tool => tool.description && !tool.description.includes(instructions)));
+  console.log(`instructions: ${instructionLength} characters (limit ${instructionLimit}).`);
   for (const [operationType, coordinateSpace] of [
     ['create_world_box', 'local'],
     ['transform_objects', 'world'],

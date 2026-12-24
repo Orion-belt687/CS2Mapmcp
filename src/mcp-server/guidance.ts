@@ -2,16 +2,8 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { candidateQuery, id } from './schemas.js';
 
-// Workflow guidance shown to any MCP client; keep it short and in sync with the tool registrations.
-export const instructions = `CS2 Hammer 源图（VMAP）编辑服务。所有地图修改先生成候选，不直接改源图。
-1. 新 addon 用 addon_create 创建并登记。project_inspect 核对 projectId、mapId、adapterAvailable、构建任务及部署目标。
-2. 用 map_summary 取 snapshotId，后续查询和计划绑定同一快照；map_overview 可生成该源图或候选的结构概览。返回 MAP_CHANGED 时重新读取并定位对象。
-3. 编辑前用 map_edit_catalog 查 operationType 的参数、坐标、材质和调用层级；compose 目录列出子操作与 alias 规则。map_plan_edit 的公开 schema 只列通用字段。
-4. map_plan_edit 只做预览，map_apply_edit 生成 .local 下的候选。map_plan_patch / map_apply_patch 只能移动单个 CT 出生点，不是通用编辑入口。
-5. 接续候选时，查询传 candidatePlanId，规划传 baseCandidatePlanId 和候选 snapshotId。构建将最终候选的 mapId、planId 放进 mapCandidate，使用同地图的已启用任务。
-6. 试玩：build_start → build_status → deploy_preview → deploy_apply，必须在用户要求后调用。整链写回先 map_preview_commit，再用其返回的写回 planId 调用 map_commit_candidate。源图、文本写回及 deploy_apply 需要用户授权并关闭 Hammer。
-7. 布局先定用途、地坪标高和玩家尺度，白模复读后再细化。资源先 asset_search，再按实体和编辑目录使用。
-8. 结构复读、Valve 编译、部署、游戏内观感分属不同层级，向用户汇报时说明做到了哪一层。部署含声音库时转告 runtime.manualSteps，协助用户在 Asset Browser 手动 Recompile/Reload 并试听；readyToLoad 不代表事件已加载。`;
+// Some clients append this to every tool. Keep workflow details in tools and prompts.
+export const instructions = `CS2 Hammer 制图。编辑前查 map_edit_catalog，先生成候选并复读，写回前审阅差异。新建、构建、启动调试须用户要求；源图或文本写回、恢复及部署须用户授权并关闭 CS2/Hammer。结构、编译、部署和游戏验收分别报告。`;
 
 // Next-step hints for common error codes; returned beside code/message.
 const hints: Record<string, string> = {

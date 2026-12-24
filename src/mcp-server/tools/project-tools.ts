@@ -11,10 +11,10 @@ import type { RegisterTool } from './register-tool.js';
 import { addonInput, createAddon } from '../addon-creation.js';
 
 export function registerProjectTools(register: RegisterTool, config: Config) {
-  register('addon_create', '创建独立 CS2 addon 及可直接编辑的白天起步图，自动登记固定构建与部署目标。需本机启用 addonCreation、用户要求创建且 CS2/Hammer 已关闭；现有 addon 不可覆盖。', addonInput, input => createAddon(config, input),
+  register('addon_create', '创建 addon 和白天起步图，登记构建与部署。须启用 addonCreation、用户要求创建且 CS2/Hammer 已关闭，禁止覆盖现有 addon。', addonInput, input => createAddon(config, input),
     { readOnlyHint: false, idempotentHint: false, openWorldHint: true });
 
-  register('project_inspect', '列出项目配置的地图及 adapter 可用状态。', z.object({ projectId: id }).strict(), async ({ projectId }) => {
+  register('project_inspect', '核对地图、adapterAvailable、写入权限、构建任务及部署目标。', z.object({ projectId: id }).strict(), async ({ projectId }) => {
     const p = project(config, projectId);
     const registrationIssues: RegistryIssue[] = [];
     let querySupport: string[] = [];
@@ -31,13 +31,13 @@ export function registerProjectTools(register: RegisterTool, config: Config) {
       scriptProjects: p.scripts?.projects.map(s => ({ scriptProjectId: s.scriptProjectId, entry: s.entry })) ?? [] };
   });
 
-  register('build_start', '执行已审查并启用的固定构建任务，在 .local 副本准备输入，可叠加本项目文本候选和 valve_map 任务绑定的地图编辑候选；异步记录工具/输入/日志/产物，不安装依赖、不部署或运行游戏。构建配置是可执行代码，仅在用户要求构建时调用。', buildStartInput, input => startBuild(config, input), { readOnlyHint: false, idempotentHint: false, openWorldHint: true });
+  register('build_start', '构建配置可执行代码，仅按用户要求运行已审查且启用的任务。副本可叠加文本候选；valve_map 用 mapCandidate 传同图最终候选。只构建，不装依赖、部署或启动游戏。', buildStartInput, input => startBuild(config, input), { readOnlyHint: false, idempotentHint: false, openWorldHint: true });
 
-  register('build_status', '查询指定项目构建记录及有限脱敏诊断，复核产物/日志哈希；成功只代表隔离构建，不代表已部署或游戏验证。', buildStatusInput, input => statusBuild(config, input));
+  register('build_status', '查隔离构建进度及脱敏诊断，复核产物和日志哈希。部署与游戏表现另验。', buildStatusInput, input => statusBuild(config, input));
 
-  register('deploy_preview', '按登记清单预览地图、可选脚本及额外编译资源，最多 32 项。地图用 mapBuildId，脚本用 scriptBuildId；其他任务用 extraBuilds:[{taskId,buildId}]，同一构建的多个产物只传一次。保存来源哈希、目标原状态及恢复信息。', deployPreviewInput, input => previewDeploy(config, input), { readOnlyHint: false, idempotentHint: false });
+  register('deploy_preview', '预览登记产物及回退信息，最多 32 项。地图传 mapBuildId，脚本传 scriptBuildId，其他任务用 extraBuilds，每次构建只列一次。', deployPreviewInput, input => previewDeploy(config, input), { readOnlyHint: false, idempotentHint: false });
 
-  register('deploy_apply', '关闭 CS2/Hammer 后，按预览备份并安装整套试玩产物，返回逐项进度和恢复参数；只接受部署 ID。readyToLoad 仅表示文件就绪，runtime 列出声音库手动 Recompile/Reload 与试听步骤。', deploymentInput, input => changeDeploy(config, 'apply', input), { readOnlyHint: false, destructiveHint: true });
+  register('deploy_apply', '用户授权并关闭 CS2/Hammer 后，按预览的 deploymentId 备份并安装试玩包。readyToLoad 仅指文件就绪；有声音库须转告 runtime.manualSteps，手动 Recompile/Reload 并试听。', deploymentInput, input => changeDeploy(config, 'apply', input), { readOnlyHint: false, destructiveHint: true });
 
-  register('deploy_restore', '关闭 CS2/Hammer 后，按部署 ID 恢复原文件并移除本次新增的匹配文件，报告后续修改冲突。', deploymentInput, input => changeDeploy(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
+  register('deploy_restore', '用户授权并关闭 CS2/Hammer 后，按部署 ID 恢复原文件，移除本次新增且匹配的文件，报告冲突。', deploymentInput, input => changeDeploy(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
 }

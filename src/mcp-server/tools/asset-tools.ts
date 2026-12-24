@@ -12,22 +12,22 @@ import { listSoundEvents, soundEventListInput } from '../sound-assets.js';
 import type { RegisterTool } from './register-tool.js';
 
 export function registerAssetTools(register: RegisterTool, config: Config) {
-  register('asset_search', '按路径片段搜索模型、材质、SmartProp、后处理及声音资源。kind=sound 搜录音，kind=soundevent_bank 搜事件库，库内可播放名称用 sound_list_events。', searchInput, input => searchAssets(config, input));
+  register('asset_search', '按路径查模型、材质、SmartProp、后处理和声音。sound 查录音，soundevent_bank 查库，播放名用 sound_list_events。', searchInput, input => searchAssets(config, input));
 
-  register('sound_list_events', '从已登记资源来源中的一个 .vsndevts 事件库读取可用于地图的事件名，支持按名字过滤和分页。', soundEventListInput, input => listSoundEvents(config, input));
+  register('sound_list_events', '按名称筛选并分页读取已登记 .vsndevts 库的地图事件名。', soundEventListInput, input => listSoundEvents(config, input));
 
-  register('asset_inspect_declarations', '读取登记的文本 KV3 Pulse、模型或动画图声明，核对入口、材质组及参数名；不验证游戏行为。', assetInput, input => inspectAsset(config, input));
+  register('asset_inspect_declarations', '核对已登记 KV3 Pulse、模型或动画图的入口、材质组及参数；游戏行为另验。', assetInput, input => inspectAsset(config, input));
 
-  register('smartprop_describe', '核对 SmartProp 资源。已登记资产返回档案，其他已发现资源返回提取草稿。',
+  register('smartprop_describe', '查 SmartProp 档案；已发现但未登记的资产返回提取草稿。',
     describeSmartPropInput, input => describeSmartProp(config, input));
 
-  register('smartprop_extract', '读取已登记来源的编译 SmartProp，提取配置草稿和资源证据。',
+  register('smartprop_extract', '从已登记来源的编译 SmartProp 提取配置草稿与证据。',
     extractSmartPropInput, input => extractSmartProp(config, input));
 
-  register('smartprop_infer_ports', '从已登记模型的 LOD0 开口边界推算接口草稿，返回置信度和截面证据。',
+  register('smartprop_infer_ports', '从已登记模型 LOD0 开口推算接口，附置信度和截面证据。',
     inferPortsInput, input => inferPorts(config, input));
 
-  register('map_inspect_smartprop', '读取指定快照上的 SmartProp 输入字段和支持等级。已支持的直段、矩形和路径另返回相应的尺寸或节点。',
+  register('map_inspect_smartprop', '查快照中 SmartProp 的输入及支持等级；支持的直段、矩形和路径附尺寸或节点。',
     mapQueryInput.extend(smartPropSelection).strict(),
     async input => queryMap(config, 'smartprop', input, input,
       z.object({ snapshotId: snapshot, locatorId: guid.optional(), parentId: guid.nullable(), instance: z.object({

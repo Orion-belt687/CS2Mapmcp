@@ -6,21 +6,21 @@ import { textReadInput, textCandidateInput, textCommitInput, textRestoreInput } 
 import type { RegisterTool } from './register-tool.js';
 
 export function registerTextTools(register: RegisterTool, config: Config) {
-  register('text_read', '只读获取登记文本的内容、原始字节快照和编码/换行；后续分页必须绑定首次快照，不接受任意路径。', textReadInput, input => readRegisteredText(config, input));
+  register('text_read', '读登记文本、字节快照、编码及换行。分页须沿用首次快照，拒绝任意路径。', textReadInput, input => readRegisteredText(config, input));
 
-  register('text_create_candidate', '已有文件传快照和 edits，空文本也可传其快照和 content；新增登记路径传 snapshotId=absent 和 content；只在 .local/p2/text 生成单文件候选与 Git 差异，不改源文件。', textCandidateInput, input => createTextCandidate(config, input), { readOnlyHint: false, idempotentHint: false });
+  register('text_create_candidate', '仅生成文本候选和 Git 差异，不改源文件。已有文件传快照与 edits，空文件也可用 content；新增登记文件传 snapshotId=absent 和 content。', textCandidateInput, input => createTextCandidate(config, input), { readOnlyHint: false, idempotentHint: false });
 
-  register('text_commit_candidate', '将已审查的单文件文本候选写入登记目标，先备份；要求 textWritesEnabled、原快照与候选哈希一致、编辑器已关闭。仅在用户要求应用该候选时调用，不代表批准 Git 提交。', textCommitInput, input => writeTextSource(config, 'commit', input), { readOnlyHint: false, destructiveHint: true });
+  register('text_commit_candidate', '仅按用户要求备份并写回已审查文本，须启用 textWritesEnabled、关闭编辑器并匹配原快照及候选哈希。Git 提交另需授权。', textCommitInput, input => writeTextSource(config, 'commit', input), { readOnlyHint: false, destructiveHint: true });
 
-  register('text_restore_backup', '恢复指定文本候选提交前的字节，先备份当前文件；源文件有后续编辑则拒绝。仅在用户要求恢复且编辑器已关闭时调用。', textRestoreInput, input => writeTextSource(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
+  register('text_restore_backup', '恢复原字节，先备份并拒绝覆盖后续编辑。须用户要求恢复且编辑器已关闭。', textRestoreInput, input => writeTextSource(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
 
-  register('text_create_batch', '为 2–16 个已登记文本文件生成独立候选和批次清单，不改源文件；每个文件都绑定原快照，返回成员审阅计划。', batchCreateInput, input => createBatch(config, input), { readOnlyHint: false, idempotentHint: false });
+  register('text_create_batch', '按原快照为 2–16 个登记文本生成批次清单及可独立审阅的候选，不改源文件。', batchCreateInput, input => createBatch(config, input), { readOnlyHint: false, idempotentHint: false });
 
-  register('text_check_candidates', '在 P3 登记入口闭包中静态检查指定 TS/JS 候选的内存覆盖，不写回源文件；返回有效输入哈希与静态/构建/游戏分层状态。', candidateCheckInput, input => checkCandidates(config, input));
+  register('text_check_candidates', '在登记入口及依赖中静态检查 TS/JS 候选，返回输入哈希及各阶段状态，不写回。', candidateCheckInput, input => checkCandidates(config, input));
 
-  register('text_commit_batch', '仅在用户要求应用已审查批次、编辑器已关闭且启用文本写入时调用；全部预检后备份已有成员，逐项排他创建或替换，持久记录中断。不保证多文件 OS 原子可见性。', batchWriteInput, input => writeBatch(config, 'commit', input), { readOnlyHint: false, destructiveHint: true });
+  register('text_commit_batch', '须用户要求应用已审查批次、启用文本写入且编辑器关闭。全部预检后备份，逐项排他写入并记录中断，多文件不保证原子性。', batchWriteInput, input => writeBatch(config, 'commit', input), { readOnlyHint: false, destructiveHint: true });
 
-  register('text_restore_batch', '整批恢复提交前的字节或路径不存在状态；任何成员存在后续修改均拒绝。要求编辑器关闭，保存恢复前备份。', batchWriteInput, input => writeBatch(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
+  register('text_restore_batch', '用户授权并关闭编辑器后备份并整批还原原字节或撤销新增。任一成员后续改动即拒绝。', batchWriteInput, input => writeBatch(config, 'restore', input), { readOnlyHint: false, destructiveHint: true });
 
-  register('text_recover_batch', '用户核对中断后显式恢复整批基准；只接受仍为原始或候选哈希的成员，遇到第三种内容整批拒绝，保留备份与日志。', batchWriteInput, input => writeBatch(config, 'recover', input), { readOnlyHint: false, destructiveHint: true });
+  register('text_recover_batch', '用户核对中断后显式恢复整批基准，保留备份和日志。只接受原始或候选哈希，其他内容整批拒绝。', batchWriteInput, input => writeBatch(config, 'recover', input), { readOnlyHint: false, destructiveHint: true });
 }
